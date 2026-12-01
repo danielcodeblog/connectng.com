@@ -17,7 +17,7 @@ import { UserRole, TownHallBoard } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { VideoPlayer } from './VideoPlayer';
 import { StorageService } from '../services/storageService';
-import { supabase } from '../services/supabaseClient';
+import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
 
@@ -335,6 +335,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
   // Modals state
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
+  const [isAddingUser, setIsAddingUser] = useState(false);
+  const [addUserError, setAddUserError] = useState<string | null>(null);
   const [isGrantSubModalOpen, setIsGrantSubModalOpen] = useState(false);
   const [selectedUserProfile, setSelectedUserProfile] = useState<AdminUser | null>(null);
   const [selectedUserStartup, setSelectedUserStartup] = useState<any>(null);
@@ -2011,7 +2013,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               </div>
 
               <button
-                onClick={() => setIsAddUserModalOpen(true)}
+                onClick={() => {
+                  setAddUserError(null);
+                  setIsAddUserModalOpen(true);
+                }}
                 title="Add User"
                 className="h-8 w-8 sm:w-auto sm:h-9 sm:px-4 rounded-xl bg-[#FACC15] hover:bg-amber-400 active:scale-95 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
               >
@@ -2745,10 +2750,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-2">
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5">
                     <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                       Showing {filteredUsers.length} of {users.length}
                     </span>
+                    <button
+                      onClick={() => {
+                        setAddUserError(null);
+                        setIsAddUserModalOpen(true);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-[#FACC15] hover:bg-amber-400 active:scale-95 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                    >
+                      <UserPlus size={13} strokeWidth={2.5} />
+                      <span>Add User</span>
+                    </button>
                   </div>
                 </div>
 
@@ -3937,7 +3952,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
       <AnimatePresence>
         {isAddUserModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setIsAddUserModalOpen(false)} />
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+              onClick={() => {
+                if (!isAddingUser) {
+                  setAddUserError(null);
+                  setIsAddUserModalOpen(false);
+                }
+              }}
+            />
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -3946,88 +3969,231 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             >
               <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
                 <h3 className="text-base font-bold text-zinc-950 dark:text-white">Add New User</h3>
-                <button onClick={() => setIsAddUserModalOpen(false)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1">
+                <button
+                  type="button"
+                  disabled={isAddingUser}
+                  onClick={() => {
+                    setAddUserError(null);
+                    setIsAddUserModalOpen(false);
+                  }}
+                  className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1 disabled:opacity-50"
+                >
                   <X size={18} />
                 </button>
               </div>
 
               <form onSubmit={async (e) => {
                 e.preventDefault();
+                if (isAddingUser) return;
+
                 const form = e.currentTarget;
-                const name = (form.elements.namedItem('name') as HTMLInputElement).value;
-                const email = (form.elements.namedItem('email') as HTMLInputElement).value;
-                const role = (form.elements.namedItem('role') as HTMLSelectElement).value;
+                const name = (form.elements.namedItem('name') as HTMLInputElement).value.trim();
+                const email = (form.elements.namedItem('email') as HTMLInputElement).value.trim().toLowerCase();
+                const role = ((form.elements.namedItem('role') as HTMLSelectElement).value || 'FOUNDER').toUpperCase() as AdminUser['role'];
+                const plan = ((form.elements.namedItem('plan') as HTMLSelectElement).value || 'free') as AdminUser['plan'];
                 const password = (form.elements.namedItem('password') as HTMLInputElement).value;
-                
-                const uuid = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-                  const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-                  return v.toString(16);
-                });
+
+                if (!name) {
+                  setAddUserError('Full name is required.');
+                  return;
+                }
+                if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                  setAddUserError('Please enter a valid email address.');
+                  return;
+                }
+                if (!password || password.length < 6) {
+                  setAddUserError('Password must be at least 6 characters.');
+                  return;
+                }
+
+                setAddUserError(null);
+                setIsAddingUser(true);
 
                 try {
-                  try {
-                    await adminApiCall('/api/admin/users', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        password,
-                        profile: {
-                          id: uuid,
-                          full_name: name,
-                          email: email,
-                          role: role,
-                          plan: 'free',
-                          updated_at: new Date().toISOString()
-                        }
-                      })
-                    });
-                  } catch (apiErr) {
-                    console.warn("API create user fallback:", apiErr);
-                    await supabase.from('profiles').upsert({
-                      id: uuid,
-                      full_name: name,
-                      email: email,
-                      role: role,
-                      plan: 'free',
-                      updated_at: new Date().toISOString()
-                    });
+                  if (!isSupabaseConfigured || StorageService.isMockMode()) {
+                    const mockId = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+                      ? crypto.randomUUID()
+                      : `usr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+                    const newMockUser: AdminUser = {
+                      id: mockId,
+                      name,
+                      email,
+                      role,
+                      plan,
+                      billingCycle: plan === 'pro' ? 'yearly' : null,
+                      status: 'active',
+                      avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
+                      location: 'Remote',
+                      joinedDate: new Date().toLocaleDateString(),
+                      joinedAt: new Date().toISOString(),
+                      lastActive: 'Just now'
+                    };
+
+                    setUsers(prev => [newMockUser, ...prev]);
+                    form.reset();
+                    setIsAddUserModalOpen(false);
+                    showToast(`User ${name} created`, 'success', 'User Created');
+                    await recordLog('USER_CREATE', `Created user account: ${name} (${email}) with role ${role}`);
+                    return;
                   }
 
+                  const res = await adminApiCall('/api/admin/users', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      password,
+                      profile: {
+                        full_name: name,
+                        email,
+                        role,
+                        plan,
+                        updated_at: new Date().toISOString()
+                      }
+                    })
+                  });
+
+                  const serverUser = res?.user;
+                  const createdId = res?.userId || serverUser?.id;
+                  const createdAdminUser: AdminUser | null = createdId ? {
+                    id: createdId,
+                    name: serverUser?.full_name || name,
+                    email: serverUser?.email || email,
+                    role: ((serverUser?.role || role).toUpperCase() as AdminUser['role']),
+                    plan: serverUser?.plan === 'pro' ? 'pro' : 'free',
+                    billingCycle: serverUser?.billing_cycle || null,
+                    status: 'active',
+                    avatarUrl: serverUser?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
+                    location: serverUser?.location || 'Remote',
+                    joinedDate: new Date(serverUser?.created_at || Date.now()).toLocaleDateString(),
+                    joinedAt: serverUser?.created_at || new Date().toISOString(),
+                    lastActive: 'Just now'
+                  } : null;
+
+                  if (createdAdminUser) {
+                    setUsers(prev => [createdAdminUser, ...prev.filter(u => u.id !== createdAdminUser.id)]);
+                  }
+
+                  form.reset();
                   setIsAddUserModalOpen(false);
-                  showToast(`User ${name} created`, 'success', 'User Created');
+                  showToast(
+                    res?.requiresConfirmation
+                      ? `User ${name} created. A confirmation email was sent to ${email}.`
+                      : `User ${name} created`,
+                    'success',
+                    'User Created'
+                  );
+
                   await recordLog('USER_CREATE', `Created user account: ${name} (${email}) with role ${role}`);
-                  fetchUsers();
+                  const latestUsers = await fetchUsers();
+                  if (createdAdminUser && !latestUsers.some(u => u.id === createdAdminUser.id)) {
+                    setUsers(prev => [createdAdminUser, ...prev.filter(u => u.id !== createdAdminUser.id)]);
+                  }
                   fetchLogs();
                 } catch (err: any) {
-                  showToast(`Could not create user: ${err.message || 'Operation failed'}`);
+                  const message = err?.message || 'Operation failed';
+                  setAddUserError(message);
+                  showToast(`Could not create user: ${message}`, 'error', 'User Creation Failed');
+                } finally {
+                  setIsAddingUser(false);
                 }
               }} className="space-y-3 text-xs">
+                {addUserError && (
+                  <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                    <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                    <span>{addUserError}</span>
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-zinc-600 dark:text-zinc-400 mb-1 font-medium">Full Name</label>
-                  <input name="name" required placeholder="Jane Doe" className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400" />
+                  <input
+                    name="name"
+                    required
+                    disabled={isAddingUser}
+                    onChange={() => addUserError && setAddUserError(null)}
+                    placeholder="Jane Doe"
+                    className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                  />
                 </div>
                 <div>
                   <label className="block text-zinc-600 dark:text-zinc-400 mb-1 font-medium">Email</label>
-                  <input name="email" type="email" required placeholder="jane@example.com" className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400" />
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    disabled={isAddingUser}
+                    onChange={() => addUserError && setAddUserError(null)}
+                    placeholder="jane@example.com"
+                    className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                  />
                 </div>
-                <div>
-                  <label className="block text-zinc-600 dark:text-zinc-400 mb-1 font-medium">Role</label>
-                  <select name="role" className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400">
-                    <option value="FOUNDER">Founder</option>
-                    <option value="INVESTOR">Investor</option>
-                    <option value="ADMIN">Admin</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-zinc-600 dark:text-zinc-400 mb-1 font-medium">Role</label>
+                    <select
+                      name="role"
+                      disabled={isAddingUser}
+                      defaultValue="FOUNDER"
+                      className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                    >
+                      <option value="FOUNDER">Founder</option>
+                      <option value="INVESTOR">Investor</option>
+                      <option value="ADMIN">Admin</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-zinc-600 dark:text-zinc-400 mb-1 font-medium">Plan</label>
+                    <select
+                      name="plan"
+                      disabled={isAddingUser}
+                      defaultValue="free"
+                      className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                    >
+                      <option value="free">Free</option>
+                      <option value="pro">Pro</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-zinc-600 dark:text-zinc-400 mb-1 font-medium">Password</label>
-                  <input name="password" type="password" required placeholder="••••••••" className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400" />
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    minLength={6}
+                    disabled={isAddingUser}
+                    onChange={() => addUserError && setAddUserError(null)}
+                    placeholder="Minimum 6 characters"
+                    className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                  />
+                  <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">Minimum 6 characters required.</p>
                 </div>
 
                 <div className="pt-3 flex gap-2">
-                  <button type="button" onClick={() => setIsAddUserModalOpen(false)} className="flex-1 h-9 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold cursor-pointer">
+                  <button
+                    type="button"
+                    disabled={isAddingUser}
+                    onClick={() => {
+                      setAddUserError(null);
+                      setIsAddUserModalOpen(false);
+                    }}
+                    className="flex-1 h-9 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold cursor-pointer disabled:opacity-50"
+                  >
                     Cancel
                   </button>
-                  <button type="submit" className="flex-1 h-9 rounded-lg bg-zinc-950 dark:bg-amber-400 text-white dark:text-zinc-950 font-semibold cursor-pointer">
-                    Add User
+                  <button
+                    type="submit"
+                    disabled={isAddingUser}
+                    className="flex-1 h-9 rounded-lg bg-zinc-950 dark:bg-amber-400 text-white dark:text-zinc-950 font-semibold cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+                  >
+                    {isAddingUser ? (
+                      <>
+                        <RefreshCw size={13} className="animate-spin" />
+                        <span>Creating...</span>
+                      </>
+                    ) : (
+                      <span>Add User</span>
+                    )}
                   </button>
                 </div>
               </form>

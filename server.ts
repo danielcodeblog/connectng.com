@@ -924,45 +924,162 @@ async function startServer() {
   // Admin CREATE manually added user profile
   app.post('/api/admin/users', requireAdmin, async (req, res) => {
     try {
-      const { profile, startup, password } = req.body;
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
-      }
-      
-      let finalUserId = profile.id;
+      const { profile: rawProfile, startup, password } = req.body || {};
+      const inputProfile = (rawProfile && typeof rawProfile === 'object') ? rawProfile : req.body || {};
+      const cleanEmail = String(inputProfile.email || '').trim().toLowerCase();
+      const cleanName = String(inputProfile.full_name || inputProfile.name || '').trim().slice(0, 100);
+      const rawRole = String(inputProfile.role || 'FOUNDER').trim().toUpperCase();
+      const cleanRole = ['MEMBER', 'FOUNDER', 'INVESTOR', 'ADMIN'].includes(rawRole) ? rawRole : 'FOUNDER';
+      const rawPlan = String(inputProfile.plan || 'free').trim().toLowerCase();
+      const cleanPlan = ['free', 'pro'].includes(rawPlan) ? rawPlan : 'free';
+      const cleanPassword = typeof password === 'string' ? password : '';
 
-      if (password && profile.email) {
-        try {
-          const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
-            email: profile.email,
-            password: password,
-            email_confirm: true
-          });
-          
-          if (!authError && authData?.user) {
-            finalUserId = authData.user.id;
-            profile.id = finalUserId;
-            if (startup) startup.id = finalUserId;
-          }
-        } catch (e) {
-          console.warn("Could not create auth user, proceeding with profile record:", e);
-        }
+      if (!cleanName) {
+        return res.status(400).json({ error: 'Full name is required.' });
       }
-      
-      const { error: profileError } = await adminSupabase.from('profiles').upsert(profile);
-      if (profileError) return res.status(400).json({ error: profileError.message });
-      
-      if (startup) {
-        await adminSupabase.from('startups').upsert(startup);
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ error: 'A valid email address is required.' });
+      }
+      if (!cleanPassword || cleanPassword.length < 6) {
+        return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      }
+
+      const adminSupabase = getAdminSupabase();
+      const nowIso = new Date().toISOString();
+
+      if (adminSupabase) {
+        const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
+          email: cleanEmail,
+          password: cleanPassword,
+          email_confirm: true,
+          user_metadata: {
+            full_name: cleanName,
+            name: cleanName,
+            role: cleanRole
+          }
+        });
+
+        if (authError || !authData?.user) {
+          return res.status(400).json({
+            error: authError?.message || 'Failed to create user authentication account.'
+          });
+        }
+
+        const finalUserId = authData.user.id;
+        const profileRecord: Record<string, any> = {
+          id: finalUserId,
+          full_name: cleanName,
+          email: cleanEmail,
+          role: cleanRole,
+          plan: cleanPlan,
+          updated_at: nowIso
+        };
+
+        if (cleanPlan === 'pro') {
+          const endDate = new Date();
+          endDate.setFullYear(endDate.getFullYear() + 1);
+          profileRecord.billing_cycle = 'yearly';
+          profileRecord.subscription_tier = 'pro';
+          profileRecord.subscription_status = 'active';
+          profileRecord.subscription_end_date = endDate.toISOString();
+        }
+
+        const { error: profileError } = await adminSupabase.from('profiles').upsert(profileRecord);
+        if (profileError) {
+          // Roll back auth user so no orphaned auth account remains without a profile
+          await adminSupabase.auth.admin.deleteUser(finalUserId).catch(() => {});
+          return res.status(400).json({ error: profileError.message });
+        }
+
+        if (startup && typeof startup === 'object') {
+          await adminSupabase.from('startups').upsert({ ...startup, id: finalUserId });
+        }
+
+        const adminEmail = (req as any).user?.email || 'admin@connectup.com';
+        recordServerAuditLog(adminEmail, 'USER_CREATE', `Created user account ${cleanName} (${cleanEmail})`);
+
+        return res.json({
+          success: true,
+          userId: finalUserId,
+          user: {
+            ...profileRecord,
+            created_at: authData.user.created_at || nowIso,
+            last_seen: nowIso
+          }
+        });
+      }
+
+      // Fallback when SUPABASE_SERVICE_ROLE_KEY is not configured: use an ephemeral non-persisting auth client
+      if (!supabaseUrl || !anonKey) {
+        return res.status(500).json({ error: 'Supabase client not initialized.' });
+      }
+
+      const ephemeralClient = createClient(supabaseUrl, anonKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false
+        }
+      });
+
+      const { data: signUpData, error: signUpError } = await ephemeralClient.auth.signUp({
+        email: cleanEmail,
+        password: cleanPassword,
+        options: {
+          data: {
+            full_name: cleanName,
+            name: cleanName,
+            role: cleanRole
+          }
+        }
+      });
+
+      if (signUpError || !signUpData?.user) {
+        return res.status(400).json({
+          error: signUpError?.message || 'Failed to create user account.'
+        });
+      }
+
+      // Supabase returns an empty identities array when email already exists and confirmation is enabled
+      if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
+        return res.status(409).json({ error: 'A user with this email address is already registered.' });
+      }
+
+      const finalUserId = signUpData.user.id;
+      const profileRecord: Record<string, any> = {
+        id: finalUserId,
+        full_name: cleanName,
+        email: cleanEmail,
+        role: cleanRole === 'ADMIN' ? 'MEMBER' : cleanRole,
+        plan: 'free',
+        updated_at: nowIso
+      };
+
+      const scopedClient = signUpData.session?.access_token
+        ? getUserScopedSupabase(signUpData.session.access_token)
+        : getUserScopedSupabase((req as any).accessToken);
+
+      if (scopedClient) {
+        const { error: profileError } = await scopedClient.from('profiles').upsert(profileRecord);
+        if (profileError) {
+          console.warn('Admin API fallback profile upsert warning:', profileError.message);
+        }
       }
 
       const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-      recordServerAuditLog(adminEmail, 'USER_CREATE', `Created user account ${profile.full_name || profile.email} (${finalUserId})`);
-      
-      res.json({ success: true, userId: finalUserId });
+      recordServerAuditLog(adminEmail, 'USER_CREATE', `Created user account ${cleanName} (${cleanEmail})`);
+
+      return res.json({
+        success: true,
+        userId: finalUserId,
+        requiresConfirmation: !signUpData.session,
+        user: {
+          ...profileRecord,
+          created_at: signUpData.user.created_at || nowIso,
+          last_seen: nowIso
+        }
+      });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to create user') });
     }
   });
 

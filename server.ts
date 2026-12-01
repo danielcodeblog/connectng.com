@@ -173,7 +173,7 @@ const escapeHtml = (input: unknown): string => {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Respect single upstream proxy hop (e.g. Cloud Run / reverse proxy) without trusting raw spoofed chains
   app.set('trust proxy', 1);
@@ -2047,18 +2047,24 @@ async function startServer() {
       if (viteInstance) {
         return viteInstance.middlewares(req, res, next);
       }
-      const vite = await Promise.race([
-        ensureViteStarted() || Promise.resolve(null),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
-      ]);
+      if (req.method === 'HEAD') {
+        return res.status(200).end();
+      }
+      const isAssetOrModuleRequest =
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/node_modules/') ||
+        /\.(mjs|js|ts|tsx|jsx|css|json|svg|png|jpg|jpeg|webp|woff2?|otf|ttf|ico|map)$/i.test(req.path);
+      const vite = isAssetOrModuleRequest
+        ? await (ensureViteStarted() || Promise.resolve(null))
+        : await Promise.race([
+            ensureViteStarted() || Promise.resolve(null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+          ]);
       if (vite) {
         return vite.middlewares(req, res, next);
       }
       if (viteInitError) {
         return res.status(500).send('Failed to initialize Vite dev server.');
-      }
-      if (req.method === 'HEAD') {
-        return res.status(200).end();
       }
       return res
         .status(200)
@@ -2080,6 +2086,16 @@ async function startServer() {
     });
   }
 
+  // Final Express error middleware so unexpected middleware/Vite errors never crash the process
+  app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    console.error('[Server] Express middleware error:', err?.message || err);
+    if (res.headersSent) return;
+    if (req.path.startsWith('/api/')) {
+      return res.status(err?.status || 500).json({ error: safeErrorMessage(err, 'Internal server error') });
+    }
+    return res.status(err?.status || 500).send('Internal server error');
+  });
+
   // Bind and listen on port 3000 immediately, then warm up Vite in background
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
@@ -2094,7 +2110,10 @@ async function startServer() {
     process.exit(1);
   });
 
+  let isShuttingDown = false;
   const shutdown = () => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     server.close(() => {
       process.exit(0);
     });
@@ -2108,9 +2127,23 @@ async function startServer() {
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
+  process.once('SIGHUP', shutdown);
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Server] Unhandled Rejection:', reason);
+});
+
+process.on('uncaughtException', (err: any) => {
+  if (err?.code === 'EADDRINUSE' || err?.code === 'EACCES') {
+    console.error('FATAL: Server port binding error:', err);
+    process.exit(1);
+  }
+  console.error('[Server] Uncaught Exception:', err);
+});
 
 startServer().catch(err => {
   console.error("FATAL: Failed to start server:", err);
   process.exit(1);
 });
+

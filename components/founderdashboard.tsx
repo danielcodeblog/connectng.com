@@ -104,7 +104,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
 
   useEffect(() => {
     refreshData();
-  }, []);
+  }, [userProfile?.email]);
 
   const refreshData = async () => {
     setIsRefreshing(true);
@@ -381,15 +381,16 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                     )}
 
                     <button 
+                      disabled={isRefreshing && pitches.length === 0}
                       onClick={() => {
                         setEditingPitchIndex(activePitchIndex);
                         setIsEditingDeck(true);
                       }}
-                      className="px-3.5 py-1.5 bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs active:scale-95"
-                      title="Edit Pitch Deck"
+                      className={`px-3.5 py-1.5 bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold shadow-xs active:scale-95 ${isRefreshing && pitches.length === 0 ? 'opacity-50 pointer-events-none' : ''}`}
+                      title={pitches.length > 0 ? "Edit Pitch Deck" : "Create Pitch Deck"}
                     >
                       <IconWrapper icon={PencilEdit02Icon} size={13} />
-                      <span>Edit Deck</span>
+                      <span>{pitches.length > 0 ? 'Edit Deck' : 'Create Pitch'}</span>
                     </button>
                   </div>
                 </div>
@@ -1006,7 +1007,12 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
         {/* Pitch Deck Editor Overlay */}
         {isEditingDeck && (
           <PitchEditor 
-            startup={editingPitchIndex !== null && editingPitchIndex < pitches.length ? pitches[editingPitchIndex] : null} 
+            key={editingPitchIndex !== null ? (pitches[editingPitchIndex]?.id || `pitch-${editingPitchIndex}`) : (myStartup?.id || `active-${activePitchIndex}`)}
+            startup={
+              editingPitchIndex !== null
+                ? (editingPitchIndex < pitches.length ? pitches[editingPitchIndex] : null)
+                : (pitches[activePitchIndex] || null)
+            } 
             onSave={async (updated) => {
               const targetIdx = editingPitchIndex !== null ? editingPitchIndex : activePitchIndex;
               const updatedList = await StorageService.savePitch(updated, targetIdx);

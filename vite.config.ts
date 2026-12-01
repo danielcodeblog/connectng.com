@@ -12,6 +12,12 @@ export default defineConfig(({ mode }) => {
         host: '0.0.0.0',
         allowedHosts: true,
         hmr: false,
+        watch: {
+          ignored: ['**/dist/**', '**/.aistudio/**', '**/*.sql'],
+        },
+      },
+      optimizeDeps: {
+        entries: ['index.html'],
       },
       plugins: [
         react(),

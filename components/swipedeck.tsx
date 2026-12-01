@@ -1,11 +1,9 @@
-
-
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { 
-  X, FileText, RefreshCcw, Check, MessageCircle, User, Flag, Volume2, VolumeX, AlertTriangle, Play, Pause,
+  X, FileText, RefreshCcw, Check, MessageCircle, User, Flag, Volume2, VolumeX, AlertTriangle,
   Globe, ExternalLink, Award
 } from 'lucide-react';
-import { motion, AnimatePresence, useMotionValue, useTransform, animate, MotionValue } from 'motion/react';
+import { motion, AnimatePresence, useMotionValue, useTransform, useSpring, animate, MotionValue } from 'motion/react';
 import { StorageService } from '../services/storageService';
 import { Startup } from '../types';
 import { VideoPlayer } from './VideoPlayer';
@@ -35,11 +33,13 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState(true);
   const topCardX = useMotionValue(0);
+  const topCardY = useMotionValue(0);
   const topCardId = cards[cards.length - 1]?.id;
 
   useLayoutEffect(() => {
     topCardX.jump(0);
-  }, [topCardId, topCardX]);
+    topCardY.jump(0);
+  }, [topCardId, topCardX, topCardY]);
 
   // Initial Load
   useEffect(() => {
@@ -170,6 +170,7 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
                     isTop={isTop} 
                     isSecond={isSecond}
                     topCardX={topCardX}
+                    topCardY={topCardY}
                     isOverlayOpen={hasActiveOverlay}
                     isSwipingNext={isSwiping}
                     onSwiping={setIsSwiping}
@@ -494,6 +495,7 @@ const SwipeCard = ({
   isTop, 
   isSecond,
   topCardX,
+  topCardY,
   isOverlayOpen = false,
   isSwipingNext,
   onSwiping,
@@ -507,6 +509,7 @@ const SwipeCard = ({
   isTop: boolean, 
   isSecond?: boolean,
   topCardX: MotionValue<number>,
+  topCardY: MotionValue<number>,
   isOverlayOpen?: boolean,
   isSwipingNext?: boolean,
   onSwiping?: (swiping: boolean) => void,
@@ -524,6 +527,9 @@ const SwipeCard = ({
   const cardRef = useRef<HTMLDivElement>(null);
   const hasSwipedRef = useRef(false);
   const crossedThresholdRef = useRef(false);
+  const isDraggingMotion = useMotionValue(1);
+  const dragScale = useSpring(isDraggingMotion, { stiffness: 520, damping: 32, mass: 0.45 });
+  const grabTorque = useMotionValue(1);
 
   const activePointerRef = useRef<{
     id: number;
@@ -531,9 +537,13 @@ const SwipeCard = ({
     startX: number;
     startY: number;
     startTime: number;
+    lastX: number;
+    lastY: number;
+    lastTime: number;
+    vx: number;
+    vy: number;
+    torque: number;
     isHorizontalDrag: boolean;
-    isVerticalScroll: boolean;
-    samples: Array<{ x: number; t: number }>;
   } | null>(null);
 
   const isTopRef = useRef(isTop);
@@ -549,8 +559,10 @@ const SwipeCard = ({
       hasSwipedRef.current = false;
       crossedThresholdRef.current = false;
       setHasSwiped(false);
+      isDraggingMotion.set(1);
+      grabTorque.set(1);
     }
-  }, [isTop]);
+  }, [isTop, isDraggingMotion, grabTorque]);
 
   const stopCardVideoImmediately = useCallback(() => {
     hasSwipedRef.current = true;
@@ -572,8 +584,12 @@ const SwipeCard = ({
     flashTimeoutRef.current = setTimeout(() => setFlashIcon(null), 500);
   };
 
-  const rotate = useTransform(topCardX, [-420, 0, 420], [-9, 0, 9]);
-  const topOpacity = useTransform(topCardX, [-720, -340, 0, 340, 720], [0.15, 1, 1, 1, 0.15]);
+  // Organic tilt modulated subtly by vertical grab point
+  const rotate = useTransform([topCardX, grabTorque], ([x, t]: number[]) => {
+    const clamped = Math.max(-440, Math.min(440, x));
+    return (clamped / 440) * 11.5 * t;
+  });
+  const topOpacity = useTransform(topCardX, [-780, -380, 0, 380, 780], [0.15, 1, 1, 1, 0.15]);
   
   const likeOpacity = useTransform(topCardX, [24, 110], [0, 1]);
   const likeScale = useTransform(topCardX, [24, 110], [0.8, 1.06]);
@@ -583,38 +599,53 @@ const SwipeCard = ({
   const rightWashOpacity = useTransform(topCardX, [20, 145], [0, 0.14]);
   const leftWashOpacity = useTransform(topCardX, [-145, -20], [0.14, 0]);
 
-  const secondScale = useTransform(topCardX, [-260, 0, 260], [1, 0.94, 1]);
-  const secondY = useTransform(topCardX, [-260, 0, 260], [0, 10, 0]);
-  const secondOpacity = useTransform(topCardX, [-260, 0, 260], [1, 0.65, 1]);
+  const dragDistance = useTransform([topCardX, topCardY], ([x, y]: number[]) => Math.hypot(x, y));
+  const secondScale = useTransform(dragDistance, [0, 260], [0.94, 1]);
+  const secondY = useTransform(dragDistance, [0, 260], [10, 0]);
+  const secondOpacity = useTransform(dragDistance, [0, 260], [0.65, 1]);
 
   const getSwipeThreshold = useCallback(() => {
     const width = cardRef.current?.offsetWidth || 380;
-    return Math.min(Math.max(width * 0.18, 56), 105);
+    return Math.min(Math.max(width * 0.19, 58), 112);
   }, []);
 
-  const commitCardSwipe = useCallback((direction: 'left' | 'right', velocityX = 0) => {
+  const commitCardSwipe = useCallback((direction: 'left' | 'right', velocityX = 0, velocityY = 0) => {
     if (hasSwipedRef.current || !isTopRef.current || isOverlayOpenRef.current) return;
     stopCardVideoImmediately();
+    isDraggingMotion.set(1);
     onSwipingRef.current?.(false);
 
     const width = cardRef.current?.offsetWidth || 420;
-    const exitDistance = Math.max(width * 1.2, 500);
+    const currentX = topCardX.get();
+    const currentY = topCardY.get();
+    const exitDistance = Math.max(width * 1.35 + 140, 620);
     const targetX = direction === 'right' ? exitDistance : -exitDistance;
-    const launchVelocity = (direction === 'right' ? 1 : -1) * Math.max(Math.abs(velocityX), 1500);
+    const remainingDist = Math.abs(targetX - currentX);
+    const launchSpeed = Math.max(Math.abs(velocityX), 1550);
+    const duration = Math.min(Math.max(remainingDist / launchSpeed, 0.17), 0.28);
 
-    animate(topCardX, targetX, {
-      type: 'spring',
-      stiffness: 920,
-      damping: 36,
-      mass: 0.45,
-      velocity: launchVelocity,
-      restDelta: 28,
-      restSpeed: 160,
+    const projectedVy = Math.max(-150, Math.min(150, velocityY * 0.14));
+    const targetY = currentY + projectedVy + 42;
+
+    const animX = animate(topCardX, targetX, {
+      type: 'tween',
+      duration,
+      ease: [0.18, 0.9, 0.32, 1],
       onComplete: () => {
         onSwipe(direction);
       }
     });
-  }, [onSwipe, stopCardVideoImmediately, topCardX]);
+    const animY = animate(topCardY, targetY, {
+      type: 'tween',
+      duration,
+      ease: [0.18, 0.9, 0.32, 1]
+    });
+
+    return () => {
+      animX.stop();
+      animY.stop();
+    };
+  }, [isDraggingMotion, onSwipe, stopCardVideoImmediately, topCardX, topCardY]);
 
   const commitCardSwipeRef = useRef(commitCardSwipe);
   commitCardSwipeRef.current = commitCardSwipe;
@@ -637,13 +668,15 @@ const SwipeCard = ({
       // Ignore release errors
     }
 
+    isDraggingMotion.set(1);
     onSwipingRef.current?.(false);
 
     if (hasSwipedRef.current) return;
 
     if (!ptr.isHorizontalDrag) {
       topCardX.jump(0);
-      if (!cancelled && !ptr.isVerticalScroll && ev && isTopRef.current && !isOverlayOpenRef.current) {
+      topCardY.jump(0);
+      if (!cancelled && ev && isTopRef.current && !isOverlayOpenRef.current) {
         const elapsed = performance.now() - ptr.startTime;
         const dx = Math.abs(ev.clientX - ptr.startX);
         const dy = Math.abs(ev.clientY - ptr.startY);
@@ -659,42 +692,43 @@ const SwipeCard = ({
     }
 
     const offsetX = ev ? ev.clientX - ptr.startX : topCardX.get();
-    let velocityX = 0;
-    const samples = ptr.samples;
-    if (samples.length >= 2) {
-      const latest = samples[samples.length - 1];
-      const earliest = samples[0];
-      const dt = latest.t - earliest.t;
-      if (dt >= 8) {
-        velocityX = ((latest.x - earliest.x) / dt) * 1000;
-      }
-    }
+    const idleSinceLastMove = performance.now() - ptr.lastTime;
+    const decayFactor = idleSinceLastMove > 55 ? Math.max(0, 1 - (idleSinceLastMove - 55) / 100) : 1;
+    const velocityX = ptr.vx * decayFactor;
+    const velocityY = ptr.vy * decayFactor;
 
     if (!cancelled && isTopRef.current && !isOverlayOpenRef.current) {
       const threshold = getSwipeThreshold();
-      const isRightFlick = velocityX > 260 && offsetX > 16;
-      const isLeftFlick = velocityX < -260 && offsetX < -16;
-      const isFastWhipRight = velocityX > 580 && offsetX > 8;
-      const isFastWhipLeft = velocityX < -580 && offsetX < -8;
+      const isRightFlick = velocityX > 280 && offsetX > 16;
+      const isLeftFlick = velocityX < -280 && offsetX < -16;
+      const isFastWhipRight = velocityX > 560 && offsetX > 8;
+      const isFastWhipLeft = velocityX < -560 && offsetX < -8;
 
       if (offsetX > threshold || isRightFlick || isFastWhipRight) {
-        commitCardSwipeRef.current('right', velocityX);
+        commitCardSwipeRef.current('right', velocityX, velocityY);
         return;
       }
       if (offsetX < -threshold || isLeftFlick || isFastWhipLeft) {
-        commitCardSwipeRef.current('left', velocityX);
+        commitCardSwipeRef.current('left', velocityX, velocityY);
         return;
       }
     }
 
     animate(topCardX, 0, {
       type: 'spring',
-      stiffness: 820,
-      damping: 26,
-      mass: 0.52,
+      stiffness: 520,
+      damping: 32,
+      mass: 0.65,
       velocity: cancelled ? 0 : velocityX
     });
-  }, [getSwipeThreshold, topCardX]);
+    animate(topCardY, 0, {
+      type: 'spring',
+      stiffness: 520,
+      damping: 32,
+      mass: 0.65,
+      velocity: cancelled ? 0 : velocityY * 0.35
+    });
+  }, [getSwipeThreshold, isDraggingMotion, topCardX, topCardY]);
 
   // Cancel any active drag cleanly if overlay opens or card stops being top
   useEffect(() => {
@@ -704,9 +738,10 @@ const SwipeCard = ({
       }
       if (isOverlayOpen && !hasSwipedRef.current) {
         topCardX.jump(0);
+        topCardY.jump(0);
       }
     }
-  }, [isTop, isOverlayOpen, finishPointerGesture, topCardX]);
+  }, [isTop, isOverlayOpen, finishPointerGesture, topCardX, topCardY]);
 
   useLayoutEffect(() => {
     const cardEl = cardRef.current;
@@ -747,11 +782,23 @@ const SwipeCard = ({
       return;
     }
 
+    // Ignore secondary touches during an active single-finger swipe
     if (activePointerRef.current) {
-      finishPointerGesture(undefined, true);
+      return;
     }
 
     topCardX.stop();
+    topCardY.stop();
+
+    // Subtle grab-point torque modulation (0.85 near center, up to 1.18 near top/bottom edges)
+    const rect = cardRef.current?.getBoundingClientRect();
+    let torque = 1;
+    if (rect && rect.height > 0) {
+      const normalizedY = ((e.clientY - rect.top) / rect.height) * 2 - 1; // -1 top .. +1 bottom
+      torque = 1 - normalizedY * 0.16;
+    }
+    grabTorque.set(torque);
+
     const now = performance.now();
     activePointerRef.current = {
       id: e.pointerId,
@@ -759,9 +806,13 @@ const SwipeCard = ({
       startX: e.clientX,
       startY: e.clientY,
       startTime: now,
-      isHorizontalDrag: false,
-      isVerticalScroll: false,
-      samples: [{ x: e.clientX, t: now }]
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastTime: now,
+      vx: 0,
+      vy: 0,
+      torque,
+      isHorizontalDrag: false
     };
 
     const handleWindowMove = (ev: PointerEvent) => {
@@ -780,16 +831,26 @@ const SwipeCard = ({
 
       const dx = ev.clientX - ptr.startX;
       const dy = ev.clientY - ptr.startY;
+      const nowTime = performance.now();
+      const dt = nowTime - ptr.lastTime;
 
-      if (!ptr.isHorizontalDrag && !ptr.isVerticalScroll) {
-        const activationPx = ptr.type === 'mouse' ? 4 : 6;
-        if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.25) {
-          ptr.isVerticalScroll = true;
-          return;
-        }
-        if (Math.abs(dx) >= activationPx && Math.abs(dx) >= Math.abs(dy)) {
+      if (dt >= 4) {
+        const instVx = ((ev.clientX - ptr.lastX) / dt) * 1000;
+        const instVy = ((ev.clientY - ptr.lastY) / dt) * 1000;
+        // EMA smoothing avoids 1-frame spikes while staying ultra-responsive to fast flicks
+        ptr.vx = ptr.vx === 0 ? instVx : ptr.vx * 0.35 + instVx * 0.65;
+        ptr.vy = ptr.vy === 0 ? instVy : ptr.vy * 0.35 + instVy * 0.65;
+        ptr.lastX = ev.clientX;
+        ptr.lastY = ev.clientY;
+        ptr.lastTime = nowTime;
+      }
+
+      if (!ptr.isHorizontalDrag) {
+        const activationPx = ptr.type === 'mouse' ? 3 : 5;
+        if (Math.hypot(dx, dy) >= activationPx) {
           ptr.isHorizontalDrag = true;
           crossedThresholdRef.current = false;
+          isDraggingMotion.set(1.015);
           onSwipingRef.current?.(true);
           try {
             cardRef.current?.setPointerCapture(ptr.id);
@@ -802,16 +863,11 @@ const SwipeCard = ({
       }
 
       if (ptr.isHorizontalDrag) {
-        const maxDrag = Math.max((cardRef.current?.offsetWidth || 400) * 1.15, 440);
+        const maxDrag = Math.max((cardRef.current?.offsetWidth || 400) * 1.2, 460);
         const clampedX = Math.max(-maxDrag, Math.min(maxDrag, dx));
+        const clampedY = Math.max(-110, Math.min(110, dy * 0.36));
         topCardX.set(clampedX);
-
-        const sampleTime = performance.now();
-        ptr.samples.push({ x: ev.clientX, t: sampleTime });
-        const cutoff = sampleTime - 110;
-        while (ptr.samples.length > 2 && ptr.samples[0].t < cutoff) {
-          ptr.samples.shift();
-        }
+        topCardY.set(clampedY);
 
         const threshold = getSwipeThreshold();
         const isPastThreshold = Math.abs(dx) >= threshold;
@@ -863,10 +919,10 @@ const SwipeCard = ({
       ref={cardRef}
       style={{ 
         x: isTop ? topCardX : 0, 
+        y: isTop ? topCardY : secondY,
         rotate: isTop ? rotate : 0, 
         opacity: isTop ? topOpacity : secondOpacity,
-        scale: isTop ? 1 : secondScale,
-        y: isTop ? 0 : secondY,
+        scale: isTop ? dragScale : secondScale,
         willChange: 'transform, opacity'
       }}
       onPointerDown={isTop && !isOverlayOpen ? handleCardPointerDown : undefined}
@@ -1013,7 +1069,7 @@ export default SwipeDeck;
 
 
 // --- Helper component to preload images ---
-const ImagePreloader = ({ imageUrl, isTop }: { imageUrl: string, isTop: boolean }) => {
+const ImagePreloader = ({ imageUrl, isTop }: { imageUrl?: string, isTop: boolean }) => {
   useEffect(() => {
     if (!isTop && imageUrl) {
       const img = new Image();
@@ -1023,4 +1079,3 @@ const ImagePreloader = ({ imageUrl, isTop }: { imageUrl: string, isTop: boolean 
 
   return null;
 };
-

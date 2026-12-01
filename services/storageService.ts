@@ -1080,6 +1080,48 @@ export const StorageService = {
           const user = await getAuthenticatedUser();
           const uid = user?.id || 'guest';
 
+          const normalizePitchRow = (row: any, fallback?: Partial<Startup>): Startup => {
+              const rawName = (row.name || '').trim();
+              const fbName = (fallback?.name || '').trim();
+              const resolvedName = (rawName && rawName !== 'Startup Pitch') ? rawName : (fbName || rawName || 'Startup Pitch');
+              const rawTags = Array.isArray(row.tags) ? row.tags : [];
+              const fbTags = Array.isArray(fallback?.tags) ? fallback.tags : [];
+              const rawWins = Array.isArray(row.wins) ? row.wins : [];
+              const fbWins = Array.isArray(fallback?.wins) ? fallback.wins : [];
+              const askNum = Number(row.askAmount ?? row.ask_amount ?? 0) || 0;
+              const valNum = Number(row.valuationCap ?? row.valuation_cap ?? 0) || 0;
+
+              return {
+                  ...fallback,
+                  ...row,
+                  id: row.id || fallback?.id || generateUUID(),
+                  name: resolvedName,
+                  oneLiner: (row.oneLiner ?? row.one_liner ?? '') || fallback?.oneLiner || '',
+                  description: row.description || fallback?.description || '',
+                  industry: row.industry || fallback?.industry || '',
+                  fundingStage: (row.fundingStage ?? row.funding_stage ?? '') || fallback?.fundingStage || '',
+                  askAmount: askNum || fallback?.askAmount || 0,
+                  valuationCap: valNum || fallback?.valuationCap || 0,
+                  imageUrl: (row.imageUrl ?? row.image_url ?? '') || fallback?.imageUrl || '',
+                  videoUrl: normalizeVideoUrl(row.videoUrl ?? row.video_url ?? '') || fallback?.videoUrl || '',
+                  tags: rawTags.length > 0 ? rawTags : fbTags,
+                  socialMediaUrl: (row.socialMediaUrl ?? row.social_media_url ?? '') || fallback?.socialMediaUrl || '',
+                  websiteUrl: (row.websiteUrl ?? row.website_url ?? '') || fallback?.websiteUrl || '',
+                  wins: rawWins.length > 0 ? rawWins : fbWins
+              } as Startup;
+          };
+
+          let cachedList: Startup[] = [];
+          const cachedRaw = localStorage.getItem(`connectup_pitches_${uid}`);
+          if (cachedRaw !== null) {
+              try {
+                  const parsed = JSON.parse(cachedRaw);
+                  if (Array.isArray(parsed)) {
+                      cachedList = parsed.map((row: any) => normalizePitchRow(row));
+                  }
+              } catch (e) {}
+          }
+
           if (!_isMock && user?.id) {
               try {
                   const { data, error } = await supabase
@@ -1088,57 +1130,54 @@ export const StorageService = {
                       .eq('user_id', user.id)
                       .order('created_at', { ascending: true });
 
-                  if (!error && Array.isArray(data)) {
-                      if (data.length > 0) {
-                          const profile = await StorageService.getUserProfile(user.id);
-                          const pitchesFromDb: Startup[] = data.map((row: any) => ({
-                              id: row.id,
-                              name: row.name || 'Startup Pitch',
-                              oneLiner: row.one_liner || '',
-                              description: row.description || '',
-                              industry: row.industry || '',
-                              fundingStage: row.funding_stage || '',
-                              askAmount: row.ask_amount || 0,
-                              valuationCap: row.valuation_cap || 0,
-                              imageUrl: row.image_url || '',
-                              videoUrl: row.video_url || '',
-                              tags: row.tags || [],
-                              socialMediaUrl: row.social_media_url || row.socialMediaUrl || '',
-                              websiteUrl: row.website_url || row.websiteUrl || '',
-                              wins: row.wins || [],
+                  if (!error && Array.isArray(data) && data.length > 0) {
+                      const [profile, primaryStartup] = await Promise.all([
+                          StorageService.getUserProfile(user.id),
+                          StorageService.getMyStartup()
+                      ]);
+                      const pitchesFromDb: Startup[] = data.map((row: any, idx: number) => {
+                          const cachedMatch = cachedList.find(c => c.id === row.id) || cachedList[idx];
+                          const fallback = idx === 0
+                              ? { ...(primaryStartup || {}), ...(cachedMatch || {}) }
+                              : cachedMatch;
+                          const normalized = normalizePitchRow(row, fallback);
+                          return {
+                              ...normalized,
                               founder: {
-                                  name: profile?.name || 'Founder',
-                                  role: profile?.title || 'Founder',
-                                  avatarUrl: profile?.avatarUrl || '',
-                                  location: profile?.location
+                                  name: profile?.name || normalized.founder?.name || 'Founder',
+                                  role: profile?.title || normalized.founder?.role || 'Founder',
+                                  avatarUrl: profile?.avatarUrl || normalized.founder?.avatarUrl || '',
+                                  location: profile?.location || normalized.founder?.location
                               },
-                              metrics: { views: 0, likes: 0 }
-                          }));
-                          localStorage.setItem(`connectup_pitches_${uid}`, JSON.stringify(pitchesFromDb));
-                          return pitchesFromDb;
-                      }
-                      const cachedEmptyCheck = localStorage.getItem(`connectup_pitches_${uid}`);
-                      if (cachedEmptyCheck !== null) {
-                          return [];
-                      }
+                              metrics: normalized.metrics || { views: 0, likes: 0 }
+                          };
+                      });
+                      localStorage.setItem(`connectup_pitches_${uid}`, JSON.stringify(pitchesFromDb));
+                      localStorage.removeItem(`connectup_pitches_deleted_${uid}`);
+                      return pitchesFromDb;
                   }
               } catch (e) {
                   console.warn("Error loading pitches from Supabase:", e);
               }
           }
 
-          const cached = localStorage.getItem(`connectup_pitches_${uid}`);
-          if (cached !== null) {
-              try {
-                  const parsed = JSON.parse(cached);
-                  if (Array.isArray(parsed)) return parsed;
-              } catch (e) {}
+          if (cachedList.length > 0) {
+              const primaryStartup = !_isMock ? await StorageService.getMyStartup() : null;
+              if (primaryStartup) {
+                  cachedList[0] = normalizePitchRow(cachedList[0], primaryStartup);
+              }
+              return cachedList;
           }
-          const single = await StorageService.getMyStartup();
-          if (single) {
-              const arr = [single];
-              localStorage.setItem(`connectup_pitches_${uid}`, JSON.stringify(arr));
-              return arr;
+
+          const explicitlyDeleted = localStorage.getItem(`connectup_pitches_deleted_${uid}`) === 'true';
+          if (!explicitlyDeleted) {
+              const single = await StorageService.getMyStartup();
+              if (single) {
+                  const normalizedSingle = normalizePitchRow(single);
+                  const arr = [normalizedSingle];
+                  localStorage.setItem(`connectup_pitches_${uid}`, JSON.stringify(arr));
+                  return arr;
+              }
           }
           return [];
       } catch (e) {
@@ -1151,6 +1190,7 @@ export const StorageService = {
       try {
           const user = await getAuthenticatedUser();
           const uid = user?.id || 'guest';
+          localStorage.removeItem(`connectup_pitches_deleted_${uid}`);
           const pitches = await StorageService.getMyPitches();
           
           let updatedPitches = [...pitches];
@@ -1266,6 +1306,11 @@ export const StorageService = {
           }
 
           localStorage.setItem(`connectup_pitches_${uid}`, JSON.stringify(pitches));
+          if (pitches.length === 0) {
+              localStorage.setItem(`connectup_pitches_deleted_${uid}`, 'true');
+          } else {
+              localStorage.removeItem(`connectup_pitches_deleted_${uid}`);
+          }
 
           const deletedVideoUrl = deletedPitch?.videoUrl || '';
           const videoStillReferenced = Boolean(

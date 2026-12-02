@@ -13,11 +13,14 @@ export default defineConfig(({ mode }) => {
         allowedHosts: true,
         hmr: false,
         watch: {
-          ignored: ['**/dist/**', '**/.aistudio/**', '**/*.sql'],
+          ignored: ['**/dist/**', '**/.aistudio/**', '**/*.sql', '**/*.cjs', '**/bun.lock', '**/package-lock.json'],
         },
       },
       optimizeDeps: {
         entries: ['index.html'],
+        esbuildOptions: {
+          sourcemap: false,
+        },
       },
       plugins: [
         react(),

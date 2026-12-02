@@ -773,7 +773,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <table className="w-full text-left text-xs">
                           <thead className="bg-zinc-50 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-400 border-b border-zinc-200/80 dark:border-zinc-800">
                             <tr>
-                              <th className="p-4 font-bold uppercase tracking-wider">Date & Invoice</th>
+                              <th className="p-4 font-bold uppercase tracking-wider">Date</th>
                               <th className="p-4 font-bold uppercase tracking-wider">Plan & Cycle</th>
                               <th className="p-4 font-bold uppercase tracking-wider">Amount</th>
                               <th className="p-4 font-bold uppercase tracking-wider">Payment Status</th>
@@ -785,9 +785,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 <td className="p-4">
                                   <div className="font-bold text-zinc-900 dark:text-zinc-100">
                                     {tx.created_at ? new Date(tx.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : 'Recent'}
-                                  </div>
-                                  <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
-                                    {tx.id ? String(tx.id).slice(0, 18) : `TX-${idx + 1001}`}
                                   </div>
                                 </td>
                                 <td className="p-4">

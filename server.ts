@@ -173,7 +173,45 @@ const escapeHtml = (input: unknown): string => {
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const portArgIdx = process.argv.indexOf('--port');
+  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const PORT = Number(process.env.PORT) || (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : 3000);
+
+  let viteInstance: ViteDevServer | null = null;
+  let viteInitError: unknown = null;
+  let viteReadyPromise: Promise<ViteDevServer | null> | null = null;
+
+  const ensureViteStarted = () => {
+    if (viteReadyPromise || process.env.NODE_ENV === 'production') {
+      return viteReadyPromise;
+    }
+    viteReadyPromise = import('vite')
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: {
+            middlewareMode: true,
+            hmr: false,
+            ws: false
+          },
+          appType: 'spa',
+        })
+      )
+      .then((vite) => {
+        viteInstance = vite;
+        console.log("Vite development middleware mounted successfully");
+        return vite;
+      })
+      .catch((viteError) => {
+        viteInitError = viteError;
+        console.error("Failed to initialize Vite dev server:", viteError);
+        return null;
+      });
+    return viteReadyPromise;
+  };
+
+  if (process.env.NODE_ENV !== 'production') {
+    ensureViteStarted();
+  }
 
   // Respect single upstream proxy hop (e.g. Cloud Run / reverse proxy) without trusting raw spoofed chains
   app.set('trust proxy', 1);
@@ -2123,39 +2161,7 @@ async function startServer() {
     res.json({ status: 'ok' });
   });
 
-  // Vite middleware for development (lazy-loaded & initialized after port 3000 binds)
-  let viteInstance: ViteDevServer | null = null;
-  let viteInitError: unknown = null;
-  let viteReadyPromise: Promise<ViteDevServer | null> | null = null;
-
-  const ensureViteStarted = () => {
-    if (viteReadyPromise || process.env.NODE_ENV === 'production') {
-      return viteReadyPromise;
-    }
-    viteReadyPromise = import('vite')
-      .then(({ createServer: createViteServer }) =>
-        createViteServer({
-          server: {
-            middlewareMode: true,
-            hmr: false,
-            ws: false
-          },
-          appType: 'spa',
-        })
-      )
-      .then((vite) => {
-        viteInstance = vite;
-        console.log("Vite development middleware mounted successfully");
-        return vite;
-      })
-      .catch((viteError) => {
-        viteInitError = viteError;
-        console.error("Failed to initialize Vite dev server:", viteError);
-        return null;
-      });
-    return viteReadyPromise;
-  };
-
+  // Vite middleware for development (initialized concurrently at startup)
   if (process.env.NODE_ENV !== 'production') {
     app.use(async (req, res, next) => {
       if (req.path.startsWith('/api/')) {
@@ -2175,7 +2181,7 @@ async function startServer() {
         ? await (ensureViteStarted() || Promise.resolve(null))
         : await Promise.race([
             ensureViteStarted() || Promise.resolve(null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
           ]);
       if (vite) {
         return vite.middlewares(req, res, next);
@@ -2213,34 +2219,42 @@ async function startServer() {
     return res.status(err?.status || 500).send('Internal server error');
   });
 
-  // Bind and listen on port 3000 immediately, then warm up Vite in background
+  // Bind and listen on port 3000 immediately with brief EADDRINUSE retry on rapid restarts
+  let isShuttingDown = false;
+  let listenRetries = 0;
+  const maxListenRetries = 8;
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://localhost:${PORT}`);
-    if (process.env.NODE_ENV !== 'production') {
-      setImmediate(() => {
-        ensureViteStarted();
-      });
-    }
   });
-  server.on('error', (err) => {
+  server.on('error', (err: any) => {
+    if (err?.code === 'EADDRINUSE' && listenRetries < maxListenRetries && !isShuttingDown) {
+      listenRetries++;
+      console.warn(`[Server] Port ${PORT} in use, retrying (${listenRetries}/${maxListenRetries})...`);
+      setTimeout(() => {
+        if (!isShuttingDown) {
+          server.close(() => {});
+          server.listen(PORT, '0.0.0.0');
+        }
+      }, 250);
+      return;
+    }
     console.error("FATAL: HTTP server failed to bind port:", err);
     process.exit(1);
   });
 
-  let isShuttingDown = false;
   const shutdown = () => {
     if (isShuttingDown) return;
     isShuttingDown = true;
-    server.close(() => {
-      process.exit(0);
-    });
     if (typeof (server as any).closeAllConnections === 'function') {
       (server as any).closeAllConnections();
     }
+    server.close(() => {
+      process.exit(0);
+    });
     if (viteInstance) {
       viteInstance.close().catch(() => {});
     }
-    setTimeout(() => process.exit(0), 500).unref();
+    setTimeout(() => process.exit(0), 250).unref();
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);

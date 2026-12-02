@@ -16,7 +16,6 @@ import {
 import UserProfileView from './UserProfileView';
 import { PitchEditor } from './PitchEditor';
 import { PitchSimulator } from './PitchSimulator';
-import { ConnectUpIcon } from './ui/ConnectUpLogo';
 import { getCompanyLogo } from './CompanyLogos';
 
 interface FounderDashboardProps {
@@ -169,23 +168,38 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   }, [meetings, selectedDate]);
 
   const calendarDates = useMemo(() => {
+    const today = new Date();
     const dates = [];
     const start = new Date(selectedDate);
-    start.setDate(selectedDate.getDate() - 3);
+    start.setDate(selectedDate.getDate() - selectedDate.getDay());
     for (let i = 0; i < 7; i++) {
       const d = new Date(start);
       d.setDate(start.getDate() + i);
+      const dayNum = d.getDate();
+      const monthNum = d.getMonth();
+      const yearNum = d.getFullYear();
+      const eventCount = meetings.filter(m => {
+        const md = new Date(m.date);
+        return md.getDate() === dayNum && md.getMonth() === monthNum && md.getFullYear() === yearNum;
+      }).length;
+
       dates.push({
         day: d.toLocaleDateString('en-US', { weekday: 'short' }),
-        date: d.getDate(),
+        date: dayNum,
         fullDate: d,
-        active: d.getDate() === selectedDate.getDate() && 
-                d.getMonth() === selectedDate.getMonth() &&
-                d.getFullYear() === selectedDate.getFullYear()
+        eventCount,
+        isToday:
+          dayNum === today.getDate() &&
+          monthNum === today.getMonth() &&
+          yearNum === today.getFullYear(),
+        active:
+          dayNum === selectedDate.getDate() &&
+          monthNum === selectedDate.getMonth() &&
+          yearNum === selectedDate.getFullYear()
       });
     }
     return dates;
-  }, [selectedDate]);
+  }, [selectedDate, meetings]);
 
   const monthData = useMemo(() => {
     const year = selectedDate.getFullYear();
@@ -291,23 +305,6 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
       </div>
 
       <div className="relative z-10 flex flex-col h-full overflow-hidden">
-        {/* Header */}
-        <div className={`sticky top-0 left-0 right-0 w-full px-4 py-3 sm:px-6 sm:py-4 safe-area-top z-[40] transition-all duration-200 backdrop-blur-xl bg-white/70 dark:bg-zinc-950/70 border-b border-zinc-200/60 dark:border-zinc-800/60 ${isEditingDeck ? '-translate-y-full opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`}>
-          <div className="flex items-center justify-between w-full max-w-6xl mx-auto">
-            {/* ConnectUp Brand Logo on the left */}
-            <div className="flex items-center select-none gap-2.5">
-              {onNavigateHome && (
-                <button onClick={onNavigateHome} className="p-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors" title="Home">
-                </button>
-              )}
-              <ConnectUpIcon className="w-6 h-6 sm:w-7 sm:h-7" />
-              <span className="font-display font-black text-lg sm:text-2xl tracking-tighter text-zinc-900 dark:text-white">
-                Connect<span className="text-amber-400">Up</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
         {/* Pull to refresh spinner */}
         <div className={`fixed inset-x-0 top-20 flex items-center justify-center pointer-events-none z-50 transition-all duration-200 ${isRefreshing || isPulling ? 'opacity-100' : 'opacity-0'}`} style={{ transform: isRefreshing ? 'none' : `translateY(${Math.min(pullDistance * 0.3, 30)}px)` }}>
           <div className="w-9 h-9 rounded-full bg-white/90 dark:bg-zinc-900/90 backdrop-blur-xl shadow-md border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center">
@@ -583,46 +580,66 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
 
                 <div className="mb-6">
                   {calendarView === 'Weekly' ? (
-                    <div className="relative flex justify-center items-center w-full gap-2">
+                    <div className="relative flex items-center w-full gap-1.5 sm:gap-2.5">
                       <button 
                         type="button" 
+                        aria-label="Previous week"
                         onClick={() => { const d = new Date(selectedDate); d.setDate(d.getDate() - 7); setSelectedDate(d); }} 
-                        className="w-8 h-8 flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-xl text-zinc-600 dark:text-zinc-300 transition-all shrink-0 cursor-pointer"
+                        className="w-8 sm:w-9 h-14 sm:h-16 flex items-center justify-center bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200/70 dark:border-zinc-700/60 rounded-2xl text-zinc-600 dark:text-zinc-300 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.97]"
                       >
                         <IconWrapper icon={ArrowLeft01Icon} size={15} />
                       </button>
-                      <div className="flex justify-center items-center px-1 gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar w-full">
+                      <div className="grid grid-cols-7 gap-1 sm:gap-2 flex-1 min-w-0">
                         {calendarDates.map((d, i) => {
-                          const hasEvent = hasEventOnDay(d.fullDate.getDate(), d.fullDate.getMonth(), d.fullDate.getFullYear());
+                          const hasEvent = d.eventCount > 0;
                           return (
-                            <div 
-                              key={i} 
-                              onClick={() => setSelectedDate(d.fullDate)} 
-                              className="flex flex-col items-center gap-1.5 cursor-pointer group shrink-0"
+                            <button
+                              key={i}
+                              type="button"
+                              aria-pressed={d.active}
+                              aria-label={`${d.fullDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}${hasEvent ? `, ${d.eventCount} call${d.eventCount > 1 ? 's' : ''}` : ''}`}
+                              title={hasEvent ? `${d.eventCount} call${d.eventCount > 1 ? 's' : ''} scheduled` : undefined}
+                              onClick={() => setSelectedDate(d.fullDate)}
+                              className={`group flex flex-col items-center justify-center h-14 sm:h-16 rounded-2xl border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.98] relative ${
+                                d.active
+                                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-zinc-950 dark:border-white shadow-sm'
+                                  : d.isToday
+                                    ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-300/80 dark:border-amber-500/40 text-zinc-900 dark:text-white hover:bg-amber-100/70 dark:hover:bg-amber-950/40'
+                                    : 'bg-zinc-50/80 dark:bg-zinc-800/45 border-zinc-200/70 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                              }`}
                             >
-                              <span className={`text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                                d.active ? 'text-zinc-950 dark:text-white font-extrabold' : 'text-zinc-400 group-hover:text-zinc-600'
+                              <span className={`text-[10px] font-semibold uppercase tracking-wider leading-none mb-1.5 transition-colors ${
+                                d.active
+                                  ? 'text-zinc-300 dark:text-zinc-600'
+                                  : d.isToday
+                                    ? 'text-amber-700 dark:text-amber-400 font-bold'
+                                    : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-600 dark:group-hover:text-zinc-300'
                               }`}>
                                 {d.day}
                               </span>
-                              <div className={`w-10 h-10 sm:w-11 sm:h-11 flex flex-col items-center justify-center rounded-xl text-xs font-bold transition-all relative ${
-                                d.active 
-                                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-md scale-105' 
-                                  : 'bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100'
-                              }`}>
+                              <span className="text-sm sm:text-base font-bold tabular-nums leading-none">
                                 {d.date}
-                                {hasEvent && (
-                                  <div className={`absolute bottom-1 w-1.5 h-1.5 rounded-full ${d.active ? 'bg-amber-400' : 'bg-amber-500'}`} />
-                                )}
-                              </div>
-                            </div>
+                              </span>
+                              <span className="h-1.5 mt-1.5 flex items-center justify-center gap-0.5">
+                                {hasEvent ? (
+                                  <span className={`h-1 rounded-full transition-colors ${
+                                    d.eventCount > 1 ? 'w-3' : 'w-1.5'
+                                  } ${d.active ? 'bg-amber-400 dark:bg-amber-500' : 'bg-amber-500'}`} />
+                                ) : d.isToday ? (
+                                  <span className={`w-1 h-1 rounded-full ${
+                                    d.active ? 'bg-white/60 dark:bg-zinc-950/50' : 'bg-amber-500/70'
+                                  }`} />
+                                ) : null}
+                              </span>
+                            </button>
                           );
                         })}
                       </div>
                       <button 
                         type="button" 
+                        aria-label="Next week"
                         onClick={() => { const d = new Date(selectedDate); d.setDate(d.getDate() + 7); setSelectedDate(d); }} 
-                        className="w-8 h-8 flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-xl text-zinc-600 dark:text-zinc-300 transition-all shrink-0 cursor-pointer"
+                        className="w-8 sm:w-9 h-14 sm:h-16 flex items-center justify-center bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200/70 dark:border-zinc-700/60 rounded-2xl text-zinc-600 dark:text-zinc-300 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.97]"
                       >
                         <IconWrapper icon={ArrowRight01Icon} size={15} />
                       </button>

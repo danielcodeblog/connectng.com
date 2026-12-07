@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => {
         allowedHosts: true,
         hmr: false,
         watch: {
-          ignored: ['**/dist/**', '**/.aistudio/**', '**/*.sql', '**/*.cjs', '**/bun.lock', '**/package-lock.json'],
+          ignored: ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/.aistudio/**', '**/*.sql', '**/*.cjs', '**/bun.lock', '**/package-lock.json'],
         },
       },
       optimizeDeps: {
@@ -26,14 +26,11 @@ export default defineConfig(({ mode }) => {
         react(),
         tailwindcss(),
       ],
+      esbuild: {
+        drop: ['console', 'debugger'],
+      },
       build: {
-        minify: 'terser',
-        terserOptions: {
-          compress: {
-            drop_console: true,
-            drop_debugger: true,
-          },
-        },
+        minify: 'esbuild',
         rollupOptions: {
           onwarn(warning, warn) {
             // Ignore pure annotation warnings from external packages (e.g. hugeicons)
@@ -44,7 +41,7 @@ export default defineConfig(({ mode }) => {
           },
           output: {
             manualChunks: {
-              'vendor': ['react', 'react-dom', 'lucide-react', 'axios', 'motion'],
+              'vendor': ['react', 'react-dom', 'lucide-react', 'motion'],
             },
           },
         },

@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import type { ViteDevServer } from 'vite';
 import path from 'path';
 import dotenv from 'dotenv';
@@ -173,9 +174,27 @@ const escapeHtml = (input: unknown): string => {
 
 async function startServer() {
   const app = express();
+  const portFlagArg = process.argv.find((arg) => arg.startsWith('--port='));
   const portArgIdx = process.argv.indexOf('--port');
-  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
-  const PORT = Number(process.env.PORT) || (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : 3000);
+  const rawCliPort = portFlagArg
+    ? portFlagArg.slice('--port='.length)
+    : portArgIdx !== -1
+      ? process.argv[portArgIdx + 1]
+      : undefined;
+  const cliPort = rawCliPort !== undefined ? Number(rawCliPort) : NaN;
+  const envPort = Number(process.env.PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  const defaultAppPort = Number(process.env.DEFAULT_APP_PORT) || 3000;
+  const safeEnvPort =
+    Number.isFinite(envPort) &&
+    envPort > 0 &&
+    !(process.env.NODE_ENV !== 'production' && Number.isFinite(nginxPort) && envPort === nginxPort)
+      ? envPort
+      : NaN;
+  const PORT =
+    (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : NaN) ||
+    safeEnvPort ||
+    defaultAppPort;
 
   let viteInstance: ViteDevServer | null = null;
   let viteInitError: unknown = null;
@@ -2219,20 +2238,23 @@ async function startServer() {
     return res.status(err?.status || 500).send('Internal server error');
   });
 
-  // Bind and listen on port 3000 immediately with brief EADDRINUSE retry on rapid restarts
+  // Bind and listen on target port immediately with EADDRINUSE retry on rapid restarts
   let isShuttingDown = false;
   let listenRetries = 0;
-  const maxListenRetries = 8;
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  const maxListenRetries = 15;
+  let retryTimer: NodeJS.Timeout | null = null;
+  const server = http.createServer(app);
+
+  server.on('listening', () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
   server.on('error', (err: any) => {
     if (err?.code === 'EADDRINUSE' && listenRetries < maxListenRetries && !isShuttingDown) {
       listenRetries++;
       console.warn(`[Server] Port ${PORT} in use, retrying (${listenRetries}/${maxListenRetries})...`);
-      setTimeout(() => {
+      retryTimer = setTimeout(() => {
         if (!isShuttingDown) {
-          server.close(() => {});
           server.listen(PORT, '0.0.0.0');
         }
       }, 250);
@@ -2242,11 +2264,17 @@ async function startServer() {
     process.exit(1);
   });
 
+  server.listen(PORT, '0.0.0.0');
+
   const shutdown = () => {
     if (isShuttingDown) return;
     isShuttingDown = true;
-    if (typeof (server as any).closeAllConnections === 'function') {
-      (server as any).closeAllConnections();
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections();
     }
     server.close(() => {
       process.exit(0);

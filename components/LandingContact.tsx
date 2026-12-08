@@ -14,7 +14,7 @@ export const LandingContact = () => {
     }, 2000);
   };
 
-  const contactEmail = 'hello@connectupng.com';
+  const contactEmail = 'support@connectupp.com';
 
   return (
     <section id="contact" className="w-full py-24 bg-zinc-50 relative overflow-hidden">

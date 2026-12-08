@@ -204,7 +204,7 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
             <div className="flex items-center gap-2 blur-[3px]">
               <ConnectUpIcon className="w-6 h-6" />
               <span className="font-display font-black text-xl tracking-tight text-zinc-900">
-                Connect<span className="text-amber-400">Up</span>
+                connect<span className="text-amber-400">up</span>
               </span>
             </div>
             <div className="w-12" />

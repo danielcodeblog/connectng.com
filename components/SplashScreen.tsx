@@ -171,7 +171,7 @@ export const SplashScreen = ({ onFinish }: { onFinish: () => void }) => {
             transition={{ delay: 0.3, duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
           >
             <h1 className="text-4xl md:text-5xl font-display font-black tracking-tighter text-zinc-900 dark:text-white mb-2">
-              Connect<span className="text-amber-400">Up</span>
+              connect<span className="text-amber-400">up</span>
             </h1>
             <p className="text-xs font-mono tracking-widest text-zinc-400 dark:text-zinc-500 uppercase mb-8">
               Ecosystem for Visionaries

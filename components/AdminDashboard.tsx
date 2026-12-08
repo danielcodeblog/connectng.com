@@ -1655,7 +1655,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 <div className="flex items-center gap-2 select-none">
                   <ConnectUpIcon className="w-5 h-5" />
                   <span className="font-display font-black text-lg tracking-tight text-zinc-900 dark:text-white">
-                    Connect<span className="text-amber-400">Up</span>
+                    connect<span className="text-amber-400">up</span>
                   </span>
                 </div>
               </div>

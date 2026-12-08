@@ -239,7 +239,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           <div 
             className="flex items-center gap-2 cursor-pointer relative z-10 select-none group py-1"
             onClick={() => handlePageSelect('home')}
-            title="ConnectUp - Discover & Fund High-Growth Ventures"
+            title="connectup - Discover & Fund High-Growth Ventures"
           >
             <div className="flex items-center gap-2">
               <ConnectUpIcon className="w-7 h-7 transition-transform duration-200 group-hover:scale-105" />

@@ -91,7 +91,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     }, 700);
   };
 
-  const emailAddress = 'hello@connectupng.com';
+  const emailAddress = 'support@connectupp.com';
 
   return (
     <div className="min-h-screen bg-white text-zinc-900 flex flex-col font-sans selection:bg-[#FFBF00] selection:text-black relative overflow-x-hidden">

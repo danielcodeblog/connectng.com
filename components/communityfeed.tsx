@@ -684,7 +684,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                 <circle cx="140" cy="60" r="36" fill="url(#right-node-radial-comm)" />
               </svg>
               <h1 className="text-xl font-serif font-black tracking-tight text-zinc-950 dark:text-zinc-50 select-none">
-                Connect<span className="text-amber-400">Up</span>
+                connect<span className="text-amber-400">up</span>
               </h1>
             </div>
 

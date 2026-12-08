@@ -411,7 +411,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                   >
                     <h1 className="text-4xl font-display font-bold tracking-tighter leading-none select-none text-white flex items-center justify-center gap-3">
                        <ConnectUpIcon className="w-9 h-9" />
-                       <span>Connect<span className="text-amber-400">Up</span></span>
+                       <span>connect<span className="text-amber-400">up</span></span>
                     </h1>
                   </motion.div>
                   {subtitle && (
@@ -505,7 +505,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
              <div className="mb-24 md:mb-32 py-4">
                  <h1 ref={logoRef} className="text-6xl md:text-8xl font-display font-bold tracking-tighter leading-none select-none flex items-center justify-center gap-4">
                     <ConnectUpIcon className="w-14 h-14 md:w-20 md:h-20" />
-                    <span>Connect<span className="text-amber-400">Up</span></span>
+                    <span>connect<span className="text-amber-400">up</span></span>
                  </h1>
              </div>
  
@@ -557,7 +557,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                  <div className="flex items-center justify-center mb-8 select-none">
                     <div className="flex items-center gap-2 blur-[3px]">
                        <ConnectUpIcon className="w-6 h-6" />
-                       <span className="font-display font-black text-xl tracking-tight text-zinc-900">Connect<span className="text-amber-400">Up</span></span>
+                       <span className="font-display font-black text-xl tracking-tight text-zinc-900">connect<span className="text-amber-400">up</span></span>
                     </div>
                  </div>
 
@@ -736,7 +736,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                 <div className="flex items-center justify-center mb-8 select-none">
                     <div className="flex items-center gap-2 blur-[3px]">
                        <ConnectUpIcon className="w-6 h-6" />
-                       <span className="font-display font-black text-xl tracking-tight text-zinc-900">Connect<span className="text-brand-primary">Up</span></span>
+                       <span className="font-display font-black text-xl tracking-tight text-zinc-900">connect<span className="text-brand-primary">up</span></span>
                     </div>
                 </div>
 

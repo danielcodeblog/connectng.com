@@ -155,7 +155,7 @@ export const LEGAL_DOCUMENTS: Record<'privacy' | 'terms', LegalDocument> = {
         title: '6. Changes & Contact Us',
         paragraphs: [
           'If we make material updates to this Privacy Policy, we will update the revision date at the top of this page and notify active account holders where appropriate.',
-          'For privacy questions, data access requests, or deletion inquiries, reach our privacy team at legal@connectupng.com.',
+          'For privacy questions, data access requests, or deletion inquiries, reach our privacy team at support@connectupp.com.',
         ],
       },
     ],
@@ -204,7 +204,7 @@ export const LEGAL_DOCUMENTS: Record<'privacy' | 'terms', LegalDocument> = {
             id: 'terms-account-security',
             title: '3.1. Registration & Account Security',
             paragraphs: [
-              'You agree to provide accurate, current information during onboarding and to keep your login credentials confidential. You are responsible for all activity occurring under your account and must notify us promptly at support@connectupng.com if you suspect unauthorized access.',
+              'You agree to provide accurate, current information during onboarding and to keep your login credentials confidential. You are responsible for all activity occurring under your account and must notify us promptly at support@connectupp.com if you suspect unauthorized access.',
             ],
           },
           {
@@ -253,7 +253,7 @@ export const LEGAL_DOCUMENTS: Record<'privacy' | 'terms', LegalDocument> = {
         title: '6. Disclaimers & Contact Us',
         paragraphs: [
           'The Services are provided on an "as is" and "as available" basis without warranties of successful fundraising outcomes or investment returns. To the fullest extent permitted by law, ConnectUp is not liable for indirect, incidental, or consequential damages arising from platform use or third-party interactions.',
-          'Questions regarding these Terms of Service may be sent to legal@connectupng.com.',
+          'Questions regarding these Terms of Service may be sent to support@connectupp.com.',
         ],
       },
     ],

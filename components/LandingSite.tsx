@@ -260,11 +260,11 @@ export default function LandingSite({
                   const input = target.querySelector('input') as HTMLInputElement;
                   const text = input?.value.trim();
                   if (text) {
-                    const mailtoUrl = `mailto:support@connectupng.com?subject=${encodeURIComponent("Concern Submission")}&body=${encodeURIComponent(text)}`;
+                    const mailtoUrl = `mailto:support@connectupp.com?subject=${encodeURIComponent("Concern Submission")}&body=${encodeURIComponent(text)}`;
                     window.location.href = mailtoUrl;
                     input.value = '';
                   } else {
-                    window.location.href = "mailto:support@connectupng.com";
+                    window.location.href = "mailto:support@connectupp.com";
                   }
                 }} 
                 className="w-full flex flex-col sm:flex-row items-center gap-2 bg-white/10 backdrop-blur-md p-2 rounded-2xl sm:rounded-full border border-white/30 shadow-2xl"

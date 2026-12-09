@@ -5,8 +5,7 @@ import {
   ArrowRight, Globe, MapPin, BadgeCheck, Trash2, LogOut,
   AlertCircle, Briefcase, KeyRound, Sparkles, UserMinus, Mail,
   PauseCircle, PlayCircle, AlertTriangle, RefreshCw, X, ShieldAlert, CheckCircle2,
-  MessageCircle, Sun, Moon, CalendarDays, ChevronRight, Scale,
-  HelpCircle
+  MessageCircle, Sun, Moon, CalendarDays, ChevronRight, Scale
 } from 'lucide-react';
 import { ContactPage } from './ContactPage';
 import { motion, AnimatePresence } from 'motion/react';
@@ -234,6 +233,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     { id: 'account', label: 'Account Lifecycle', description: 'Deactivation & visibility', badge: isDeactivatedLocal ? 'PAUSED' : undefined },
     { id: 'terms', label: 'Terms of Service', description: 'Platform guidelines & rules' },
     { id: 'privacy', label: 'Privacy Policy', description: 'Data handling & rights' },
+    { id: 'help', label: 'Help & Support', description: 'Report an issue or message us' },
   ];
 
   const renderTabContent = () => {
@@ -1615,25 +1615,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {/* Enhanced Settings Tabs */}
-              <SettingsTabs tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} />
-            </div>
-
-            <div className="hidden lg:block px-6 pb-6 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsHelpModalOpen(true)}
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-white dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/70 hover:border-amber-400/70 dark:hover:border-amber-400/50 transition-all text-left flex items-center justify-between gap-3 group cursor-pointer shadow-xs"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-amber-400/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                    <HelpCircle size={16} />
-                  </div>
-                  <span className="text-xs font-bold text-zinc-900 dark:text-white truncate">
-                    Help &amp; Support
-                  </span>
-                </div>
-                <ChevronRight size={15} className="text-zinc-400 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 group-hover:translate-x-0.5 transition-all shrink-0" />
-              </button>
+              <SettingsTabs
+                tabs={tabs}
+                activeTab={activeTab}
+                onTabChange={(id) => {
+                  if (id === 'help') {
+                    setIsHelpModalOpen(true);
+                    return;
+                  }
+                  setActiveTab(id);
+                }}
+              />
             </div>
           </div>
 

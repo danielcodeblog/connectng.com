@@ -1,5 +1,5 @@
 import React from 'react';
-import { User, CreditCard, Lock, Bell, ScrollText, Eye, ChevronRight, UserMinus } from 'lucide-react';
+import { User, CreditCard, Lock, Bell, ScrollText, Eye, ChevronRight, UserMinus, HelpCircle } from 'lucide-react';
 
 export interface SettingsTabItem {
   id: string;
@@ -22,6 +22,7 @@ const tabIcons: Record<string, React.ComponentType<{ size?: number; className?: 
   account: UserMinus,
   terms: ScrollText,
   privacy: Eye,
+  help: HelpCircle,
 };
 
 export const SettingsTabs: React.FC<SettingsTabsProps> = ({ tabs, activeTab, onTabChange }) => {

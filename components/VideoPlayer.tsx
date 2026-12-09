@@ -497,19 +497,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = React.memo(({
             className={`absolute top-0 left-0 right-0 bg-gradient-to-b from-black/90 via-black/40 to-transparent pt-14 pb-12 px-4 transition-all duration-300 flex items-center gap-3 z-20 pointer-events-auto ${
               showControls ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'
             }`}
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-            }}
         >
             <button 
-                onClick={togglePlay} 
+                onClick={(e) => {
+                  e.stopPropagation();
+                  togglePlay(e);
+                }} 
                 onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
                 className="w-8 h-8 flex items-center justify-center text-white hover:text-brand-primary transition-colors bg-white/10 rounded-full hover:bg-white/20 shadow-sm shrink-0"
             >
                 {isPlaying ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" className="ml-0.5" />}
@@ -528,6 +523,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = React.memo(({
                     step="0.1"
                     value={progress} 
                     onChange={handleSeek}
+                    onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => e.stopPropagation()}
                     onPointerUp={(e) => e.stopPropagation()}
                     className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"

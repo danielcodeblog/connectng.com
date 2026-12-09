@@ -35,11 +35,129 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
   const topCardX = useMotionValue(0);
   const topCardY = useMotionValue(0);
   const topCardId = cards[cards.length - 1]?.id;
+  const deckStageRef = useRef<HTMLDivElement>(null);
+  const swipeTriggerRef = useRef<((dir: 'left' | 'right', vx?: number) => void) | null>(null);
+  const wheelAccumXRef = useRef(0);
+  const wheelResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelCooldownRef = useRef<{ active: boolean; committedAt: number; lastEventAt: number; lastAbsDelta: number }>({
+    active: false,
+    committedAt: 0,
+    lastEventAt: 0,
+    lastAbsDelta: 0
+  });
 
   useLayoutEffect(() => {
     topCardX.jump(0);
     topCardY.jump(0);
+    wheelAccumXRef.current = 0;
+    if (wheelResetTimerRef.current) {
+      clearTimeout(wheelResetTimerRef.current);
+      wheelResetTimerRef.current = null;
+    }
   }, [topCardId, topCardX, topCardY]);
+
+  const hasActiveOverlay = Boolean(
+    matchedStartup || currentInfoOpen || reportCard || selectedProfileId || activeTab !== 'discover' || isRefreshing
+  );
+
+  // Laptop keyboard arrow swipe (Left = Pass, Right = Connect)
+  useEffect(() => {
+    if (hasActiveOverlay || cards.length === 0) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        swipeTriggerRef.current?.('left', -3000);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        swipeTriggerRef.current?.('right', 3000);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [hasActiveOverlay, cards.length]);
+
+  // Laptop two-finger trackpad horizontal swipe
+  useEffect(() => {
+    const stageEl = deckStageRef.current;
+    if (!stageEl || hasActiveOverlay || cards.length === 0) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.1 || Math.abs(e.deltaX) < 1) {
+        return;
+      }
+      e.preventDefault();
+
+      const now = performance.now();
+      const absDelta = Math.abs(e.deltaX);
+      const cooldown = wheelCooldownRef.current;
+
+      if (cooldown.active) {
+        const gapSinceLast = now - cooldown.lastEventAt;
+        const elapsedSinceCommit = now - cooldown.committedAt;
+        const isFreshStrongGesture =
+          elapsedSinceCommit > 240 && absDelta > cooldown.lastAbsDelta * 1.85 + 8;
+
+        if (gapSinceLast > 115 || elapsedSinceCommit > 750 || isFreshStrongGesture) {
+          cooldown.active = false;
+        } else {
+          cooldown.lastEventAt = now;
+          cooldown.lastAbsDelta = absDelta;
+          return;
+        }
+      }
+
+      if (wheelResetTimerRef.current) {
+        clearTimeout(wheelResetTimerRef.current);
+        wheelResetTimerRef.current = null;
+      }
+
+      topCardX.stop();
+      topCardY.stop();
+      const nextX = Math.max(-460, Math.min(460, wheelAccumXRef.current - e.deltaX * 1.35));
+      wheelAccumXRef.current = nextX;
+      topCardX.set(nextX);
+      topCardY.set(Math.min(Math.abs(nextX) * 0.06, 18));
+
+      const shouldCommit =
+        Math.abs(nextX) >= 72 || (absDelta >= 28 && Math.abs(nextX) >= 22);
+
+      if (shouldCommit) {
+        const dir: 'left' | 'right' = nextX > 0 ? 'right' : 'left';
+        wheelAccumXRef.current = 0;
+        cooldown.active = true;
+        cooldown.committedAt = now;
+        cooldown.lastEventAt = now;
+        cooldown.lastAbsDelta = absDelta;
+        swipeTriggerRef.current?.(dir, dir === 'right' ? 3200 : -3200);
+        return;
+      }
+
+      wheelResetTimerRef.current = setTimeout(() => {
+        wheelAccumXRef.current = 0;
+        animate(topCardX, 0, { type: 'spring', stiffness: 620, damping: 34, mass: 0.55 });
+        animate(topCardY, 0, { type: 'spring', stiffness: 620, damping: 34, mass: 0.55 });
+      }, 110);
+    };
+
+    stageEl.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      stageEl.removeEventListener('wheel', handleWheel);
+      if (wheelResetTimerRef.current) {
+        clearTimeout(wheelResetTimerRef.current);
+        wheelResetTimerRef.current = null;
+      }
+    };
+  }, [hasActiveOverlay, cards.length, topCardX, topCardY]);
 
   // Initial Load
   useEffect(() => {
@@ -153,15 +271,12 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
             </div>
           )}
 
-          <div className="relative w-full h-full">
+          <div ref={deckStageRef} className="relative w-full h-full">
             <AnimatePresence>
               {cards.map((card, index) => {
                 const isTop = index === cards.length - 1;
                 const isSecond = index === cards.length - 2;
                 if (!isTop && !isSecond) return null;
-                const hasActiveOverlay = Boolean(
-                  matchedStartup || currentInfoOpen || reportCard || selectedProfileId || activeTab !== 'discover'
-                );
                 
                 return (
                   <SwipeCard 
@@ -171,6 +286,7 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
                     isSecond={isSecond}
                     topCardX={topCardX}
                     topCardY={topCardY}
+                    swipeTriggerRef={swipeTriggerRef}
                     isOverlayOpen={hasActiveOverlay}
                     isSwipingNext={isSwiping}
                     onSwiping={setIsSwiping}
@@ -496,6 +612,7 @@ const SwipeCard = ({
   isSecond,
   topCardX,
   topCardY,
+  swipeTriggerRef,
   isOverlayOpen = false,
   isSwipingNext,
   onSwiping,
@@ -510,6 +627,7 @@ const SwipeCard = ({
   isSecond?: boolean,
   topCardX: MotionValue<number>,
   topCardY: MotionValue<number>,
+  swipeTriggerRef?: React.MutableRefObject<((dir: 'left' | 'right', vx?: number) => void) | null>,
   isOverlayOpen?: boolean,
   isSwipingNext?: boolean,
   onSwiping?: (swiping: boolean) => void,
@@ -525,10 +643,11 @@ const SwipeCard = ({
   const [flashIcon, setFlashIcon] = useState<'play' | 'pause' | null>(null);
   const flashTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const cardWidthRef = useRef(420);
   const hasSwipedRef = useRef(false);
   const crossedThresholdRef = useRef(false);
   const isDraggingMotion = useMotionValue(1);
-  const dragScale = useSpring(isDraggingMotion, { stiffness: 520, damping: 32, mass: 0.45 });
+  const dragScale = useSpring(isDraggingMotion, { stiffness: 640, damping: 34, mass: 0.4 });
   const grabTorque = useMotionValue(1);
 
   const activePointerRef = useRef<{
@@ -589,24 +708,27 @@ const SwipeCard = ({
     const clamped = Math.max(-440, Math.min(440, x));
     return (clamped / 440) * 11.5 * t;
   });
-  const topOpacity = useTransform(topCardX, [-780, -380, 0, 380, 780], [0.15, 1, 1, 1, 0.15]);
+  const topOpacity = useTransform(topCardX, [-780, -280, 0, 280, 780], [0, 1, 1, 1, 0]);
   
-  const likeOpacity = useTransform(topCardX, [24, 110], [0, 1]);
-  const likeScale = useTransform(topCardX, [24, 110], [0.8, 1.06]);
-  const nopeOpacity = useTransform(topCardX, [-110, -24], [1, 0]);
-  const nopeScale = useTransform(topCardX, [-110, -24], [1.06, 0.8]);
+  const likeOpacity = useTransform(topCardX, [20, 95], [0, 1]);
+  const likeScale = useTransform(topCardX, [20, 95], [0.82, 1.06]);
+  const nopeOpacity = useTransform(topCardX, [-95, -20], [1, 0]);
+  const nopeScale = useTransform(topCardX, [-95, -20], [1.06, 0.82]);
 
-  const rightWashOpacity = useTransform(topCardX, [20, 145], [0, 0.14]);
-  const leftWashOpacity = useTransform(topCardX, [-145, -20], [0.14, 0]);
+  const rightWashOpacity = useTransform(topCardX, [16, 130], [0, 0.14]);
+  const leftWashOpacity = useTransform(topCardX, [-130, -16], [0.14, 0]);
 
   const dragDistance = useTransform([topCardX, topCardY], ([x, y]: number[]) => Math.hypot(x, y));
-  const secondScale = useTransform(dragDistance, [0, 260], [0.94, 1]);
-  const secondY = useTransform(dragDistance, [0, 260], [10, 0]);
-  const secondOpacity = useTransform(dragDistance, [0, 260], [0.65, 1]);
+  const secondScale = useTransform(dragDistance, [0, 220], [0.95, 1]);
+  const secondY = useTransform(dragDistance, [0, 220], [8, 0]);
+  const secondOpacity = useTransform(dragDistance, [0, 220], [0.7, 1]);
 
-  const getSwipeThreshold = useCallback(() => {
-    const width = cardRef.current?.offsetWidth || 380;
-    return Math.min(Math.max(width * 0.19, 58), 112);
+  const getSwipeThreshold = useCallback((pointerType?: string) => {
+    const width = cardWidthRef.current || cardRef.current?.offsetWidth || 420;
+    if (pointerType === 'mouse') {
+      return Math.min(Math.max(width * 0.11, 52), 78);
+    }
+    return Math.min(Math.max(width * 0.18, 56), 104);
   }, []);
 
   const commitCardSwipe = useCallback((direction: 'left' | 'right', velocityX = 0, velocityY = 0) => {
@@ -615,22 +737,22 @@ const SwipeCard = ({
     isDraggingMotion.set(1);
     onSwipingRef.current?.(false);
 
-    const width = cardRef.current?.offsetWidth || 420;
+    const width = cardWidthRef.current || cardRef.current?.offsetWidth || 420;
     const currentX = topCardX.get();
     const currentY = topCardY.get();
-    const exitDistance = Math.max(width * 1.35 + 140, 620);
+    const exitDistance = Math.min(Math.max(width * 0.9 + 120, 560), 1080);
     const targetX = direction === 'right' ? exitDistance : -exitDistance;
     const remainingDist = Math.abs(targetX - currentX);
-    const launchSpeed = Math.max(Math.abs(velocityX), 1550);
-    const duration = Math.min(Math.max(remainingDist / launchSpeed, 0.17), 0.28);
+    const launchSpeed = Math.max(Math.abs(velocityX), 2800);
+    const duration = Math.min(Math.max(remainingDist / launchSpeed, 0.12), 0.18);
 
-    const projectedVy = Math.max(-150, Math.min(150, velocityY * 0.14));
-    const targetY = currentY + projectedVy + 42;
+    const projectedVy = Math.max(-120, Math.min(120, velocityY * 0.1));
+    const targetY = currentY + projectedVy + 28;
 
     const animX = animate(topCardX, targetX, {
       type: 'tween',
       duration,
-      ease: [0.18, 0.9, 0.32, 1],
+      ease: [0.16, 1, 0.3, 1],
       onComplete: () => {
         onSwipe(direction);
       }
@@ -638,7 +760,7 @@ const SwipeCard = ({
     const animY = animate(topCardY, targetY, {
       type: 'tween',
       duration,
-      ease: [0.18, 0.9, 0.32, 1]
+      ease: [0.16, 1, 0.3, 1]
     });
 
     return () => {
@@ -649,6 +771,21 @@ const SwipeCard = ({
 
   const commitCardSwipeRef = useRef(commitCardSwipe);
   commitCardSwipeRef.current = commitCardSwipe;
+
+  useLayoutEffect(() => {
+    if (!swipeTriggerRef) return;
+    if (isTop) {
+      const triggerFn = (dir: 'left' | 'right', vx = dir === 'right' ? 3000 : -3000) => {
+        commitCardSwipeRef.current(dir, vx, 0);
+      };
+      swipeTriggerRef.current = triggerFn;
+      return () => {
+        if (swipeTriggerRef.current === triggerFn) {
+          swipeTriggerRef.current = null;
+        }
+      };
+    }
+  }, [isTop, swipeTriggerRef]);
 
   const detachWindowListenersRef = useRef<(() => void) | null>(null);
 
@@ -693,16 +830,22 @@ const SwipeCard = ({
 
     const offsetX = ev ? ev.clientX - ptr.startX : topCardX.get();
     const idleSinceLastMove = performance.now() - ptr.lastTime;
-    const decayFactor = idleSinceLastMove > 55 ? Math.max(0, 1 - (idleSinceLastMove - 55) / 100) : 1;
+    const decayFactor = idleSinceLastMove > 85 ? Math.max(0, 1 - (idleSinceLastMove - 85) / 110) : 1;
     const velocityX = ptr.vx * decayFactor;
     const velocityY = ptr.vy * decayFactor;
 
     if (!cancelled && isTopRef.current && !isOverlayOpenRef.current) {
-      const threshold = getSwipeThreshold();
-      const isRightFlick = velocityX > 280 && offsetX > 16;
-      const isLeftFlick = velocityX < -280 && offsetX < -16;
-      const isFastWhipRight = velocityX > 560 && offsetX > 8;
-      const isFastWhipLeft = velocityX < -560 && offsetX < -8;
+      const isMouse = ptr.type === 'mouse';
+      const threshold = getSwipeThreshold(ptr.type);
+      const flickSpeed = isMouse ? 170 : 260;
+      const flickMinDist = isMouse ? 10 : 16;
+      const whipSpeed = isMouse ? 340 : 520;
+      const whipMinDist = isMouse ? 4 : 8;
+
+      const isRightFlick = velocityX > flickSpeed && offsetX > flickMinDist;
+      const isLeftFlick = velocityX < -flickSpeed && offsetX < -flickMinDist;
+      const isFastWhipRight = velocityX > whipSpeed && offsetX > whipMinDist;
+      const isFastWhipLeft = velocityX < -whipSpeed && offsetX < -whipMinDist;
 
       if (offsetX > threshold || isRightFlick || isFastWhipRight) {
         commitCardSwipeRef.current('right', velocityX, velocityY);
@@ -716,16 +859,16 @@ const SwipeCard = ({
 
     animate(topCardX, 0, {
       type: 'spring',
-      stiffness: 520,
-      damping: 32,
-      mass: 0.65,
+      stiffness: 620,
+      damping: 34,
+      mass: 0.55,
       velocity: cancelled ? 0 : velocityX
     });
     animate(topCardY, 0, {
       type: 'spring',
-      stiffness: 520,
-      damping: 32,
-      mass: 0.65,
+      stiffness: 620,
+      damping: 34,
+      mass: 0.55,
       velocity: cancelled ? 0 : velocityY * 0.35
     });
   }, [getSwipeThreshold, isDraggingMotion, topCardX, topCardY]);
@@ -792,6 +935,7 @@ const SwipeCard = ({
 
     // Subtle grab-point torque modulation (0.85 near center, up to 1.18 near top/bottom edges)
     const rect = cardRef.current?.getBoundingClientRect();
+    cardWidthRef.current = rect?.width || cardRef.current?.offsetWidth || 420;
     let torque = 1;
     if (rect && rect.height > 0) {
       const normalizedY = ((e.clientY - rect.top) / rect.height) * 2 - 1; // -1 top .. +1 bottom
@@ -846,7 +990,7 @@ const SwipeCard = ({
       }
 
       if (!ptr.isHorizontalDrag) {
-        const activationPx = ptr.type === 'mouse' ? 3 : 5;
+        const activationPx = ptr.type === 'mouse' ? 2 : 5;
         if (Math.hypot(dx, dy) >= activationPx) {
           ptr.isHorizontalDrag = true;
           crossedThresholdRef.current = false;
@@ -863,13 +1007,14 @@ const SwipeCard = ({
       }
 
       if (ptr.isHorizontalDrag) {
-        const maxDrag = Math.max((cardRef.current?.offsetWidth || 400) * 1.2, 460);
+        const width = cardWidthRef.current || 420;
+        const maxDrag = Math.max(width * 1.1, 460);
         const clampedX = Math.max(-maxDrag, Math.min(maxDrag, dx));
-        const clampedY = Math.max(-110, Math.min(110, dy * 0.36));
+        const clampedY = Math.max(-96, Math.min(96, dy * 0.32));
         topCardX.set(clampedX);
         topCardY.set(clampedY);
 
-        const threshold = getSwipeThreshold();
+        const threshold = getSwipeThreshold(ptr.type);
         const isPastThreshold = Math.abs(dx) >= threshold;
         if (isPastThreshold && !crossedThresholdRef.current) {
           crossedThresholdRef.current = true;
@@ -926,18 +1071,18 @@ const SwipeCard = ({
         willChange: 'transform, opacity'
       }}
       onPointerDown={isTop && !isOverlayOpen ? handleCardPointerDown : undefined}
-      className={`absolute inset-0 w-full h-full bg-zinc-950 overflow-hidden select-none [&_img]:[-webkit-user-drag:none] [&_img]:select-none shadow-lg md:rounded-[1.75rem] md:border md:border-white/10 md:shadow-[0_24px_70px_rgba(0,0,0,0.45)] ${
+      className={`absolute inset-0 w-full h-full bg-zinc-950 overflow-hidden select-none [&_img]:[-webkit-user-drag:none] [&_img]:select-none shadow-lg md:rounded-[1.75rem] md:border md:border-white/10 md:shadow-2xl transform-gpu ${
         isTop && !isOverlayOpen ? 'cursor-grab active:cursor-grabbing touch-none z-20' : isTop ? 'pointer-events-none z-20' : 'pointer-events-none z-10'
       }`}
     >
       <div className="absolute inset-0 w-full h-full bg-zinc-950 overflow-hidden">
         {/* Wide TikTok Theater Ambient Backdrop (desktop/laptop wings) */}
-        <div className="hidden md:block absolute inset-0 pointer-events-none overflow-hidden">
+        <div className="hidden md:block absolute inset-0 pointer-events-none overflow-hidden transform-gpu">
           {card.imageUrl ? (
             <img
               src={card.imageUrl}
               draggable={false}
-              className="w-full h-full object-cover scale-125 blur-3xl opacity-40 select-none"
+              className="w-full h-full object-cover scale-110 blur-xl opacity-35 select-none transform-gpu"
               alt=""
             />
           ) : (
@@ -948,7 +1093,7 @@ const SwipeCard = ({
 
         {/* Centered 9:16 Portrait Video/Media Stage inside Wide Card */}
         <div className="relative z-10 w-full h-full md:[container-type:size] md:flex md:items-center md:justify-center">
-          <div className="relative w-full h-full md:aspect-[9/16] md:w-[min(100cqw,calc(100cqh*9/16))] md:h-[min(100cqh,calc(100cqw*16/9))] md:bg-zinc-900 md:shadow-[0_0_80px_rgba(0,0,0,0.85)] overflow-hidden">
+          <div className="relative w-full h-full md:aspect-[9/16] md:w-[min(100cqw,calc(100cqh*9/16))] md:h-[min(100cqh,calc(100cqw*16/9))] md:bg-zinc-900 md:shadow-2xl overflow-hidden">
             {isVideo ? (
               <VideoPlayer 
                 key={card.id} 

@@ -5,13 +5,15 @@ import {
   ArrowRight, Globe, MapPin, BadgeCheck, Trash2, LogOut,
   AlertCircle, Briefcase, KeyRound, Sparkles, UserMinus, Mail,
   PauseCircle, PlayCircle, AlertTriangle, RefreshCw, X, ShieldAlert, CheckCircle2,
-  MessageCircle, Sun, Moon, CalendarDays, ChevronRight, Scale
+  MessageCircle, Sun, Moon, CalendarDays, ChevronRight, Scale,
+  HelpCircle
 } from 'lucide-react';
 import { ContactPage } from './ContactPage';
 import { motion, AnimatePresence } from 'motion/react';
 import { SettingsTabs, SettingsTabItem } from './SettingsTabs';
 import { Card } from './Card';
 import { LEGAL_DOCUMENTS } from './LegalView';
+import { HelpModal } from './HelpModal';
 
 interface SettingsViewProps {
   userProfile: any;
@@ -99,6 +101,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isSubmittingDeactivation, setIsSubmittingDeactivation] = useState(false);
   const [isSubmittingReactivation, setIsSubmittingReactivation] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
 
   useEffect(() => {
     if (initialTab) {
@@ -1559,15 +1562,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </h1>
           </div>
           
-          <button 
-            onClick={onLogout}
-            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-2 sm:px-4 sm:py-2.5 bg-red-50 hover:bg-red-100/80 text-red-600 dark:bg-red-950/30 dark:hover:bg-red-900/40 dark:text-red-400 rounded-xl font-bold text-xs transition-all shadow-xs active:scale-95 cursor-pointer shrink-0"
-            title="Sign Out"
-          >
-            <LogOut size={15} className="shrink-0" />
-            <span className="hidden xs:inline sm:inline">Sign Out</span>
-            <span className="inline xs:hidden sm:hidden">Logout</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button 
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-2 sm:px-4 sm:py-2.5 bg-red-50 hover:bg-red-100/80 text-red-600 dark:bg-red-950/30 dark:hover:bg-red-900/40 dark:text-red-400 rounded-xl font-bold text-xs transition-all shadow-xs active:scale-95 cursor-pointer shrink-0"
+              title="Sign Out"
+            >
+              <LogOut size={15} className="shrink-0" />
+              <span className="hidden xs:inline sm:inline">Sign Out</span>
+              <span className="inline xs:hidden sm:hidden">Logout</span>
+            </button>
+          </div>
         </header>
 
         {/* Content Card */}
@@ -1611,6 +1616,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               {/* Enhanced Settings Tabs */}
               <SettingsTabs tabs={tabs} activeTab={activeTab} onTabChange={setActiveTab} />
+            </div>
+
+            <div className="hidden lg:block px-6 pb-6 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsHelpModalOpen(true)}
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-white dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/70 hover:border-amber-400/70 dark:hover:border-amber-400/50 transition-all text-left flex items-center justify-between gap-3 group cursor-pointer shadow-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-400/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <HelpCircle size={16} />
+                  </div>
+                  <span className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                    Help &amp; Support
+                  </span>
+                </div>
+                <ChevronRight size={15} className="text-zinc-400 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 group-hover:translate-x-0.5 transition-all shrink-0" />
+              </button>
             </div>
           </div>
 
@@ -1746,6 +1769,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Help & Support Report Modal */}
+      <HelpModal
+        isOpen={isHelpModalOpen}
+        onClose={() => setIsHelpModalOpen(false)}
+        userEmail={localProfile?.email || userProfile?.email}
+        userName={localProfile?.name || userProfile?.name}
+        onSent={(email) => {
+          setActionNotice({
+            message: `Opening your email client to send this report to ${email}.`,
+            type: 'success'
+          });
+          setTimeout(() => setActionNotice(null), 5000);
+        }}
+      />
     </div>
   );
 };

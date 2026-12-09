@@ -174,6 +174,7 @@ export const SideNav: React.FC<SideNavProps> = ({ currentView, onViewChange, onP
             </div>
           )}
         </div>
+
       </nav>
     </div>
   );

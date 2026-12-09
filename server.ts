@@ -218,6 +218,9 @@ async function startServer() {
       .then((vite) => {
         viteInstance = vite;
         console.log("Vite development middleware mounted successfully");
+        if (typeof vite.warmupRequest === 'function') {
+          vite.warmupRequest('/index.tsx').catch(() => {});
+        }
         return vite;
       })
       .catch((viteError) => {
@@ -2200,7 +2203,7 @@ async function startServer() {
         ? await (ensureViteStarted() || Promise.resolve(null))
         : await Promise.race([
             ensureViteStarted() || Promise.resolve(null),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
           ]);
       if (vite) {
         return vite.middlewares(req, res, next);

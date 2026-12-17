@@ -5,34 +5,44 @@
 -- Note: insert into storage.buckets only works if you have permissions
 -- Usually done via the UI, but here is the SQL for reference
 
-INSERT INTO storage.buckets (id, name, public) 
-VALUES ('avatars', 'avatars', true)
-ON CONFLICT (id) DO NOTHING;
+INSERT INTO storage.buckets (id, name, public, allowed_mime_types) 
+VALUES ('avatars', 'avatars', true, ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+ON CONFLICT (id) DO UPDATE SET allowed_mime_types = EXCLUDED.allowed_mime_types;
 
-INSERT INTO storage.buckets (id, name, public) 
-VALUES ('images', 'images', true)
-ON CONFLICT (id) DO NOTHING;
+INSERT INTO storage.buckets (id, name, public, allowed_mime_types) 
+VALUES ('images', 'images', true, ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+ON CONFLICT (id) DO UPDATE SET allowed_mime_types = EXCLUDED.allowed_mime_types;
 
-INSERT INTO storage.buckets (id, name, public) 
-VALUES ('videos', 'videos', true)
-ON CONFLICT (id) DO NOTHING;
+INSERT INTO storage.buckets (id, name, public, allowed_mime_types) 
+VALUES ('videos', 'videos', true, ARRAY['video/mp4', 'video/webm', 'video/quicktime'])
+ON CONFLICT (id) DO UPDATE SET allowed_mime_types = EXCLUDED.allowed_mime_types;
 
 -- RLS Policies for Storage
 
 -- Avatars bucket policies
+DROP POLICY IF EXISTS "Public Access" ON storage.objects;
 CREATE POLICY "Public Access" ON storage.objects FOR SELECT USING (bucket_id = 'avatars');
-CREATE POLICY "Authenticated Upload" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'avatars' AND auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Authenticated Upload" ON storage.objects;
+CREATE POLICY "Authenticated Upload" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'avatars' AND auth.role() = 'authenticated' AND (storage.foldername(name))[1] = auth.uid()::text);
+DROP POLICY IF EXISTS "Owner Update" ON storage.objects;
 CREATE POLICY "Owner Update" ON storage.objects FOR UPDATE USING (bucket_id = 'avatars' AND auth.uid() = (storage.foldername(name))[1]::uuid);
+DROP POLICY IF EXISTS "Owner Delete" ON storage.objects;
 CREATE POLICY "Owner Delete" ON storage.objects FOR DELETE USING (bucket_id = 'avatars' AND auth.uid() = (storage.foldername(name))[1]::uuid);
 
 -- Images bucket policies (for community posts)
+DROP POLICY IF EXISTS "Public Access Images" ON storage.objects;
 CREATE POLICY "Public Access Images" ON storage.objects FOR SELECT USING (bucket_id = 'images');
-CREATE POLICY "Authenticated Upload Images" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'images' AND auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Authenticated Upload Images" ON storage.objects;
+CREATE POLICY "Authenticated Upload Images" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'images' AND auth.role() = 'authenticated' AND (storage.foldername(name))[1] = auth.uid()::text);
+DROP POLICY IF EXISTS "Owner Delete Images" ON storage.objects;
 CREATE POLICY "Owner Delete Images" ON storage.objects FOR DELETE USING (bucket_id = 'images' AND auth.uid() = (storage.foldername(name))[1]::uuid);
 
 -- Videos bucket policies
+DROP POLICY IF EXISTS "Public Access Videos" ON storage.objects;
 CREATE POLICY "Public Access Videos" ON storage.objects FOR SELECT USING (bucket_id = 'videos');
-CREATE POLICY "Authenticated Upload Videos" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'videos' AND auth.role() = 'authenticated');
+DROP POLICY IF EXISTS "Authenticated Upload Videos" ON storage.objects;
+CREATE POLICY "Authenticated Upload Videos" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'videos' AND auth.role() = 'authenticated' AND (storage.foldername(name))[1] = auth.uid()::text);
+DROP POLICY IF EXISTS "Owner Delete Videos" ON storage.objects;
 CREATE POLICY "Owner Delete Videos" ON storage.objects FOR DELETE USING (bucket_id = 'videos' AND auth.uid() = (storage.foldername(name))[1]::uuid);
 
 -- Profiles Table
@@ -59,11 +69,27 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 -- Profile Policies
-CREATE POLICY "Profiles are viewable by everyone" ON public.profiles FOR SELECT USING (true);
--- Note: Sensitive fields like 'email' should be managed carefully by the client
--- unless we move them to a separate table or use a view.
--- For this app, we stick to a simple public profile.
-CREATE POLICY "Users can update their own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id);
+DROP POLICY IF EXISTS "Profiles are viewable by everyone" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles are viewable by authenticated users" ON public.profiles;
+CREATE POLICY "Profiles are viewable by authenticated users"
+    ON public.profiles FOR SELECT
+    TO authenticated
+    USING (true);
+
+-- Ensure profile columns referenced by public_profiles exist on pre-existing tables
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS bio TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS website TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL;
+
+-- Non-PII public profile projection (excludes email, age, billing_cycle, subscription_end_date, deactivation_reason)
+CREATE OR REPLACE VIEW public.public_profiles AS
+SELECT id, full_name, avatar_url, title, role, bio, location, website, created_at
+FROM public.profiles;
+GRANT SELECT ON public.public_profiles TO anon, authenticated;
+
+DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
+CREATE POLICY "Users can update their own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+DROP POLICY IF EXISTS "Users can insert their own profile" ON public.profiles;
 CREATE POLICY "Users can insert their own profile" ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
 
 -- Ensure billing/subscription columns exist on profiles
@@ -665,11 +691,13 @@ BEGIN
 END $$;
 
 -- 2. Ensure RLS Policies Allow Profile Updates & Deletion
+DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
 CREATE POLICY "Users can update their own profile" 
 ON public.profiles FOR UPDATE 
 USING (auth.uid() = id)
 WITH CHECK (auth.uid() = id);
 
+DROP POLICY IF EXISTS "Users can delete their own profile" ON public.profiles;
 CREATE POLICY "Users can delete their own profile" 
 ON public.profiles FOR DELETE 
 USING (auth.uid() = id);

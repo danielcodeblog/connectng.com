@@ -17,6 +17,7 @@ import UserProfileView from './UserProfileView';
 import { PitchEditor } from './PitchEditor';
 import { PitchSimulator } from './PitchSimulator';
 import { getCompanyLogo } from './CompanyLogos';
+import { safeHttpUrl } from '../lib/urlSafety';
 
 interface FounderDashboardProps {
   userProfile?: {
@@ -474,25 +475,25 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                     </div>
 
                     {/* Links Section */}
-                    {(myStartup?.websiteUrl || myStartup?.socialMediaUrl || myStartup?.social_media_url) && (
+                    {(safeHttpUrl(myStartup?.websiteUrl) || safeHttpUrl(myStartup?.socialMediaUrl || myStartup?.social_media_url)) && (
                       <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
                         <h5 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-2">Web & Links</h5>
                         <div className="flex flex-wrap gap-2">
-                          {myStartup?.websiteUrl && (
+                          {safeHttpUrl(myStartup?.websiteUrl) && (
                             <a
-                              href={myStartup.websiteUrl.startsWith('http') ? myStartup.websiteUrl : `https://${myStartup.websiteUrl}`}
+                              href={safeHttpUrl(myStartup?.websiteUrl) || '#'}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100 text-xs font-bold transition-colors"
                             >
                               <Globe size={13} className="text-amber-500" />
-                              <span>{myStartup.websiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+                              <span>{myStartup!.websiteUrl!.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
                               <ExternalLink size={11} className="opacity-60" />
                             </a>
                           )}
-                          {(myStartup?.socialMediaUrl || myStartup?.social_media_url) && (
+                          {safeHttpUrl(myStartup?.socialMediaUrl || myStartup?.social_media_url) && (
                             <a
-                              href={(myStartup.socialMediaUrl || myStartup.social_media_url || '').startsWith('http') ? (myStartup.socialMediaUrl || myStartup.social_media_url) : `https://${myStartup.socialMediaUrl || myStartup.social_media_url}`}
+                              href={safeHttpUrl(myStartup?.socialMediaUrl || myStartup?.social_media_url) || '#'}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-300 border border-amber-200/60 dark:border-amber-800/40 text-xs font-bold transition-colors"
@@ -722,9 +723,9 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0 ml-2">
-                        {m.meetingLink && (
+                        {safeHttpUrl(m.meetingLink) && (
                           <a
-                            href={m.meetingLink.startsWith('http') ? m.meetingLink : `https://${m.meetingLink}`}
+                            href={safeHttpUrl(m.meetingLink) || '#'}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}

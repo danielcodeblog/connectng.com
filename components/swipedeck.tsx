@@ -12,6 +12,7 @@ import CommunityFeed from './communityfeed';
 import UserProfileView from './UserProfileView';
 import { getCompanyLogo } from './CompanyLogos';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
+import { safeHttpUrl } from '../lib/urlSafety';
 
 interface SwipeDeckProps {
   onMatch?: (startup: Startup) => void;
@@ -410,11 +411,11 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
                   )}
 
                   {/* Links (Website & Social) */}
-                  {(memoCard.websiteUrl || memoCard.socialMediaUrl || memoCard.social_media_url) && (
+                  {(safeHttpUrl(memoCard.websiteUrl) || safeHttpUrl(memoCard.socialMediaUrl || memoCard.social_media_url)) && (
                     <div className="mt-4 pt-4 border-t border-zinc-100 flex flex-wrap items-center gap-3">
-                      {memoCard.websiteUrl && (
+                      {safeHttpUrl(memoCard.websiteUrl) && (
                         <a 
-                          href={memoCard.websiteUrl.startsWith('http') ? memoCard.websiteUrl : `https://${memoCard.websiteUrl}`} 
+                          href={safeHttpUrl(memoCard.websiteUrl) || '#'} 
                           target="_blank" 
                           rel="noopener noreferrer" 
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-800 font-bold text-xs transition-colors"
@@ -424,9 +425,9 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
                           <ExternalLink size={11} className="opacity-60" />
                         </a>
                       )}
-                      {(memoCard.socialMediaUrl || memoCard.social_media_url) && (
+                      {safeHttpUrl(memoCard.socialMediaUrl || memoCard.social_media_url) && (
                         <a 
-                          href={(memoCard.socialMediaUrl || memoCard.social_media_url || '').startsWith('http') ? (memoCard.socialMediaUrl || memoCard.social_media_url) : `https://${memoCard.socialMediaUrl || memoCard.social_media_url}`} 
+                          href={safeHttpUrl(memoCard.socialMediaUrl || memoCard.social_media_url) || '#'} 
                           target="_blank" 
                           rel="noopener noreferrer" 
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-xs transition-colors border border-amber-200/60"

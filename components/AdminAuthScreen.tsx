@@ -129,7 +129,6 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
               refresh_token: loginData.session.refresh_token
             }).catch(() => {});
           }
-          localStorage.setItem('connectup_admin_session_token', loginData.token);
           localStorage.setItem('connectup_logged_in', 'true');
           onComplete(UserRole.ADMIN, cleanEmail);
           setIsLoading(false);
@@ -171,9 +170,6 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
         return;
       }
 
-      if (data.session?.access_token) {
-        localStorage.setItem('connectup_admin_session_token', data.session.access_token);
-      }
       localStorage.setItem('connectup_logged_in', 'true');
       onComplete(UserRole.ADMIN, cleanEmail);
     } catch (err: any) {

@@ -20,6 +20,7 @@ import { StorageService } from '../services/storageService';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
+import { safeHttpUrl } from '../lib/urlSafety';
 
 interface AdminDashboardProps {
   userProfile?: any;
@@ -396,13 +397,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     const saved = localStorage.getItem('connectup_admin_logs');
     if (saved) {
       try {
-        let parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 7) {
-          parsed = parsed.filter((_, idx) => idx !== 4 && idx !== 5 && idx !== 6);
-          try {
-            localStorage.setItem('connectup_admin_logs', JSON.stringify(parsed));
-          } catch {}
-        }
+        const parsed = JSON.parse(saved);
         return Array.isArray(parsed) ? parsed : [];
       } catch {}
     }
@@ -702,16 +697,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
       }
 
       if (data && Array.isArray(data) && data.length > 0) {
-        let mappedLogs: AdminAuditLog[] = data.map((l: any) => ({
+        const mappedLogs: AdminAuditLog[] = data.map((l: any) => ({
           id: l.id || `log_${Math.random().toString(36).substring(2, 7)}`,
           adminEmail: l.adminEmail || l.admin_email || 'admin@connectup.com',
           action: l.action || 'ADMIN_ACTION',
           details: l.details || '',
           timestamp: l.timestamp || l.created_at || new Date().toISOString()
         }));
-        if (mappedLogs.length >= 7) {
-          mappedLogs = mappedLogs.filter((_, idx) => idx !== 4 && idx !== 5 && idx !== 6);
-        }
         setAuditLogs(mappedLogs);
         try {
           localStorage.setItem('connectup_admin_logs', JSON.stringify(mappedLogs));
@@ -720,11 +712,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
         const saved = localStorage.getItem('connectup_admin_logs');
         if (saved) {
           try {
-            let parsed = JSON.parse(saved);
-            if (Array.isArray(parsed) && parsed.length >= 7) {
-              parsed = parsed.filter((_: any, idx: number) => idx !== 4 && idx !== 5 && idx !== 6);
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              setAuditLogs(parsed);
             }
-            setAuditLogs(parsed);
           } catch {}
         }
       }
@@ -2804,19 +2795,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                             onClick={async () => {
                               if (!confirm(`Are you sure you want to delete ${u.name} (${u.email})?`)) return;
                               try {
-                                try {
-                                  await adminApiCall(`/api/admin/users/${u.id}`, { method: 'DELETE' });
-                                } catch (apiErr) {
-                                  console.warn("API delete fallback:", apiErr);
-                                  await supabase.from('profiles').delete().eq('id', u.id);
-                                }
+                                await adminApiCall(`/api/admin/users/${u.id}`, { method: 'DELETE' });
                                 setUsers(prev => prev.filter(item => item.id !== u.id));
                                 await recordLog('USER_DELETION', `Deleted user account ${u.name} (${u.email})`);
                                 showToast(`Deleted user ${u.name}`, 'success', 'User Deleted');
                                 fetchLogs();
                               } catch (err: any) {
-                                setUsers(prev => prev.filter(item => item.id !== u.id));
-                                showToast(`User ${u.name} removed`, 'info', 'User Removed');
+                                showToast(err?.message || `Failed to delete user ${u.name}`, 'error', 'Action Failed');
                               }
                             }}
                             title="Delete User"
@@ -2937,19 +2922,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                   onClick={async () => {
                                     if (!confirm(`Are you sure you want to delete ${u.name} (${u.email})?`)) return;
                                     try {
-                                      try {
-                                        await adminApiCall(`/api/admin/users/${u.id}`, { method: 'DELETE' });
-                                      } catch (apiErr) {
-                                        console.warn("API delete fallback:", apiErr);
-                                        await supabase.from('profiles').delete().eq('id', u.id);
-                                      }
+                                      await adminApiCall(`/api/admin/users/${u.id}`, { method: 'DELETE' });
                                       setUsers(prev => prev.filter(item => item.id !== u.id));
                                       await recordLog('USER_DELETION', `Deleted user account ${u.name} (${u.email})`);
                                       showToast(`Deleted user ${u.name}`, 'success', 'User Deleted');
                                       fetchLogs();
                                     } catch (err: any) {
-                                      setUsers(prev => prev.filter(item => item.id !== u.id));
-                                      showToast(`User ${u.name} removed`, 'info', 'User Removed');
+                                      showToast(err?.message || `Failed to delete user ${u.name}`, 'error', 'Action Failed');
                                     }
                                   }}
                                   title="Delete User"
@@ -3414,17 +3393,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           <button
                             onClick={async () => {
                               try {
-                                try {
-                                  await adminApiCall(`/api/admin/reports/${r.id}`, { method: 'DELETE' });
-                                } catch (apiErr) {
-                                  console.warn("API resolve report fallback:", apiErr);
-                                  await supabase.from('reports').delete().eq('id', r.id);
-                                }
+                                await adminApiCall(`/api/admin/reports/${r.id}`, { method: 'DELETE' });
                                 setReports(prev => prev.filter(item => item.id !== r.id));
                                 showToast("Report resolved", "success", "Case Resolved");
-                              } catch (e) {
-                                setReports(prev => prev.filter(item => item.id !== r.id));
-                                showToast("Report resolved", "success", "Case Resolved");
+                              } catch (e: any) {
+                                showToast(e?.message || "Failed to resolve report", "error", "Action Failed");
                               }
                             }}
                             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
@@ -3574,9 +3547,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                   <strong className="text-zinc-700 dark:text-zinc-300">Guests:</strong> {board.speakers}
                                 </span>
                               )}
-                              {board.meetingLink && (
+                              {safeHttpUrl(board.meetingLink) && (
                                 <a
-                                  href={board.meetingLink}
+                                  href={safeHttpUrl(board.meetingLink) || '#'}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1"
@@ -4231,21 +4204,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 }
                 
                 try {
-                  try {
-                    await adminApiCall('/api/admin/subscriptions', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        user_id: userObj.id,
-                        amount: 60,
-                        billing_cycle: 'yearly',
-                        provider: 'Manual Grant',
-                        status: 'completed'
-                      })
-                    });
-                  } catch (apiErr) {
-                    console.warn("API grant sub fallback:", apiErr);
-                    await supabase.from('profiles').update({ plan: 'pro', billing_cycle: 'yearly' }).eq('id', userObj.id);
-                  }
+                  await adminApiCall('/api/admin/subscriptions', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      user_id: userObj.id,
+                      amount: 60,
+                      billing_cycle: 'yearly',
+                      provider: 'Manual Grant',
+                      status: 'completed'
+                    })
+                  });
 
                   setUsers(prev => prev.map(u => u.id === userObj.id ? { ...u, plan: 'pro', billingCycle: 'yearly' } : u));
                   await recordLog('SUBSCRIPTION_GRANT', `Granted Pro tier access (yearly) to ${userObj.name} (${email})`);
@@ -4256,9 +4224,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   fetchSubscriptions();
                   fetchLogs();
                 } catch (err: any) {
-                  setUsers(prev => prev.map(u => u.id === userObj.id ? { ...u, plan: 'pro', billingCycle: 'yearly' } : u));
-                  setIsGrantSubModalOpen(false);
-                  showToast(`Pro access granted to ${email}`, 'success', 'Subscription Granted');
+                  showToast(err?.message || `Failed to grant Pro access to ${email}`, 'error', 'Action Failed');
                 }
               }} className="space-y-4 text-xs">
                 <div>
@@ -4329,23 +4295,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       onChange={async (e) => {
                         const newRole = e.target.value as any;
                         try {
-                          try {
-                            await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
-                              method: 'PUT',
-                              body: JSON.stringify({ role: newRole })
-                            });
-                          } catch (apiErr) {
-                            console.warn("API update role fallback:", apiErr);
-                            await supabase.from('profiles').update({ role: newRole }).eq('id', selectedUserProfile.id);
-                          }
+                          await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
+                            method: 'PUT',
+                            body: JSON.stringify({ role: newRole })
+                          });
                           setSelectedUserProfile(prev => prev ? { ...prev, role: newRole } : null);
                           setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, role: newRole } : u));
                           await recordLog('USER_UPDATE', `Updated role to ${newRole} for ${selectedUserProfile.name} (${selectedUserProfile.email})`);
                           showToast(`Role updated to ${newRole}`, 'success', 'Role Updated');
                         } catch (err: any) {
-                          setSelectedUserProfile(prev => prev ? { ...prev, role: newRole } : null);
-                          setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, role: newRole } : u));
-                          showToast(`Role updated to ${newRole}`, 'success', 'Role Updated');
+                          showToast(err?.message || `Failed to update role`, 'error', 'Action Failed');
                         }
                       }}
                       className="w-full h-9 px-3 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
@@ -4363,25 +4322,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       onChange={async (e) => {
                         const newPlan = e.target.value as any;
                         try {
-                          try {
-                            await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
-                              method: 'PUT',
-                              body: JSON.stringify({ plan: newPlan })
-                            });
-                          } catch (apiErr) {
-                            console.warn("API update plan fallback:", apiErr);
-                            await supabase.from('profiles').update({ plan: newPlan }).eq('id', selectedUserProfile.id);
-                          }
+                          await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
+                            method: 'PUT',
+                            body: JSON.stringify({ plan: newPlan })
+                          });
                           setSelectedUserProfile(prev => prev ? { ...prev, plan: newPlan } : null);
                           setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, plan: newPlan } : u));
                           await recordLog('USER_UPDATE', `Updated subscription plan to ${newPlan} for ${selectedUserProfile.name} (${selectedUserProfile.email})`);
                           showToast(`Plan updated to ${newPlan}`, 'success', 'Plan Updated');
                           fetchSubscriptions();
                         } catch (err: any) {
-                          setSelectedUserProfile(prev => prev ? { ...prev, plan: newPlan } : null);
-                          setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, plan: newPlan } : u));
-                          showToast(`Plan updated to ${newPlan}`, 'success', 'Plan Updated');
-                          fetchSubscriptions();
+                          showToast(err?.message || `Failed to update plan`, 'error', 'Action Failed');
                         }
                       }}
                       className="w-full h-9 px-3 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg text-zinc-900 dark:text-zinc-100"
@@ -4401,23 +4352,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       onChange={async (e) => {
                         const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
                         try {
-                          try {
-                            await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
-                              method: 'PUT',
-                              body: JSON.stringify({ age: val })
-                            });
-                          } catch (apiErr) {
-                            console.warn("API update age fallback:", apiErr);
-                            await supabase.from('profiles').update({ age: val }).eq('id', selectedUserProfile.id);
-                          }
+                          await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
+                            method: 'PUT',
+                            body: JSON.stringify({ age: val })
+                          });
                           setSelectedUserProfile(prev => prev ? { ...prev, age: val } : null);
                           setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, age: val } : u));
                           await recordLog('USER_UPDATE', `Updated age to ${val ?? 'N/A'} for ${selectedUserProfile.name} (${selectedUserProfile.email})`);
                           showToast(`Age updated to ${val ?? 'N/A'}`, 'success', 'Age Updated');
                         } catch (err: any) {
-                          setSelectedUserProfile(prev => prev ? { ...prev, age: val } : null);
-                          setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, age: val } : u));
-                          showToast(`Age updated to ${val ?? 'N/A'}`, 'success', 'Age Updated');
+                          showToast(err?.message || `Failed to update age`, 'error', 'Action Failed');
                         }
                       }}
                       placeholder="e.g. 28"
@@ -4552,19 +4496,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 <button
                   onClick={async () => {
                     try {
-                      try {
-                        await adminApiCall(`/api/admin/reports/${selectedReport.id}`, { method: 'DELETE' });
-                      } catch (apiErr) {
-                        console.warn("API resolve case fallback:", apiErr);
-                        await supabase.from('reports').delete().eq('id', selectedReport.id);
-                      }
+                      await adminApiCall(`/api/admin/reports/${selectedReport.id}`, { method: 'DELETE' });
                       setReports(prev => prev.filter(item => item.id !== selectedReport.id));
                       setSelectedReport(null);
                       showToast("Case resolved and closed", "success", "Case Closed");
-                    } catch (e) {
-                      setReports(prev => prev.filter(item => item.id !== selectedReport.id));
-                      setSelectedReport(null);
-                      showToast("Case resolved and closed", "success", "Case Closed");
+                    } catch (e: any) {
+                      showToast(e?.message || "Failed to resolve case", "error", "Action Failed");
                     }
                   }}
                   className="flex-1 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer text-xs"

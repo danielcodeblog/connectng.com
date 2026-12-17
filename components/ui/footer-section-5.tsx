@@ -29,10 +29,9 @@ const footerLinks = [
   {
     title: "Social",
     links: [
-      { name: "X", href: "#" },
-      { name: "Facebook", href: "#" },
-      { name: "Instagram", href: "#" },
-      { name: "LinkedIn", href: "#" },
+      { name: "X", href: "https://x.com/connectupp" },
+      { name: "Instagram", href: "https://www.instagram.com/_connectup/" },
+      { name: "LinkedIn", href: "https://www.linkedin.com/in/connectup-b8a327456/" },
     ],
   },
 ];
@@ -44,6 +43,9 @@ interface FooterSection5Props {
 
 export default function FooterSection5({ onNavigate, onLegalView }: FooterSection5Props) {
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, name: string, href: string) => {
+    if (href.startsWith("https://")) {
+      return;
+    }
     e.preventDefault();
     if (name === "Features" || name === "Solution" || name === "About") {
       onNavigate?.('about');
@@ -139,17 +141,22 @@ export default function FooterSection5({ onNavigate, onLegalView }: FooterSectio
                       <span className="text-zinc-950">{secondHalf}</span>
                     </h3>
                     <ul className="flex flex-col gap-4 md:gap-5">
-                      {section.links.map((link) => (
-                        <li key={link.name}>
-                          <a
-                            href={link.href}
-                            onClick={(e) => handleLinkClick(e, link.name, link.href)}
-                            className="text-white/80 hover:text-white hover:underline transition-all text-base md:text-[17px] font-semibold"
-                          >
-                            {link.name}
-                          </a>
-                        </li>
-                      ))}
+                      {section.links.map((link) => {
+                        const isExternal = link.href.startsWith("https://");
+                        return (
+                          <li key={link.name}>
+                            <a
+                              href={link.href}
+                              target={isExternal ? "_blank" : undefined}
+                              rel={isExternal ? "noopener noreferrer" : undefined}
+                              onClick={(e) => handleLinkClick(e, link.name, link.href)}
+                              className="text-white/80 hover:text-white hover:underline transition-all text-base md:text-[17px] font-semibold"
+                            >
+                              {link.name}
+                            </a>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 );

@@ -18,7 +18,7 @@ interface AuthScreenProps {
   initialIsSignUp?: boolean;
 }
 
-type AuthView = 'welcome' | 'auth' | 'forgotPassword';
+type AuthView = 'welcome' | 'auth' | 'verifyCode' | 'forgotPassword';
 
 // --- UI COMPONENTS ---
 
@@ -121,6 +121,22 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Email OTP Verification State (Sign In & Sign Up)
+  const [pendingChallenge, setPendingChallenge] = useState<{
+    challengeId: string;
+    mode: 'signin' | 'signup';
+    email: string;
+    parsedAge?: number;
+  } | null>(null);
+  const [verificationCode, setVerificationCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const clearMessages = () => {
     setErrorMsg(null);
@@ -226,20 +242,29 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     }
 
     try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-            email: trimmedEmail,
-            password
+        const res = await fetch('/api/auth/request-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                mode: 'signin',
+                email: trimmedEmail,
+                password
+            })
         });
-
-        if (error) throw error;
-        if (data.user) {
-            const role = await StorageService.checkUserRole(data.user.id);
-            if (role) {
-                onComplete(role, trimmedEmail);
-            } else {
-                navigateTo('auth', false); 
-            }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.challengeId) {
+            throw new Error(data?.error || 'Unable to send login verification code.');
         }
+
+        setPendingChallenge({
+            challengeId: data.challengeId,
+            mode: 'signin',
+            email: data.email || trimmedEmail
+        });
+        setVerificationCode('');
+        setResendCooldown(30);
+        setView('verifyCode');
+        setSuccessMsg(`We sent a 6-digit login code to ${data.email || trimmedEmail}.`);
     } catch (err: any) {
         setErrorMsg(getFriendlyErrorMessage(err));
     } finally {
@@ -297,9 +322,6 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       }
 
       try {
-          // SQL TRIGGER COMPATIBILITY:
-          // The `data` object here corresponds to `raw_user_meta_data` in Postgres.
-          // The trigger I provided looks for: 'full_name', 'role', 'title', 'location', 'age'.
           const metadata = {
               full_name: trimmedName,
               role: selectedRole, // FOUNDER or INVESTOR
@@ -308,25 +330,124 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               age: parsedAge
           };
 
-          const { data, error } = await supabase.auth.signUp({
-              email: trimmedEmail,
-              password,
-              options: { data: metadata }
+          const res = await fetch('/api/auth/request-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  mode: 'signup',
+                  email: trimmedEmail,
+                  password,
+                  metadata
+              })
           });
-
-          if (error) throw error;
-          
-          if (data.user && data.session) {
-              // Session active: We can safely write to DB and Upload files
-              await attemptProfileSetup(data.user.id, trimmedEmail, parsedAge);
-              onComplete(selectedRole, trimmedEmail);
-          } else if (data.user && !data.session) {
-              // No session: Email confirmation likely required. 
-              setSuccessMsg("Account registration success! Check your email to confirm activation.");
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data?.challengeId) {
+              throw new Error(data?.error || 'Unable to send verification code.');
           }
 
+          setPendingChallenge({
+              challengeId: data.challengeId,
+              mode: 'signup',
+              email: data.email || trimmedEmail,
+              parsedAge
+          });
+          setVerificationCode('');
+          setResendCooldown(30);
+          setView('verifyCode');
+          setSuccessMsg(`We sent a 6-digit verification code to ${data.email || trimmedEmail}.`);
       } catch (err: any) {
           console.error("Signup Flow Error:", err);
+          setErrorMsg(getFriendlyErrorMessage(err));
+      } finally {
+          setIsLoading(false);
+      }
+  };
+
+  const handleVerifyCodeSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!pendingChallenge) return;
+
+      const cleanCode = verificationCode.replace(/\D/g, '').trim();
+      if (cleanCode.length !== 6) {
+          setErrorMsg("Please enter the 6-digit verification code sent to your email.");
+          return;
+      }
+
+      setIsLoading(true);
+      clearMessages();
+
+      try {
+          const res = await fetch('/api/auth/verify-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  challengeId: pendingChallenge.challengeId,
+                  code: cleanCode
+              })
+          });
+          const data = await res.json().catch(() => ({}));
+
+          if (!res.ok) {
+              throw new Error(data?.error || 'Verification failed. Please check the code and try again.');
+          }
+
+          if (data?.session?.access_token && data?.session?.refresh_token) {
+              await supabase.auth.setSession({
+                  access_token: data.session.access_token,
+                  refresh_token: data.session.refresh_token
+              });
+
+              const challengeEmail = pendingChallenge.email;
+              const challengeMode = pendingChallenge.mode;
+              const challengeAge = pendingChallenge.parsedAge;
+
+              setPendingChallenge(null);
+              setVerificationCode('');
+
+              if (challengeMode === 'signup' && data?.user?.id) {
+                  await attemptProfileSetup(data.user.id, challengeEmail, challengeAge);
+                  onComplete(selectedRole, challengeEmail);
+              } else if (data?.user?.id) {
+                  const role = (data.role as UserRole) || await StorageService.checkUserRole(data.user.id);
+                  if (role) {
+                      onComplete(role, challengeEmail);
+                  } else {
+                      navigateTo('auth', false);
+                  }
+              }
+          } else if (data?.requiresConfirmation) {
+              setPendingChallenge(null);
+              setVerificationCode('');
+              navigateTo('auth', true);
+              setSuccessMsg("Account registration success! Check your email to confirm activation.");
+          } else {
+              throw new Error('Could not complete authentication. Please try signing in again.');
+          }
+      } catch (err: any) {
+          setErrorMsg(getFriendlyErrorMessage(err));
+      } finally {
+          setIsLoading(false);
+      }
+  };
+
+  const handleResendCode = async () => {
+      if (!pendingChallenge || resendCooldown > 0 || isLoading) return;
+      setIsLoading(true);
+      clearMessages();
+
+      try {
+          const res = await fetch('/api/auth/resend-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ challengeId: pendingChallenge.challengeId })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+              throw new Error(data?.error || 'Failed to resend verification code.');
+          }
+          setResendCooldown(30);
+          setSuccessMsg(`A new 6-digit code was sent to ${pendingChallenge.email}.`);
+      } catch (err: any) {
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
           setIsLoading(false);
@@ -718,6 +839,115 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
              {/* Right Column (Illustration) */}
              <SideVisual className="md:col-span-5" />
+          </div>
+        </div>
+      );
+  }
+
+  if (view === 'verifyCode' && pendingChallenge) {
+      return (
+        <div className="auth-screen min-h-screen w-full bg-white relative overflow-y-hidden">
+          <div className="w-full h-screen overflow-hidden flex flex-col md:grid md:grid-cols-10 relative z-10">
+            <div className="col-span-12 md:col-span-5 p-6 sm:p-14 lg:p-18 flex flex-col justify-between flex-1 h-full overflow-y-auto md:overflow-y-hidden no-scrollbar bg-white md:border-r md:border-zinc-100 shadow-[0_24px_60px_rgba(0,0,0,0.05)]">
+              <div className="flex items-center justify-center mb-8 select-none">
+                <div className="flex items-center gap-2 blur-[3px]">
+                  <ConnectUpIcon className="w-6 h-6" />
+                  <span className="font-display font-black text-xl tracking-tight text-zinc-900">connect<span className="text-amber-400">up</span></span>
+                </div>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-center">
+                <motion.form
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.25 }}
+                  onSubmit={handleVerifyCodeSubmit}
+                  className="w-full max-w-sm mx-auto"
+                >
+                  <div className="mb-8 text-left">
+                    <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-600 mb-3">
+                      <ShieldCheck size={16} />
+                      <span>Email Verification</span>
+                    </div>
+                    <h2 className="text-4xl sm:text-5xl font-display font-extrabold tracking-tight text-zinc-900 leading-tight">
+                      Enter Code
+                    </h2>
+                    <p className="text-zinc-500 text-sm mt-2 font-medium">
+                      Enter the 6-digit code sent to <span className="text-zinc-900 font-semibold">{pendingChallenge.email}</span> to {pendingChallenge.mode === 'signup' ? 'finish creating your account' : 'sign in'}.
+                    </p>
+                  </div>
+
+                  {errorMsg && (
+                    <div className="p-4 bg-red-500/10 text-red-600 rounded-none text-xs font-semibold flex items-center border border-red-200/50 mb-4">
+                      <AlertCircle size={16} className="mr-2 shrink-0" /> {errorMsg}
+                    </div>
+                  )}
+                  {successMsg && (
+                    <div className="p-4 bg-green-500/10 text-green-700 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
+                      <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
+                    </div>
+                  )}
+
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-zinc-500 mb-1.5 ml-1">
+                        6-Digit Verification Code
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        autoFocus
+                        value={verificationCode}
+                        onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        required
+                        className="auth-input w-full h-16 px-6 bg-zinc-50 border border-zinc-300 hover:border-amber-400 rounded-sm text-zinc-900 placeholder-zinc-300 focus:bg-white focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10 transition-all duration-200 font-mono font-bold text-2xl tracking-[0.4em] text-center shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-10 flex flex-col gap-3">
+                    <Button
+                      type="submit"
+                      disabled={isLoading || verificationCode.length !== 6}
+                      variant="primary"
+                      size="lg"
+                      fullWidth={true}
+                    >
+                      {isLoading ? <Loader2 className="animate-spin size-4" /> : 'Verify & Continue'}
+                    </Button>
+
+                    <div className="flex items-center justify-between pt-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const wasLogin = pendingChallenge.mode === 'signin';
+                          setPendingChallenge(null);
+                          setVerificationCode('');
+                          navigateTo('auth', wasLogin);
+                        }}
+                        className="font-bold text-zinc-500 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <ChevronLeft size={15} /> Back
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleResendCode}
+                        disabled={resendCooldown > 0 || isLoading}
+                        className="font-bold text-brand-primary hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer"
+                      >
+                        {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                      </button>
+                    </div>
+                  </div>
+                </motion.form>
+              </div>
+            </div>
+
+            <SideVisual className="md:col-span-5" />
           </div>
         </div>
       );

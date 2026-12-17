@@ -12,6 +12,7 @@ import { StorageService } from '../services/storageService';
 import { supabase } from '../services/supabaseClient';
 import { EncryptionService } from '../services/encryptionService';
 import { StatusIndicator } from './StatusIndicator';
+import { safeMediaUrl } from '../lib/urlSafety';
 
 const FALLBACK_GIFS = [
   {
@@ -735,8 +736,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   };
 
   const handleVideoCall = () => {
-      // Open Google Meet in a new tab
-      window.open('https://meet.google.com/new', '_blank');
+      // Open Google Meet in a new tab safely without opener access
+      window.open('https://meet.google.com/new', '_blank', 'noopener,noreferrer');
   };
 
   // --- GIF Picker Methods ---
@@ -1150,17 +1151,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                                      details.iconName === 'pdf' ? 'bg-red-600/10 text-red-600 dark:text-red-400' :
                                      details.iconName === 'archive' ? 'bg-amber-600/10 text-amber-600 dark:text-amber-400' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300');
 
+                                const safeDocHref = safeMediaUrl(msg.text);
                                 return (
                                   <a 
-                                    href={msg.text} 
-                                    download={details.name} 
-                                    target="_blank" 
+                                    href={safeDocHref || '#'} 
+                                    download={safeDocHref ? details.name : undefined} 
+                                    target={safeDocHref ? '_blank' : undefined} 
                                     rel="noopener noreferrer"
                                     className={`flex items-center gap-3 pr-2 cursor-pointer no-underline focus:outline-none rounded-xl p-1.5 -m-1.5 transition-all ${isMe ? 'hover:bg-black/5' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'}`}
                                     onClick={(e) => {
-                                      if (!msg.text || (!msg.text.startsWith('http') && !msg.text.startsWith('blob:') && !msg.text.startsWith('data:'))) {
+                                      if (!safeDocHref) {
                                         e.preventDefault();
-                                        alert("The document URL is still generating or invalid.");
                                       }
                                     }}
                                   >

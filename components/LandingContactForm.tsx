@@ -10,7 +10,6 @@ export const LandingContactForm = ({ lightMode = false }: { lightMode?: boolean 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitted(true);
-    console.log("Form submitted with:", formData);
   };
 
   if (isSubmitted) {

@@ -1921,11 +1921,7 @@ export const StorageService = {
 
           let imageUrl = null;
           if (image) {
-              const fileExt = image.name.split('.').pop();
-              const path = `posts/${user.id}-${Date.now()}.${fileExt}`;
-              await supabase.storage.from('images').upload(path, image);
-              const { data } = supabase.storage.from('images').getPublicUrl(path);
-              imageUrl = data.publicUrl;
+              imageUrl = await StorageService.uploadFile(image, 'images');
           }
 
           const payload: any = {
@@ -2101,7 +2097,7 @@ export const StorageService = {
                 await StorageService.sendNotificationEmail({
                     type: 'comment',
                     recipientId: authorId,
-                    data: { preview: content }
+                    data: { postId, preview: content }
                 });
             }
           })();

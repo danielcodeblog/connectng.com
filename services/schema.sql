@@ -16,11 +16,12 @@ create table if not exists public.profiles (
 );
 alter table public.profiles enable row level security;
 drop policy if exists "Public profiles are viewable by everyone" on public.profiles;
-create policy "Public profiles are viewable by everyone" on public.profiles for select using (true);
+drop policy if exists "Authenticated users can view profiles" on public.profiles;
+create policy "Authenticated users can view profiles" on public.profiles for select to authenticated using (true);
 drop policy if exists "Users can insert their own profile" on public.profiles;
 create policy "Users can insert their own profile" on public.profiles for insert with check ((select auth.uid()) = id);
 drop policy if exists "Users can update their own profile" on public.profiles;
-create policy "Users can update their own profile" on public.profiles for update using ((select auth.uid()) = id);
+create policy "Users can update their own profile" on public.profiles for update using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 
 create or replace function public.protect_profile_fields()
 returns trigger
@@ -101,11 +102,15 @@ begin
     user_id uuid references auth.users(id) on delete cascade not null,
     amount decimal(12,2) not null,
     currency text default 'USD',
+    reference text unique,
     status text not null, -- 'completed', 'pending', 'failed'
     tier text not null, -- 'pro'
     billing_cycle text not null, -- 'monthly', 'yearly'
     created_at timestamp with time zone default timezone('utc'::text, now()) not null
   );
+  if not exists (select 1 from information_schema.columns where table_name = 'subscription_transactions' and column_name = 'reference') then
+    alter table public.subscription_transactions add column reference text unique;
+  end if;
   alter table public.subscription_transactions enable row level security;
   
   if not exists (
@@ -389,7 +394,11 @@ insert into storage.buckets (id, name, public) values ('videos', 'videos', true)
 drop policy if exists "Public Access" on storage.objects;
 create policy "Public Access" on storage.objects for select using ( bucket_id in ('images', 'avatars', 'videos') );
 drop policy if exists "Auth Upload" on storage.objects;
-create policy "Auth Upload" on storage.objects for insert with check ( auth.role() = 'authenticated' );
+create policy "Auth Upload" on storage.objects for insert with check (
+  bucket_id in ('images', 'avatars', 'videos')
+  and auth.role() = 'authenticated'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
 
 -- 7. PITCH EDIT & MULTI-PITCH SCHEMA
 create table if not exists public.pitches (

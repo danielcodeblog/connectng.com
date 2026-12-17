@@ -174,18 +174,16 @@ const App = () => {
     if (pathname === '/founders' || pathname === '/founder') return UserRole.FOUNDER;
     if (pathname === '/investor' || pathname === '/investors') return UserRole.INVESTOR;
     const cachedRole = localStorage.getItem('connectup_cached_role') as UserRole;
-    return cachedRole || UserRole.INVESTOR;
+    if (cachedRole === UserRole.FOUNDER || cachedRole === UserRole.INVESTOR) return cachedRole;
+    return UserRole.INVESTOR;
   });
+  const [verifiedAdmin, setVerifiedAdmin] = useState<boolean>(false);
   const [currentView, setCurrentView] = useState<string>(() => {
     const pathname = window.location.pathname.toLowerCase();
     const hash = window.location.hash.toLowerCase();
     const search = window.location.search.toLowerCase();
     const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
     if (isAdminRequested) {
-      const cachedRole = localStorage.getItem('connectup_cached_role');
-      if (cachedRole === UserRole.ADMIN) {
-        return 'admin';
-      }
       return 'home';
     }
     if (pathname === '/chat' || pathname === '/messages') return 'messages';
@@ -196,7 +194,8 @@ const App = () => {
     if (pathname === '/contact') return 'contact';
     if (pathname === '/founders' || pathname === '/founder' || pathname === '/investor' || pathname === '/investors' || pathname === '/home' || pathname === '/') return 'home';
 
-    return localStorage.getItem('connectup_current_view') || 'home';
+    const savedView = localStorage.getItem('connectup_current_view');
+    return savedView && savedView !== 'admin' ? savedView : 'home';
   });
   const [activeStartupIdForChat, setActiveStartupIdForChat] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -285,13 +284,10 @@ const App = () => {
       const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
 
       if (isAdminRequested) {
-        const cachedRole = localStorage.getItem('connectup_cached_role');
-        const isAdmin = cachedRole === UserRole.ADMIN;
-
-        if (isLoggedIn && isAdmin) {
+        if (isLoggedIn && verifiedAdmin && role === UserRole.ADMIN) {
           setAppState('MAIN_APP');
           setCurrentView('admin');
-        } else if (isLoggedIn && !isAdmin) {
+        } else if (isLoggedIn) {
           setAppState('MAIN_APP');
           setCurrentView('home');
           try {
@@ -521,9 +517,13 @@ const App = () => {
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Synchronize role to localStorage
+  // Synchronize non-privileged role to localStorage (never cache ADMIN privilege)
   useEffect(() => {
-    localStorage.setItem('connectup_cached_role', role);
+    if (role !== UserRole.ADMIN) {
+      localStorage.setItem('connectup_cached_role', role);
+    } else {
+      localStorage.removeItem('connectup_cached_role');
+    }
   }, [role]);
 
   // Synchronize userProfile to localStorage
@@ -533,7 +533,7 @@ const App = () => {
     }
   }, [userProfile]);
 
-  // Background Session Verification (when we bypass INITIALIZING to MAIN_APP optimistically)
+  // Background Session & Role Verification (when bypassing INITIALIZING to MAIN_APP optimistically)
   useEffect(() => {
     const verifySession = async () => {
       if (appState === 'MAIN_APP' && !currentUserId) {
@@ -550,6 +550,19 @@ const App = () => {
             return;
           }
           setCurrentUserId(sessionData.session.user.id);
+          const checkRes = await fetch('/api/admin/check-role', {
+            headers: { 'Authorization': `Bearer ${sessionData.session.access_token}` }
+          }).then(r => r.ok ? r.json() : null).catch(() => null);
+          const isAdmin = checkRes ? Boolean(checkRes.isAdmin) : (await StorageService.checkUserRole(sessionData.session.user.id)) === UserRole.ADMIN;
+          setVerifiedAdmin(isAdmin);
+          const pathname = window.location.pathname.toLowerCase();
+          const hash = window.location.hash.toLowerCase();
+          const search = window.location.search.toLowerCase();
+          const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
+          if (isAdmin && isAdminRequested) {
+            setRole(UserRole.ADMIN);
+            setCurrentView('admin');
+          }
         } catch (e) {
           console.error("Background session check exception:", e);
         }
@@ -831,6 +844,7 @@ const App = () => {
         // Strictly query database for user role
         const userRole = await StorageService.checkUserRole(sessionData.session.user.id);
         const isAdmin = userRole === UserRole.ADMIN;
+        setVerifiedAdmin(isAdmin);
 
         if (userRole) {
           setRole(userRole);
@@ -888,6 +902,7 @@ const App = () => {
 
   const handleAuthComplete = useCallback(async (selectedRole: UserRole, email?: string) => {
     setRole(selectedRole);
+    setVerifiedAdmin(selectedRole === UserRole.ADMIN);
     if (email) {
       setUserProfile(prev => ({ ...prev, email }));
     }
@@ -905,7 +920,7 @@ const App = () => {
     setAppState('MAIN_APP');
     const targetView = selectedRole === UserRole.ADMIN ? 'admin' : 'home';
     setCurrentView(targetView);
-    localStorage.setItem('connectup_current_view', targetView);
+    localStorage.setItem('connectup_current_view', targetView === 'admin' ? 'home' : targetView);
   }, []);
 
   const handleLogout = useCallback(async () => {
@@ -916,11 +931,14 @@ const App = () => {
     } catch (e) {
       console.warn("Sign out warning:", e);
     }
-    // RESET STATE TO PREVENT PROFILE MIX-UP
+    // RESET STATE & CREDENTIALS TO PREVENT SESSION/PROFILE RESIDUE
     setCurrentUserId(null);
+    setVerifiedAdmin(false);
     localStorage.removeItem('connectup_logged_in');
     localStorage.removeItem('connectup_cached_profile');
     localStorage.removeItem('connectup_cached_role');
+    localStorage.removeItem('connectup_admin_session_token');
+    localStorage.removeItem('sb-token');
     setUserProfile({
       name: '',
       title: '',
@@ -943,9 +961,12 @@ const App = () => {
           if (success) {
               // RESET STATE
               setCurrentUserId(null);
+              setVerifiedAdmin(false);
               localStorage.removeItem('connectup_logged_in');
               localStorage.removeItem('connectup_cached_profile');
               localStorage.removeItem('connectup_cached_role');
+              localStorage.removeItem('connectup_admin_session_token');
+              localStorage.removeItem('sb-token');
               setUserProfile({
                   name: '',
                   title: '',
@@ -958,7 +979,12 @@ const App = () => {
               setSettingsPath('root');
               setIsConfirmingDelete(false);
           } else {
-              alert("Could not delete account. Please try again later.");
+              setNotification({
+                sender: "Account",
+                message: "Could not delete account. Please try again later.",
+                userId: "sys",
+                type: 'error'
+              });
           }
       } catch (e) {
           console.error(e);
@@ -1441,7 +1467,7 @@ const App = () => {
     
     if (currentView === 'admin') {
       const userEmail = userProfile?.email?.toLowerCase() || '';
-      const isAdmin = role === UserRole.ADMIN;
+      const isAdmin = role === UserRole.ADMIN && verifiedAdmin;
 
       if (!isAdmin) {
         return (

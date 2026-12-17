@@ -8,6 +8,7 @@ import {
 import { TownHallBoard } from '../../types';
 import summitImg from '../../src/assets/images/community_summit_stage_1791197947528.jpg';
 import { getStoredCommunityTheme, CommunityThemeConfig } from './communityTheme';
+import { safeHttpUrl } from '../../lib/urlSafety';
 
 interface TownHallQuestion {
   id: string;
@@ -256,17 +257,20 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
             </div>
 
             <div className="flex items-center gap-3">
-              {activeBoard.meetingLink && activeBoard.status === 'live' && (
-                <a
-                  href={activeBoard.meetingLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Join Live Stream</span>
-                </a>
-              )}
+              {(() => {
+                const safeMeetingUrl = activeBoard.status === 'live' ? safeHttpUrl(activeBoard.meetingLink) : null;
+                return safeMeetingUrl ? (
+                  <a
+                    href={safeMeetingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span>Join Live Stream</span>
+                  </a>
+                ) : null;
+              })()}
 
               <button
                 onClick={() => handleRsvp(activeBoard.id)}

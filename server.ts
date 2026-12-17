@@ -2,6 +2,7 @@ import express from 'express';
 import http from 'http';
 import type { ViteDevServer } from 'vite';
 import path from 'path';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 
@@ -33,12 +34,75 @@ interface RateLimitRecord {
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
 
-// Periodic cleanup of expired rate limit entries every 5 minutes to prevent memory leaks
+interface SealedPayload {
+  iv: string;
+  tag: string;
+  ct: string;
+}
+
+interface PendingAuthChallenge {
+  challengeId: string;
+  mode: 'signin' | 'signup';
+  email: string;
+  codeHash: Buffer;
+  expiresAt: number;
+  attempts: number;
+  resends: number;
+  lastSentAt: number;
+  sealedPayload: SealedPayload;
+  userId?: string;
+}
+
+const pendingAuthChallenges = new Map<string, PendingAuthChallenge>();
+const otpSecretKey = crypto.randomBytes(32);
+
+function encryptAuthPayload(plaintext: string): SealedPayload {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', otpSecretKey, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    ct: encrypted.toString('base64'),
+  };
+}
+
+function decryptAuthPayload(sealed: SealedPayload): string {
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    otpSecretKey,
+    Buffer.from(sealed.iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(sealed.tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(sealed.ct, 'base64')),
+    decipher.final(),
+  ]);
+  return decrypted.toString('utf8');
+}
+
+function hashAuthOtp(challengeId: string, code: string): Buffer {
+  return crypto.createHmac('sha256', otpSecretKey).update(`${challengeId}:${code}`).digest();
+}
+
+function verifyAuthOtp(challengeId: string, candidateCode: string, expectedHash: Buffer): boolean {
+  const candidateHash = hashAuthOtp(challengeId, candidateCode);
+  if (candidateHash.length !== expectedHash.length) return false;
+  return crypto.timingSafeEqual(candidateHash, expectedHash);
+}
+
+// Periodic cleanup of expired rate limit and OTP challenge entries every 5 minutes
 setInterval(() => {
   const now = Date.now();
   for (const [key, record] of rateLimitStore.entries()) {
     if (now > record.resetTime) {
       rateLimitStore.delete(key);
+    }
+  }
+  for (const [id, challenge] of pendingAuthChallenges.entries()) {
+    if (now > challenge.expiresAt) {
+      pendingAuthChallenges.delete(id);
     }
   }
 }, 5 * 60 * 1000).unref();
@@ -159,9 +223,47 @@ const paymentVerificationLimiter = limitRate('payment', {
   message: 'Too many payment verification requests. Please wait before retrying.'
 });
 
+const accountLifecycleLimiter = limitRate('account_lifecycle', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 15,
+  message: 'Too many account management requests. Please try again later.'
+});
+
+const authCodeRequestLimiter = limitRate('auth_code_req', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  message: 'Too many verification code requests. Please wait a few minutes and try again.'
+});
+
+const authCodeVerifyLimiter = limitRate('auth_code_verify', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 15,
+  message: 'Too many verification attempts. Please wait before trying again.'
+});
+
 const isProd = process.env.NODE_ENV === 'production';
 const safeErrorMessage = (err: any, fallback: string) =>
   isProd ? fallback : (err?.message || fallback);
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isValidUuid = (value: unknown): value is string =>
+  typeof value === 'string' && UUID_REGEX.test(value.trim());
+
+const sanitizeSafeHttpUrl = (rawUrl: unknown, maxLen = 500): string => {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim().slice(0, maxLen);
+  if (!trimmed || /^(javascript|vbscript|data|file|about|blob):/i.test(trimmed)) return '';
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? '' : `https://${trimmed}`);
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+};
 
 const escapeHtml = (input: unknown): string => {
   return String(input ?? '')
@@ -218,9 +320,6 @@ async function startServer() {
       .then((vite) => {
         viteInstance = vite;
         console.log("Vite development middleware mounted successfully");
-        if (typeof vite.warmupRequest === 'function') {
-          vite.warmupRequest('/index.tsx').catch(() => {});
-        }
         return vite;
       })
       .catch((viteError) => {
@@ -231,21 +330,100 @@ async function startServer() {
     return viteReadyPromise;
   };
 
-  if (process.env.NODE_ENV !== 'production') {
-    ensureViteStarted();
-  }
+  // Vite is started right after HTTP port binding so startup health checks succeed immediately
 
   // Respect single upstream proxy hop (e.g. Cloud Run / reverse proxy) without trusting raw spoofed chains
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
   // Security headers (preserving iframe embedding compatibility for preview environments)
+  const configuredCorsOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"} https://js.paystack.co https://cdnjs.cloudflare.com`,
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' data: https://fonts.gstatic.com",
+        "img-src 'self' data: blob: https:",
+        "media-src 'self' blob: https:",
+        "connect-src 'self' https: wss:",
+        "frame-src 'self' https://checkout.paystack.com https://*.paystack.co",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com"
+      ].join('; ')
+    );
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  const appEnvOrigins = [process.env.APP_URL, process.env.VITE_APP_URL]
+    .map((raw) => {
+      try {
+        return raw ? new URL(raw.trim()).origin : '';
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+
+  // Strict CORS enforcement for /api/* (same-origin behind proxy + explicitly allowlisted/preview origins)
+  app.use('/api/', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      const host = req.get('host');
+      const rawForwardedHost = req.get('x-forwarded-host');
+      const forwardedHost = rawForwardedHost ? rawForwardedHost.split(',')[0].trim() : '';
+      let isAllowed = configuredCorsOrigins.includes(origin) || appEnvOrigins.includes(origin);
+      try {
+        const parsedOrigin = new URL(origin);
+        if (host && parsedOrigin.host === host) {
+          isAllowed = true;
+        } else if (
+          forwardedHost &&
+          parsedOrigin.protocol === 'https:' &&
+          parsedOrigin.host === forwardedHost
+        ) {
+          isAllowed = true;
+        } else if (
+          parsedOrigin.protocol === 'https:' &&
+          (parsedOrigin.hostname === 'aistudio.google.com' ||
+            parsedOrigin.hostname.endsWith('.googleusercontent.com') ||
+            (/^ais-(dev|pre)-/.test(parsedOrigin.hostname) && parsedOrigin.hostname.endsWith('.run.app')))
+        ) {
+          isAllowed = true;
+        } else if (
+          !isProd &&
+          (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1')
+        ) {
+          isAllowed = true;
+        }
+      } catch {
+        isAllowed = false;
+      }
+
+      if (!isAllowed) {
+        return res.status(403).json({ error: 'Cross-origin request blocked by CORS policy' });
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+      }
     }
     next();
   });
@@ -468,8 +646,8 @@ async function startServer() {
           return res.status(500).json({ error: 'Failed to upgrade profile in DB' });
         }
 
-        // Record transaction with reference for replay prevention
-        await adminSupabase.from('subscription_transactions').insert({
+        // Record transaction with reference for replay prevention (catch concurrent unique constraint conflict)
+        const { error: txInsertError } = await adminSupabase.from('subscription_transactions').insert({
           user_id: userId,
           amount: verifiedAmount,
           currency: currency,
@@ -480,11 +658,21 @@ async function startServer() {
           created_at: new Date().toISOString()
         });
 
+        if (txInsertError) {
+          if (txInsertError.code === '23505') {
+            return res.status(400).json({ error: 'This payment reference has already been processed' });
+          }
+          console.error("Failed to insert subscription transaction:", txInsertError);
+          return res.status(500).json({ error: safeErrorMessage(txInsertError, 'Failed to record payment transaction') });
+        }
+
         return res.json({
           success: true,
           status: true,
           data: {
-            ...data.data,
+            reference: reference.trim(),
+            currency,
+            amount: verifiedAmount,
             plan: 'pro',
             billingCycle,
             subscriptionEndDate: endDate.toISOString()
@@ -492,7 +680,7 @@ async function startServer() {
         });
       }
 
-      return res.status(400).json({ error: data.message || 'Payment verification failed with provider' });
+      return res.status(400).json({ error: safeErrorMessage({ message: data.message }, 'Payment verification failed with provider') });
     } catch (error: any) {
       console.error('Paystack Verification Error:', error);
       res.status(500).json({ error: safeErrorMessage(error, 'Failed to verify payment') });
@@ -505,7 +693,7 @@ async function startServer() {
       const user = (req as any).user;
       const userId = user?.id;
       const adminSupabase = getAdminSupabase();
-      if (!adminSupabase || !userId) {
+      if (!adminSupabase || !isValidUuid(userId)) {
         return res.status(500).json({ error: 'Database service unavailable' });
       }
 
@@ -536,7 +724,8 @@ async function startServer() {
       endDate.setDate(endDate.getDate() + 7);
       const endIso = endDate.toISOString();
 
-      const { error: profileError } = await adminSupabase
+      // Atomic conditional update prevents TOCTOU duplicate trial activation
+      const { data: updatedProfile, error: profileError } = await adminSupabase
         .from('profiles')
         .update({
           plan: 'pro',
@@ -545,21 +734,32 @@ async function startServer() {
           billing_cycle: 'trial',
           subscription_end_date: endIso
         })
-        .eq('id', userId);
+        .eq('id', userId)
+        .neq('plan', 'pro')
+        .select('id')
+        .maybeSingle();
 
       if (profileError) {
         return res.status(500).json({ error: 'Failed to activate trial.' });
       }
+      if (!updatedProfile) {
+        return res.status(400).json({ error: 'Free trial has already been used for this account.' });
+      }
 
-      await adminSupabase.from('subscription_transactions').insert({
+      const { error: txErr } = await adminSupabase.from('subscription_transactions').insert({
         user_id: userId,
         amount: 0,
         currency: 'USD',
+        reference: `trial_${userId}`,
         tier: 'pro',
         billing_cycle: 'trial',
         status: 'completed',
         created_at: new Date().toISOString()
       });
+
+      if (txErr && txErr.code !== '23505') {
+        console.warn('Trial transaction record warning:', txErr.message);
+      }
 
       return res.json({
         success: true,
@@ -574,12 +774,12 @@ async function startServer() {
   });
 
   // Server-authoritative Subscription Cancellation
-  app.post('/api/user/cancel-subscription', requireAuth, async (req, res) => {
+  app.post('/api/user/cancel-subscription', requireAuth, accountLifecycleLimiter, async (req, res) => {
     try {
       const user = (req as any).user;
       const userId = user?.id;
       const adminSupabase = getAdminSupabase();
-      if (!adminSupabase || !userId) {
+      if (!adminSupabase || !isValidUuid(userId)) {
         return res.status(500).json({ error: 'Database service unavailable' });
       }
 
@@ -657,18 +857,18 @@ async function startServer() {
       res.json({ success: true, transactions: [] });
     } catch (err: any) {
       console.error("Transactions fetch error:", err);
-      res.status(500).json({ error: err.message || 'Failed to fetch transactions' });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch transactions') });
     }
   });
 
   // User Deactivate Account Endpoint
-  app.post('/api/user/deactivate', requireAuth, async (req, res) => {
+  app.post('/api/user/deactivate', requireAuth, accountLifecycleLimiter, async (req, res) => {
     try {
       const user = (req as any).user;
-      const { reason } = req.body;
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 500) : '';
       const adminSupabase = getAdminSupabase();
 
-      if (adminSupabase && user?.id) {
+      if (adminSupabase && isValidUuid(user?.id)) {
         try {
           await adminSupabase.from('profiles').update({
             is_active: false,
@@ -685,20 +885,20 @@ async function startServer() {
       }
 
       const email = user?.email || 'user';
-      recordServerAuditLog(email, 'ACCOUNT_DEACTIVATED', `User ${email} deactivated their account. Reason: ${reason || 'Not specified'}`);
+      recordServerAuditLog(email, 'ACCOUNT_DEACTIVATED', `User ${email} deactivated their account.`);
       res.json({ success: true, is_active: false });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to deactivate account') });
     }
   });
 
   // User Reactivate Account Endpoint
-  app.post('/api/user/reactivate', requireAuth, async (req, res) => {
+  app.post('/api/user/reactivate', requireAuth, accountLifecycleLimiter, async (req, res) => {
     try {
       const user = (req as any).user;
       const adminSupabase = getAdminSupabase();
 
-      if (adminSupabase && user?.id) {
+      if (adminSupabase && isValidUuid(user?.id)) {
         try {
           await adminSupabase.from('profiles').update({
             is_active: true,
@@ -718,36 +918,40 @@ async function startServer() {
       recordServerAuditLog(email, 'ACCOUNT_REACTIVATED', `User ${email} reactivated their account.`);
       res.json({ success: true, is_active: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to reactivate account') });
     }
   });
 
   // User Permanent Delete Account Endpoint (Server-Side Cascading Clean)
-  app.post('/api/user/delete-account', requireAuth, async (req, res) => {
+  app.post('/api/user/delete-account', requireAuth, accountLifecycleLimiter, async (req, res) => {
     try {
       const user = (req as any).user;
-      if (!user?.id) {
+      if (!isValidUuid(user?.id)) {
         return res.status(401).json({ error: 'Unauthorized: User missing' });
       }
 
       const userId = user.id;
-      const userEmail = user.email || 'user';
+      const userEmail = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
       const adminSupabase = getAdminSupabase();
 
       if (adminSupabase) {
-        // Cascading deletion in proper dependency order
+        // Cascading deletion in proper dependency order (parameterized filters only, no raw string interpolation)
         try {
           await Promise.allSettled([
             adminSupabase.from('community_comments').delete().eq('author_id', userId),
-            adminSupabase.from('community_posts').delete().or(`author_id.eq.${userId},user_id.eq.${userId},profile_id.eq.${userId}`),
-            adminSupabase.from('meetings').delete().or(`user_id.eq.${userId},guest_email.eq.${userEmail}`),
+            adminSupabase.from('community_posts').delete().eq('author_id', userId),
+            adminSupabase.from('community_posts').delete().eq('user_id', userId),
+            adminSupabase.from('meetings').delete().eq('user_id', userId),
+            userEmail ? adminSupabase.from('meetings').delete().eq('guest_email', userEmail) : Promise.resolve(),
             adminSupabase.from('swipes').delete().eq('user_id', userId),
             adminSupabase.from('pitches').delete().eq('user_id', userId),
             adminSupabase.from('startup_metrics').delete().eq('startup_id', userId),
             adminSupabase.from('startups').delete().eq('id', userId),
             adminSupabase.from('messages').delete().eq('sender_id', userId),
-            adminSupabase.from('chats').delete().or(`startup_id.eq.${userId},investor_id.eq.${userId}`),
-            adminSupabase.from('reports').delete().or(`reporter_id.eq.${userId},reported_profile_id.eq.${userId}`),
+            adminSupabase.from('chats').delete().eq('startup_id', userId),
+            adminSupabase.from('chats').delete().eq('investor_id', userId),
+            adminSupabase.from('reports').delete().eq('reporter_id', userId),
+            adminSupabase.from('reports').delete().eq('reported_profile_id', userId),
             adminSupabase.from('subscription_transactions').delete().eq('user_id', userId),
           ]);
 
@@ -767,11 +971,11 @@ async function startServer() {
         }
       }
 
-      recordServerAuditLog(userEmail, 'ACCOUNT_DELETED', `Permanently deleted account and all associated data for user ${userId} (${userEmail})`);
+      recordServerAuditLog(userEmail || 'user', 'ACCOUNT_DELETED', `Permanently deleted account for user ${userId}`);
       res.json({ success: true, message: 'Account deleted successfully' });
     } catch (err: any) {
       console.error("Delete account error:", err);
-      res.status(500).json({ error: err.message || 'Failed to delete account' });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete account') });
     }
   });
 
@@ -840,7 +1044,7 @@ async function startServer() {
       });
 
       if (authError || !authData?.user || !authData?.session) {
-        return res.status(401).json({ error: authError?.message || 'Invalid administrator credentials' });
+        return res.status(401).json({ error: 'Invalid administrator credentials' });
       }
 
       // Strictly verify ADMIN role from database profiles table alone
@@ -851,12 +1055,12 @@ async function startServer() {
 
       const { data: profile, error: profErr } = await dbClient
         .from('profiles')
-        .select('role, id, email')
+        .select('role, id')
         .eq('id', authData.user.id)
         .maybeSingle();
 
       if (profErr || (profile?.role || '').toUpperCase() !== 'ADMIN') {
-        return res.status(403).json({ error: 'Access Denied: Account is not assigned the ADMIN role in the database.' });
+        return res.status(403).json({ error: 'Access Denied: Administrator privileges required.' });
       }
 
       return res.json({
@@ -868,7 +1072,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('Admin login error:', err);
-      return res.status(500).json({ error: err.message || 'Admin authentication service error' });
+      return res.status(500).json({ error: safeErrorMessage(err, 'Admin authentication service error') });
     }
   });
 
@@ -977,7 +1181,7 @@ async function startServer() {
       res.json(finalUsers);
     } catch (err: any) {
       console.error("Admin API Exception (users):", err);
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to load users') });
     }
   });
 
@@ -1000,8 +1204,8 @@ async function startServer() {
       if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return res.status(400).json({ error: 'A valid email address is required.' });
       }
-      if (!cleanPassword || cleanPassword.length < 6) {
-        return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      if (!cleanPassword || cleanPassword.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters.' });
       }
 
       const adminSupabase = getAdminSupabase();
@@ -1021,7 +1225,7 @@ async function startServer() {
 
         if (authError || !authData?.user) {
           return res.status(400).json({
-            error: authError?.message || 'Failed to create user authentication account.'
+            error: safeErrorMessage(authError, 'Failed to create user authentication account.')
           });
         }
 
@@ -1048,11 +1252,24 @@ async function startServer() {
         if (profileError) {
           // Roll back auth user so no orphaned auth account remains without a profile
           await adminSupabase.auth.admin.deleteUser(finalUserId).catch(() => {});
-          return res.status(400).json({ error: profileError.message });
+          return res.status(400).json({ error: safeErrorMessage(profileError, 'Failed to save user profile.') });
         }
 
-        if (startup && typeof startup === 'object') {
-          await adminSupabase.from('startups').upsert({ ...startup, id: finalUserId });
+        if (startup && typeof startup === 'object' && !Array.isArray(startup)) {
+          const sanitizedStartup: Record<string, any> = {
+            id: finalUserId,
+            name: String(startup.name || cleanName).trim().slice(0, 120),
+            one_liner: startup.one_liner !== undefined ? String(startup.one_liner).slice(0, 300) : undefined,
+            description: startup.description !== undefined ? String(startup.description).slice(0, 4000) : undefined,
+            industry: startup.industry !== undefined ? String(startup.industry).slice(0, 100) : undefined,
+            funding_stage: startup.funding_stage !== undefined ? String(startup.funding_stage).slice(0, 80) : undefined,
+            ask_amount: Number.isFinite(Number(startup.ask_amount)) && Number(startup.ask_amount) >= 0 ? Number(startup.ask_amount) : undefined,
+            valuation_cap: Number.isFinite(Number(startup.valuation_cap)) && Number(startup.valuation_cap) >= 0 ? Number(startup.valuation_cap) : undefined,
+            website_url: startup.website_url ? sanitizeSafeHttpUrl(startup.website_url, 300) || null : undefined,
+            social_media_url: startup.social_media_url ? sanitizeSafeHttpUrl(startup.social_media_url, 300) || null : undefined,
+          };
+          Object.keys(sanitizedStartup).forEach((k) => sanitizedStartup[k] === undefined && delete sanitizedStartup[k]);
+          await adminSupabase.from('startups').upsert(sanitizedStartup);
         }
 
         const adminEmail = (req as any).user?.email || 'admin@connectup.com';
@@ -1074,6 +1291,7 @@ async function startServer() {
         return res.status(500).json({ error: 'Supabase client not initialized.' });
       }
 
+      const fallbackRole = cleanRole === 'ADMIN' ? 'MEMBER' : cleanRole;
       const ephemeralClient = createClient(supabaseUrl, anonKey, {
         auth: {
           persistSession: false,
@@ -1088,14 +1306,14 @@ async function startServer() {
           data: {
             full_name: cleanName,
             name: cleanName,
-            role: cleanRole
+            role: fallbackRole
           }
         }
       });
 
       if (signUpError || !signUpData?.user) {
         return res.status(400).json({
-          error: signUpError?.message || 'Failed to create user account.'
+          error: safeErrorMessage(signUpError, 'Failed to create user account.')
         });
       }
 
@@ -1109,7 +1327,7 @@ async function startServer() {
         id: finalUserId,
         full_name: cleanName,
         email: cleanEmail,
-        role: cleanRole === 'ADMIN' ? 'MEMBER' : cleanRole,
+        role: fallbackRole,
         plan: 'free',
         updated_at: nowIso
       };
@@ -1148,18 +1366,35 @@ async function startServer() {
     try {
       const adminSupabase = getAdminSupabase();
       if (!adminSupabase) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
       }
       const userId = req.params.id;
-      const { full_name, title, bio, location, website, role, plan, billing_cycle, age } = req.body;
+      if (!isValidUuid(userId)) {
+        return res.status(400).json({ error: 'Invalid user ID format' });
+      }
+      const { full_name, title, bio, location, website, role, plan, billing_cycle, age } = req.body || {};
       const updateData: Record<string, any> = {};
 
-      if (full_name !== undefined) updateData.full_name = String(full_name).slice(0, 100);
-      if (title !== undefined) updateData.title = String(title).slice(0, 100);
+      if (full_name !== undefined) updateData.full_name = String(full_name).trim().slice(0, 100);
+      if (title !== undefined) updateData.title = String(title).trim().slice(0, 100);
       if (bio !== undefined) updateData.bio = String(bio).slice(0, 1000);
-      if (location !== undefined) updateData.location = String(location).slice(0, 100);
-      if (website !== undefined) updateData.website = String(website).slice(0, 200);
-      if (age !== undefined) updateData.age = age ? Number(age) : null;
+      if (location !== undefined) updateData.location = String(location).trim().slice(0, 100);
+      if (website !== undefined) {
+        const safeWebsite = sanitizeSafeHttpUrl(website, 200);
+        if (website && !safeWebsite) {
+          return res.status(400).json({ error: 'Invalid website URL scheme' });
+        }
+        updateData.website = safeWebsite || null;
+      }
+      if (age !== undefined && age !== null && age !== '') {
+        const parsedAge = Number(age);
+        if (!Number.isInteger(parsedAge) || parsedAge < 13 || parsedAge > 120) {
+          return res.status(400).json({ error: 'Age must be an integer between 13 and 120' });
+        }
+        updateData.age = parsedAge;
+      } else if (age === null || age === '') {
+        updateData.age = null;
+      }
       if (role !== undefined && ['MEMBER', 'FOUNDER', 'INVESTOR', 'ADMIN'].includes(String(role).toUpperCase())) {
         updateData.role = String(role).toUpperCase();
       }
@@ -1174,9 +1409,17 @@ async function startServer() {
         const endDate = new Date();
         endDate.setFullYear(endDate.getFullYear() + 1);
         updateData.billing_cycle = updateData.billing_cycle || 'yearly';
+        updateData.subscription_tier = 'pro';
+        updateData.subscription_status = 'active';
         updateData.subscription_end_date = endDate.toISOString();
       } else if (updateData.plan === 'free') {
+        updateData.subscription_tier = 'free';
+        updateData.subscription_status = 'inactive';
         updateData.subscription_end_date = null;
+      }
+
+      if (Object.keys(updateData).length === 0) {
+        return res.status(400).json({ error: 'No valid fields provided for update' });
       }
 
       const { error } = await adminSupabase
@@ -1184,14 +1427,15 @@ async function startServer() {
         .update(updateData)
         .eq('id', userId);
         
-      if (error) return res.status(400).json({ error: error.message });
+      if (error) return res.status(400).json({ error: safeErrorMessage(error, 'Failed to update user') });
 
       if (updateData.role) {
-        try {
-          await adminSupabase.auth.admin.updateUserById(userId, {
-            user_metadata: { role: updateData.role }
-          });
-        } catch (e) {}
+        const { error: authMetaErr } = await adminSupabase.auth.admin.updateUserById(userId, {
+          user_metadata: { role: updateData.role }
+        });
+        if (authMetaErr) {
+          console.warn('Auth metadata role sync warning:', authMetaErr.message);
+        }
       }
       
       const adminEmail = (req as any).user?.email || 'admin@connectup.com';
@@ -1201,7 +1445,7 @@ async function startServer() {
 
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to update user') });
     }
   });
 
@@ -1210,17 +1454,21 @@ async function startServer() {
     try {
       const adminSupabase = getAdminSupabase();
       if (!adminSupabase) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
       }
       const userId = req.params.id;
+      if (!isValidUuid(userId)) {
+        return res.status(400).json({ error: 'Invalid user ID format' });
+      }
 
       // 1. Delete dependent child records to ensure foreign key constraints never fail
       await Promise.allSettled([
         adminSupabase.from('subscription_transactions').delete().eq('user_id', userId),
         adminSupabase.from('pitches').delete().eq('user_id', userId),
         adminSupabase.from('startups').delete().eq('id', userId),
+        adminSupabase.from('community_posts').delete().eq('author_id', userId),
         adminSupabase.from('community_posts').delete().eq('user_id', userId),
-        adminSupabase.from('swipes').delete().eq('investor_id', userId),
+        adminSupabase.from('swipes').delete().eq('user_id', userId),
         adminSupabase.from('swipes').delete().eq('startup_id', userId),
         adminSupabase.from('reports').delete().eq('reporter_id', userId),
         adminSupabase.from('reports').delete().eq('reported_profile_id', userId),
@@ -1248,7 +1496,7 @@ async function startServer() {
 
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete user') });
     }
   });
 
@@ -1256,6 +1504,9 @@ async function startServer() {
   const handleGetAdminTransactions = async (req: express.Request, res: express.Response) => {
     try {
       const { userId } = req.query;
+      if (userId !== undefined && !isValidUuid(userId)) {
+        return res.status(400).json({ error: 'Invalid userId query parameter' });
+      }
       const adminSupabase = getAdminSupabase();
       const dbClient = adminSupabase || getUserScopedSupabase((req as any).accessToken);
       const allTransactions: any[] = [];
@@ -1338,12 +1589,14 @@ async function startServer() {
           }
 
           let authUsersList: any[] = [];
-          try {
-            const authRes = await adminSupabase.auth.admin.listUsers();
-            if (Array.isArray(authRes?.data?.users)) {
-              authUsersList = authRes.data.users;
-            }
-          } catch (e) {}
+          if (adminSupabase) {
+            try {
+              const authRes = await adminSupabase.auth.admin.listUsers();
+              if (Array.isArray(authRes?.data?.users)) {
+                authUsersList = authRes.data.users;
+              }
+            } catch (e) {}
+          }
 
           const uMap = new Map<string, any>();
           userProfiles.forEach((p: any) => uMap.set(p.id, p));
@@ -1389,57 +1642,84 @@ async function startServer() {
   // Admin POST subscription / transaction (granting/recording transactions)
   const handlePostAdminTransaction = async (req: express.Request, res: express.Response) => {
     try {
-      const { user_id, amount, billing_cycle, provider, status } = req.body;
+      const { user_id, amount, billing_cycle, provider, status, currency } = req.body || {};
+      if (!isValidUuid(user_id)) {
+        return res.status(400).json({ error: 'Valid target user_id is required' });
+      }
+      const cleanCycle = ['monthly', 'yearly', 'trial'].includes(String(billing_cycle || '').toLowerCase())
+        ? String(billing_cycle).toLowerCase()
+        : 'yearly';
+      const cleanCurrency = ['USD', 'NGN'].includes(String(currency || 'USD').toUpperCase())
+        ? String(currency || 'USD').toUpperCase()
+        : 'USD';
+      const cleanStatus = ['completed', 'pending', 'refunded', 'failed'].includes(String(status || 'completed').toLowerCase())
+        ? String(status || 'completed').toLowerCase()
+        : 'completed';
+      const parsedAmount = amount !== undefined ? Number(amount) : (cleanCycle === 'yearly' ? 29 : 5);
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0 || parsedAmount > 100000) {
+        return res.status(400).json({ error: 'Invalid transaction amount' });
+      }
+
       const adminSupabase = getAdminSupabase();
+      if (!adminSupabase) {
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
+      }
+
+      const { data: targetProfile } = await adminSupabase
+        .from('profiles')
+        .select('id')
+        .eq('id', user_id)
+        .maybeSingle();
+      if (!targetProfile) {
+        return res.status(404).json({ error: 'Target user not found' });
+      }
 
       const newTx = {
         id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         user_id,
-        amount: Number(amount) || (billing_cycle === 'yearly' ? 29 : 5),
-        currency: req.body.currency || 'USD',
+        amount: parsedAmount,
+        currency: cleanCurrency,
         tier: 'pro',
-        billing_cycle: billing_cycle || 'yearly',
-        provider: provider || 'Manual Grant',
-        status: status || 'completed',
+        billing_cycle: cleanCycle,
+        provider: typeof provider === 'string' && provider.trim() ? provider.trim().slice(0, 60) : 'Manual Grant',
+        status: cleanStatus,
         created_at: new Date().toISOString()
       };
 
-      // Always save to memory store so it is never lost
-      serverTransactionsStore.unshift(newTx);
-
-      // Upgrade profile in DB
-      if (adminSupabase && user_id) {
-        const endDate = new Date();
-        if (billing_cycle === 'yearly') {
-          endDate.setFullYear(endDate.getFullYear() + 1);
-        } else {
-          endDate.setMonth(endDate.getMonth() + 1);
-        }
-
-        try {
-          await adminSupabase.from('profiles').update({
-            plan: 'pro',
-            billing_cycle: billing_cycle || 'yearly',
-            subscription_end_date: endDate.toISOString()
-          }).eq('id', user_id);
-        } catch (e) {
-          console.warn("Could not update profile plan in DB:", e);
-        }
-
-        // Try inserting into DB table if table exists
-        try {
-          await adminSupabase.from('subscription_transactions').insert(newTx);
-        } catch (e) {
-          console.warn("Could not insert into DB subscription_transactions:", e);
-        }
+      const endDate = new Date();
+      if (cleanCycle === 'yearly') {
+        endDate.setFullYear(endDate.getFullYear() + 1);
+      } else if (cleanCycle === 'trial') {
+        endDate.setDate(endDate.getDate() + 7);
+      } else {
+        endDate.setMonth(endDate.getMonth() + 1);
       }
+
+      const { error: profErr } = await adminSupabase.from('profiles').update({
+        plan: 'pro',
+        subscription_tier: 'pro',
+        subscription_status: 'active',
+        billing_cycle: cleanCycle,
+        subscription_end_date: endDate.toISOString()
+      }).eq('id', user_id);
+
+      if (profErr) {
+        return res.status(400).json({ error: safeErrorMessage(profErr, 'Failed to update user subscription') });
+      }
+
+      const { error: txErr } = await adminSupabase.from('subscription_transactions').insert(newTx);
+      if (txErr) {
+        console.warn("DB subscription_transactions insert warning:", txErr.message);
+      }
+
+      serverTransactionsStore.unshift(newTx);
 
       const adminEmail = (req as any).user?.email || 'admin@connectup.com';
       recordServerAuditLog(adminEmail, 'SUBSCRIPTION_GRANT', `Granted Pro tier access (${newTx.billing_cycle}) for user ${user_id}`);
 
       res.json({ success: true, transaction: newTx });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to grant subscription') });
     }
   };
 
@@ -1450,15 +1730,22 @@ async function startServer() {
   const handleRefundAdminTransaction = async (req: express.Request, res: express.Response) => {
     try {
       const adminSupabase = getAdminSupabase();
-      const subId = req.params.id;
-      const { userId } = req.body;
-
-      if (adminSupabase) {
-        await Promise.allSettled([
-          adminSupabase.from('subscription_transactions').update({ status: 'refunded' }).eq('id', subId),
-          userId ? adminSupabase.from('profiles').update({ plan: 'free', subscription_end_date: null }).eq('id', userId) : Promise.resolve()
-        ]);
+      if (!adminSupabase) {
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
       }
+      const subId = String(req.params.id || '').trim();
+      const { userId } = req.body || {};
+      if (!subId || subId.length > 100) {
+        return res.status(400).json({ error: 'Invalid transaction identifier' });
+      }
+      if (userId !== undefined && !isValidUuid(userId)) {
+        return res.status(400).json({ error: 'Invalid userId format' });
+      }
+
+      await Promise.allSettled([
+        adminSupabase.from('subscription_transactions').update({ status: 'refunded' }).eq('id', subId),
+        userId ? adminSupabase.from('profiles').update({ plan: 'free', subscription_tier: 'free', subscription_status: 'inactive', subscription_end_date: null }).eq('id', userId) : Promise.resolve()
+      ]);
 
       const memTx = serverTransactionsStore.find(t => t.id === subId);
       if (memTx) {
@@ -1470,27 +1757,41 @@ async function startServer() {
 
       res.json({ success: true, message: 'Transaction refunded' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to refund transaction') });
     }
   };
 
   app.post('/api/admin/subscriptions/:id/refund', requireAdmin, handleRefundAdminTransaction);
   app.post('/api/admin/transactions/:id/refund', requireAdmin, handleRefundAdminTransaction);
 
-  // Admin UPDATE profile
+  // Admin UPDATE own profile (scoped strictly to authenticated admin's own user ID)
   app.post('/api/admin/profile', requireAdmin, async (req, res) => {
     try {
-      const { fullName, title, email } = req.body;
+      const { fullName, title } = req.body || {};
+      const adminUserId = (req as any).user?.id;
       const adminSupabase = getAdminSupabase();
-      if (adminSupabase && email) {
-        await adminSupabase.from('profiles').update({
-          full_name: fullName,
-          title: title
-        }).eq('email', email);
+      if (!adminSupabase || !isValidUuid(adminUserId)) {
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
+      }
+      const updateFields: Record<string, string> = {};
+      if (typeof fullName === 'string' && fullName.trim()) {
+        updateFields.full_name = fullName.trim().slice(0, 100);
+      }
+      if (typeof title === 'string') {
+        updateFields.title = title.trim().slice(0, 100);
+      }
+      if (Object.keys(updateFields).length > 0) {
+        const { error } = await adminSupabase
+          .from('profiles')
+          .update(updateFields)
+          .eq('id', adminUserId);
+        if (error) {
+          return res.status(400).json({ error: safeErrorMessage(error, 'Failed to update admin profile') });
+        }
       }
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to update admin profile') });
     }
   });
 
@@ -1537,10 +1838,12 @@ async function startServer() {
   // Admin POST audit log
   app.post('/api/admin/logs', requireAdmin, async (req, res) => {
     try {
-      const { action, details, adminEmail } = req.body;
+      const { action, details } = req.body || {};
       const user = (req as any).user;
-      const email = adminEmail || user?.email || 'admin@connectup.com';
-      const newLog = recordServerAuditLog(email, action || 'ADMIN_ACTION', details || 'Admin updated system');
+      const email = user?.email || 'admin@connectup.com';
+      const safeAction = typeof action === 'string' ? action.trim().slice(0, 80) : 'ADMIN_ACTION';
+      const safeDetails = typeof details === 'string' ? details.trim().slice(0, 1000) : 'Admin updated system';
+      const newLog = recordServerAuditLog(email, safeAction || 'ADMIN_ACTION', safeDetails || 'Admin updated system');
       
       const adminSupabase = getAdminSupabase();
       if (adminSupabase) {
@@ -1557,14 +1860,14 @@ async function startServer() {
 
       res.json({ success: true, log: newLog });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to record audit log') });
     }
   });
 
   // Admin DELETE single audit log
   app.delete('/api/admin/logs/:id', requireAdmin, async (req, res) => {
     try {
-      const logId = req.params.id;
+      const logId = String(req.params.id || '').trim().slice(0, 100);
       const index = serverAuditLogs.findIndex(l => l.id === logId);
       if (index !== -1) {
         serverAuditLogs.splice(index, 1);
@@ -1577,7 +1880,7 @@ async function startServer() {
       }
       res.json({ success: true, message: 'Log entry deleted successfully' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete audit log') });
     }
   });
 
@@ -1593,7 +1896,7 @@ async function startServer() {
       }
       res.json({ success: true, message: 'All audit logs cleared' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to clear audit logs') });
     }
   });
 
@@ -1609,10 +1912,10 @@ async function startServer() {
         .select('*')
         .order('created_at', { ascending: false });
         
-      if (error) return res.status(400).json({ error: error.message });
+      if (error) return res.status(400).json({ error: safeErrorMessage(error, 'Failed to fetch reports') });
       res.json(data || []);
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch reports') });
     }
   });
 
@@ -1621,17 +1924,20 @@ async function startServer() {
     try {
       const adminSupabase = getAdminSupabase();
       if (!adminSupabase) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
+      }
+      if (!isValidUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid report ID format' });
       }
       const { error } = await adminSupabase
         .from('reports')
         .delete()
         .eq('id', req.params.id);
         
-      if (error) return res.status(400).json({ error: error.message });
+      if (error) return res.status(400).json({ error: safeErrorMessage(error, 'Failed to resolve report') });
       res.json({ success: true });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to resolve report') });
     }
   });
 
@@ -1640,7 +1946,10 @@ async function startServer() {
     try {
       const adminSupabase = getAdminSupabase();
       if (!adminSupabase) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
+      }
+      if (!isValidUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid post ID format' });
       }
       const { error } = await adminSupabase
         .from('community_posts')
@@ -1650,7 +1959,7 @@ async function startServer() {
       if (error) throw error;
       res.json({ success: true });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: safeErrorMessage(error, 'Failed to delete community post') });
     }
   });
 
@@ -1659,7 +1968,10 @@ async function startServer() {
     try {
       const adminSupabase = getAdminSupabase();
       if (!adminSupabase) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
+      }
+      if (!isValidUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid startup ID format' });
       }
       const { error } = await adminSupabase
         .from('startups')
@@ -1669,25 +1981,28 @@ async function startServer() {
       if (error) throw error;
       res.json({ success: true });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: safeErrorMessage(error, 'Failed to delete startup') });
     }
   });
 
   // Admin DELETE pitches (also deletes attached storage video and clears/syncs startup video_url)
   app.delete('/api/admin/pitches/:id', requireAdmin, async (req, res) => {
     try {
-      const dbClient = getAdminSupabase() || getUserScopedSupabase((req as any).accessToken);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
+      const adminSupabase = getAdminSupabase();
+      if (!adminSupabase) {
+        return res.status(500).json({ error: 'Database administrative service unavailable' });
+      }
+      if (!isValidUuid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid pitch ID format' });
       }
 
-      const { data: pitchRow } = await dbClient
+      const { data: pitchRow } = await adminSupabase
         .from('pitches')
         .select('id, user_id, video_url')
         .eq('id', req.params.id)
         .maybeSingle();
 
-      const { error } = await dbClient
+      const { error } = await adminSupabase
         .from('pitches')
         .delete()
         .eq('id', req.params.id);
@@ -1697,12 +2012,12 @@ async function startServer() {
       if (pitchRow?.video_url) {
         const match = String(pitchRow.video_url).match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/(videos|images)\/([^?#]+)/i);
         if (match && match[1] && match[2]) {
-          await dbClient.storage.from(match[1].toLowerCase()).remove([decodeURIComponent(match[2])]).catch(() => {});
+          await adminSupabase.storage.from(match[1].toLowerCase()).remove([decodeURIComponent(match[2])]).catch(() => {});
         }
       }
 
       if (pitchRow?.user_id) {
-        const { data: remainingPitches } = await dbClient
+        const { data: remainingPitches } = await adminSupabase
           .from('pitches')
           .select('video_url')
           .eq('user_id', pitchRow.user_id)
@@ -1711,7 +2026,7 @@ async function startServer() {
         const nextVideoUrl = Array.isArray(remainingPitches) && remainingPitches.length > 0
           ? (remainingPitches[0].video_url || '')
           : '';
-        await dbClient
+        await adminSupabase
           .from('startups')
           .update({ video_url: nextVideoUrl })
           .eq('id', pitchRow.user_id);
@@ -1719,7 +2034,7 @@ async function startServer() {
 
       res.json({ success: true });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: safeErrorMessage(error, 'Failed to delete pitch') });
     }
   });
 
@@ -1744,9 +2059,166 @@ async function startServer() {
         pitches: pitchesRes.count || 0
       });
     } catch (err: any) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch dashboard counts') });
     }
   });
+
+  const cleanSmtpEnvVal = (val: string | undefined): string => {
+    if (!val) return '';
+    let s = val.replace(/[\r\n]/g, '').trim();
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    if (s.startsWith('=')) {
+      s = s.slice(1).trim();
+    }
+    return s.replace(/,+$/, '').trim();
+  };
+
+  const readSmtpEnv = (key: string): string =>
+    cleanSmtpEnvVal(process.env[key] ?? process.env[`${key}=`]);
+
+  const resolveSmtpConfig = () => {
+    const gmailUser = cleanSmtpEnvVal(process.env.GMAIL_USER ?? process.env['GMAIL_USER=']);
+    const gmailPass = cleanSmtpEnvVal(process.env.GMAIL_APP_PASSWORD ?? process.env['GMAIL_APP_PASSWORD=']);
+    const envHostRaw = readSmtpEnv('SMTP_HOST');
+    const envHost = envHostRaw ? envHostRaw.split(',')[0].trim() : '';
+
+    const smtpPortRaw = readSmtpEnv('SMTP_PORT') || '465';
+    const parsedPort = parseInt(smtpPortRaw, 10);
+    const smtpPort = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 465;
+
+    const envSmtpUser = readSmtpEnv('SMTP_USER');
+    const envSmtpPass = readSmtpEnv('SMTP_PASS');
+    const envSmtpPassword = readSmtpEnv('SMTP_PASSWORD');
+    const envMailFromAddress = readSmtpEnv('MAIL_FROM_ADDRESS');
+
+    const isGmailAddress = (addr: string) => /@(gmail|googlemail)\.com$/i.test(addr.trim());
+    const hasGmailSignal = Boolean(
+      gmailUser ||
+      gmailPass ||
+      envSmtpPass ||
+      isGmailAddress(envSmtpUser) ||
+      isGmailAddress(envMailFromAddress)
+    );
+    const isLegacyHostingerHost = envHost.toLowerCase().includes('hostinger.com');
+
+    // Override stale Hostinger SMTP_HOST when Gmail credentials/addresses are configured
+    const smtpHost = (!envHost || (isLegacyHostingerHost && hasGmailSignal))
+      ? 'smtp.gmail.com'
+      : envHost;
+    const isGmailHost = smtpHost.toLowerCase().includes('gmail.com');
+
+    let userSource = 'SMTP_USER';
+    let smtpUser = envSmtpUser;
+    if (isGmailHost) {
+      if (gmailUser) {
+        smtpUser = gmailUser;
+        userSource = 'GMAIL_USER';
+      } else if (isGmailAddress(envSmtpUser)) {
+        smtpUser = envSmtpUser;
+        userSource = 'SMTP_USER';
+      } else if (isGmailAddress(envMailFromAddress)) {
+        smtpUser = envMailFromAddress;
+        userSource = 'MAIL_FROM_ADDRESS';
+      } else if (envSmtpUser) {
+        smtpUser = envSmtpUser;
+        userSource = 'SMTP_USER';
+      } else if (envMailFromAddress && envMailFromAddress.includes('@')) {
+        smtpUser = envMailFromAddress;
+        userSource = 'MAIL_FROM_ADDRESS';
+      }
+    } else if (!smtpUser) {
+      if (gmailUser) {
+        smtpUser = gmailUser;
+        userSource = 'GMAIL_USER';
+      } else if (envMailFromAddress && envMailFromAddress.includes('@')) {
+        smtpUser = envMailFromAddress;
+        userSource = 'MAIL_FROM_ADDRESS';
+      }
+    }
+    smtpUser = smtpUser.replace(/\s+/g, '');
+
+    let passSource = 'SMTP_PASS';
+    let rawPassword = envSmtpPass;
+    if (isGmailHost && gmailPass) {
+      rawPassword = gmailPass;
+      passSource = 'GMAIL_APP_PASSWORD';
+    } else if (!rawPassword && envSmtpPassword) {
+      rawPassword = envSmtpPassword;
+      passSource = 'SMTP_PASSWORD';
+    } else if (!rawPassword && gmailPass) {
+      rawPassword = gmailPass;
+      passSource = 'GMAIL_APP_PASSWORD';
+    }
+
+    const sanitizedPassword = rawPassword.replace(/^pass\s*=\s*/i, '');
+    const smtpPassword = isGmailHost
+      ? sanitizedPassword.replace(/\s+/g, '')
+      : sanitizedPassword;
+
+    const mailFromName = readSmtpEnv('MAIL_FROM_NAME') || 'ConnectUp';
+    const mailFromAddress = (isGmailHost && gmailUser && (!envMailFromAddress || !isGmailAddress(envMailFromAddress)))
+      ? gmailUser
+      : (envMailFromAddress || smtpUser).replace(/\s+/g, '');
+
+    return {
+      smtpHost,
+      smtpPort,
+      smtpUser,
+      smtpPassword,
+      mailFromName,
+      mailFromAddress,
+      userSource,
+      passSource,
+      isGmailHost,
+      isLegacyHostingerHost: smtpHost.toLowerCase().includes('hostinger.com'),
+    };
+  };
+
+  const sendViaSmtp = async (opts: { to: string; subject: string; text: string; html: string }) => {
+    const cfg = resolveSmtpConfig();
+
+    if (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassword) {
+      const cfgErr = new Error('Gmail SMTP configuration missing (set GMAIL_USER or SMTP_USER, and GMAIL_APP_PASSWORD or SMTP_PASS)');
+      (cfgErr as any).code = 'SMTP_NOT_CONFIGURED';
+      throw cfgErr;
+    }
+
+    const nodemailer = await getNodemailer();
+    const transporter = nodemailer.createTransport({
+      host: cfg.smtpHost,
+      port: cfg.smtpPort,
+      secure: cfg.smtpPort === 465,
+      requireTLS: cfg.smtpPort === 587,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+      auth: {
+        user: cfg.smtpUser,
+        pass: cfg.smtpPassword,
+      },
+    });
+
+    try {
+      await transporter.sendMail({
+        from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
+        to: opts.to,
+        subject: opts.subject,
+        text: opts.text,
+        html: opts.html,
+      });
+    } catch (sendErr: any) {
+      (sendErr as any).smtpMeta = {
+        host: cfg.smtpHost,
+        port: cfg.smtpPort,
+        userSource: cfg.userSource,
+        passSource: cfg.passSource,
+        isLegacyHostingerHost: cfg.isLegacyHostingerHost,
+      };
+      throw sendErr;
+    }
+  };
 
   // Email API endpoint: server-rendered escaped templates & verified recipient lookup (no arbitrary HTML relay)
   app.post('/api/send-email', requireAuth, sendEmailLimiter, async (req, res) => {
@@ -1763,15 +2235,15 @@ async function startServer() {
       let cleanTo = '';
       const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
+      if (!adminSupabase || !isValidUuid(user?.id)) {
+        return res.status(500).json({ error: 'Database service unavailable' });
+      }
+
       if (type === 'comment' || type === 'message') {
-        if (!recipientId || typeof recipientId !== 'string' || recipientId === user.id) {
+        if (!isValidUuid(recipientId) || recipientId === user.id) {
           return res.status(400).json({ error: 'Valid target recipientId is required' });
         }
-        if (!adminSupabase) {
-          return res.status(500).json({ error: 'Database service unavailable' });
-        }
 
-        // Verify caller actually shares a chat (for message) or valid relationship before emailing user
         if (type === 'message') {
           const { data: sharedChat } = await adminSupabase
             .from('chats')
@@ -1781,6 +2253,30 @@ async function startServer() {
             .maybeSingle();
           if (!sharedChat) {
             return res.status(403).json({ error: 'Cannot notify a user outside an active conversation' });
+          }
+        } else if (type === 'comment') {
+          const postId = data?.postId;
+          if (!isValidUuid(postId)) {
+            return res.status(400).json({ error: 'Valid postId is required for comment notifications' });
+          }
+          const { data: postRow } = await adminSupabase
+            .from('community_posts')
+            .select('id, author_id, user_id')
+            .eq('id', postId)
+            .maybeSingle();
+          const postOwner = postRow?.author_id || postRow?.user_id;
+          if (!postRow || postOwner !== recipientId) {
+            return res.status(403).json({ error: 'Target recipient does not match post author' });
+          }
+          const { data: commentRow } = await adminSupabase
+            .from('community_comments')
+            .select('id')
+            .eq('post_id', postId)
+            .or(`author_id.eq.${user.id},user_id.eq.${user.id}`)
+            .limit(1)
+            .maybeSingle();
+          if (!commentRow) {
+            return res.status(403).json({ error: 'No matching comment found for this notification' });
           }
         }
 
@@ -1794,11 +2290,21 @@ async function startServer() {
         }
         cleanTo = String(recipientProfile.email).trim().toLowerCase();
       } else {
-        // Meeting notification
+        // Meeting notification: strictly verify caller owns a meeting targeting this guest_email
         if (!to || typeof to !== 'string') {
           return res.status(400).json({ error: 'Valid recipient email address is required' });
         }
         cleanTo = to.trim().toLowerCase();
+        const { data: callerMeetings } = await adminSupabase
+          .from('meetings')
+          .select('id, guest_email')
+          .or(`user_id.eq.${user.id},startup_id.eq.${user.id},investor_id.eq.${user.id}`);
+        const hasVerifiedMeeting = Array.isArray(callerMeetings) && callerMeetings.some(
+          (m: any) => String(m.guest_email || '').trim().toLowerCase() === cleanTo
+        );
+        if (!hasVerifiedMeeting) {
+          return res.status(403).json({ error: 'Cannot send meeting notification to an unverified recipient' });
+        }
       }
 
       if (!emailRegex.test(cleanTo) || cleanTo.length > 254) {
@@ -1828,8 +2334,7 @@ async function startServer() {
         const title = sanitizeLine(d.title || 'ConnectUp Meeting', 120);
         const formattedDate = sanitizeLine(d.formattedDate || '', 80);
         const meetingType = sanitizeLine(d.meetingType || 'Video Call', 60);
-        const rawLink = typeof d.meetingLink === 'string' ? d.meetingLink.trim().slice(0, 500) : '';
-        const safeMeetingLink = /^https?:\/\//i.test(rawLink) ? rawLink : '';
+        const safeMeetingLink = sanitizeSafeHttpUrl(d.meetingLink, 500);
         const isUpdate = type === 'meeting_updated';
 
         cleanSubject = `${isUpdate ? 'Meeting Updated' : 'Meeting Scheduled'}: ${title}`.slice(0, 150);
@@ -1850,40 +2355,7 @@ async function startServer() {
 
       console.log(`[Email] Authenticated user ${user.id} sending ${type} notification`);
 
-      const clean = (val: string | undefined): string => {
-        if (!val) return '';
-        let s = val.replace(/[\r\n]/g, '').trim();
-        if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-          s = s.slice(1, -1).trim();
-        }
-        return s;
-      };
-
-      const smtpHost = clean(process.env.SMTP_HOST) || 'smtp.hostinger.com';
-      const smtpPortRaw = clean(process.env.SMTP_PORT) || '465';
-      const smtpPort = parseInt(smtpPortRaw, 10);
-      const smtpUser = clean(process.env.SMTP_USER);
-      const smtpPassword = clean(process.env.SMTP_PASSWORD) || clean(process.env.SMTP_PASS);
-      const mailFromName = clean(process.env.MAIL_FROM_NAME) || 'ConnectUp';
-      const mailFromAddress = clean(process.env.MAIL_FROM_ADDRESS) || smtpUser;
-
-      if (!smtpHost || !smtpUser || !smtpPassword) {
-        return res.status(500).json({ error: 'SMTP configuration missing' });
-      }
-
-      const nodemailer = await getNodemailer();
-      const transporter = nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpPort === 465,
-        auth: {
-          user: smtpUser,
-          pass: smtpPassword,
-        },
-      });
-
-      await transporter.sendMail({
-        from: `"${mailFromName}" <${mailFromAddress}>`,
+      await sendViaSmtp({
         to: cleanTo,
         subject: cleanSubject,
         text: safeText,
@@ -1892,8 +2364,439 @@ async function startServer() {
 
       res.status(200).json({ success: true });
     } catch (error: any) {
-      console.error('SMTP email dispatch error:', error.message || error);
+      if (error?.code === 'SMTP_NOT_CONFIGURED') {
+        return res.status(500).json({ error: error.message });
+      }
+      console.warn('SMTP email dispatch warning:', error?.message || error);
       res.status(500).json({ error: 'Failed to send email due to delivery error' });
+    }
+  });
+
+  // Shared helper for sending branded Gmail SMTP auth OTP verification emails
+  const sendAuthCodeEmail = async (targetEmail: string, code: string, mode: 'signin' | 'signup') => {
+    const actionLabel = mode === 'signup' ? 'complete your registration' : 'sign in to your account';
+    const subject = 'Your ConnectUp Verification Code';
+    const text = `Your ConnectUp verification code is: ${code}\n\nEnter this 6-digit code to ${actionLabel}. It expires in 10 minutes.\n\nIf you did not request this code, you can safely ignore this email.`;
+    const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
+      <div style="margin-bottom: 24px;">
+        <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
+      </div>
+      <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">Verification Code</h2>
+      <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Enter the 6-digit code below to ${escapeHtml(actionLabel)}:</p>
+      <div style="background: #fefce8; border: 1px solid #fde047; padding: 20px; text-align: center; margin-bottom: 24px;">
+        <span style="font-family: 'Courier New', monospace; font-size: 32px; font-weight: 800; letter-spacing: 0.28em; color: #18181b;">${escapeHtml(code)}</span>
+      </div>
+      <p style="margin: 0 0 8px 0; font-size: 12px; color: #71717a;">This code expires in <strong>10 minutes</strong>. Never share it with anyone.</p>
+      <p style="margin: 0; font-size: 12px; color: #a1a1aa;">If you didn't request this, you can safely ignore this email.</p>
+    </div>`;
+
+    await sendViaSmtp({
+      to: targetEmail,
+      subject,
+      text,
+      html,
+    });
+  };
+
+  // Auth Step 1: Request 6-digit verification code via Gmail SMTP for both Sign In and Sign Up
+  app.post('/api/auth/request-code', authCodeRequestLimiter, async (req, res) => {
+    try {
+      const { mode, email, password, metadata } = req.body || {};
+      if (mode !== 'signin' && mode !== 'signup') {
+        return res.status(400).json({ error: 'Invalid authentication mode' });
+      }
+
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!cleanEmail || !emailRegex.test(cleanEmail) || cleanEmail.length > 254) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+
+      if (typeof password !== 'string' || password.length === 0) {
+        return res.status(400).json({ error: 'Password cannot be blank.' });
+      }
+
+      if (!supabase || !supabaseUrl || !anonKey) {
+        return res.status(503).json({ error: 'Authentication service is unavailable.' });
+      }
+
+      // Evict expired challenges if map grows large
+      if (pendingAuthChallenges.size >= 5000) {
+        const now = Date.now();
+        for (const [id, ch] of pendingAuthChallenges.entries()) {
+          if (now > ch.expiresAt) pendingAuthChallenges.delete(id);
+        }
+        if (pendingAuthChallenges.size >= 5000) {
+          return res.status(503).json({ error: 'Verification service busy. Please try again shortly.' });
+        }
+      }
+
+      const ephemeralClient = createClient(supabaseUrl, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+      const adminSupabase = getAdminSupabase();
+
+      const challengeId = crypto.randomUUID();
+      let sealedPayload: SealedPayload;
+      let userId: string | undefined;
+
+      if (mode === 'signin') {
+        const { data: authData, error: authError } = await ephemeralClient.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+
+        if (authError || !authData?.user || !authData?.session) {
+          const msg = (authError?.message || '').toLowerCase();
+          if (msg.includes('email not confirmed')) {
+            return res.status(403).json({ error: 'Please confirm your login email first.' });
+          }
+          return res.status(401).json({
+            error: 'Incorrect password or email address. Please verify your details or use the Reset Password feature.',
+          });
+        }
+
+        userId = authData.user.id;
+        sealedPayload = encryptAuthPayload(
+          JSON.stringify({
+            access_token: authData.session.access_token,
+            refresh_token: authData.session.refresh_token,
+          })
+        );
+      } else {
+        if (password.length < 6) {
+          return res.status(400).json({ error: 'For security, your password must contain at least 6 characters.' });
+        }
+
+        const rawMeta = (metadata && typeof metadata === 'object') ? metadata : {};
+        const fullName = String(rawMeta.full_name || '').trim().slice(0, 120);
+        const parsedAge = Number(rawMeta.age);
+        if (!fullName) {
+          return res.status(400).json({ error: 'Please provide your full name to set up your profile.' });
+        }
+        if (!Number.isInteger(parsedAge) || parsedAge < 18 || parsedAge > 120) {
+          return res.status(400).json({ error: 'Please enter a valid age (must be 18 or older).' });
+        }
+
+        const requestedRole = String(rawMeta.role || 'INVESTOR').trim().toUpperCase();
+        const safeRole = requestedRole === 'FOUNDER' ? 'FOUNDER' : 'INVESTOR';
+
+        if (adminSupabase) {
+          const { data: existingProfile } = await adminSupabase
+            .from('profiles')
+            .select('id')
+            .eq('email', cleanEmail)
+            .maybeSingle();
+          if (existingProfile) {
+            return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
+          }
+        }
+
+        sealedPayload = encryptAuthPayload(
+          JSON.stringify({
+            password,
+            metadata: {
+              full_name: fullName,
+              role: safeRole,
+              title: String(rawMeta.title || '').trim().slice(0, 120),
+              location: String(rawMeta.location || '').trim().slice(0, 120),
+              age: parsedAge,
+            },
+          })
+        );
+      }
+
+      const otpCode = crypto.randomInt(100000, 1000000).toString();
+      const now = Date.now();
+      const challenge: PendingAuthChallenge = {
+        challengeId,
+        mode,
+        email: cleanEmail,
+        codeHash: hashAuthOtp(challengeId, otpCode),
+        expiresAt: now + 10 * 60 * 1000,
+        attempts: 0,
+        resends: 0,
+        lastSentAt: now,
+        sealedPayload,
+        userId,
+      };
+
+      pendingAuthChallenges.set(challengeId, challenge);
+
+      try {
+        await sendAuthCodeEmail(cleanEmail, otpCode, mode);
+      } catch (mailErr: any) {
+        pendingAuthChallenges.delete(challengeId);
+        if (mailErr?.code === 'SMTP_NOT_CONFIGURED') {
+          return res.status(503).json({ error: mailErr.message });
+        }
+        const errText = String(mailErr?.message || '');
+        const meta = mailErr?.smtpMeta || {};
+        console.warn(`[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, errText);
+        if (errText.includes('535') || errText.toLowerCase().includes('invalid login')) {
+          if (meta.isLegacyHostingerHost) {
+            return res.status(502).json({
+              error: `Runtime environment is still using legacy Hostinger SMTP secrets (${meta.host} with ${meta.userSource} + ${meta.passSource}), which returned 535. Remove SMTP_HOST=smtp.hostinger.com and SMTP_PASSWORD from Secrets, set GMAIL_USER and GMAIL_APP_PASSWORD (or SMTP_USER + SMTP_PASS), and restart the server.`,
+            });
+          }
+          return res.status(502).json({
+            error: `Gmail SMTP rejected credentials (535) read from ${meta.userSource || 'SMTP_USER'} + ${meta.passSource || 'SMTP_PASS'}. Verify your Gmail address and replace that password secret with a valid 16-character Google App Password.`,
+          });
+        }
+        return res.status(502).json({ error: 'Failed to send verification code email. Please check Gmail SMTP configuration and try again.' });
+      }
+
+      return res.json({
+        success: true,
+        challengeId,
+        mode,
+        email: cleanEmail,
+        expiresInSeconds: 600,
+      });
+    } catch (err: any) {
+      console.error('Auth request-code error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to initiate verification code') });
+    }
+  });
+
+  // Auth Step 1b: Resend 6-digit verification code
+  app.post('/api/auth/resend-code', authCodeRequestLimiter, async (req, res) => {
+    try {
+      const { challengeId } = req.body || {};
+      if (!isValidUuid(challengeId)) {
+        return res.status(400).json({ error: 'Invalid verification session.' });
+      }
+
+      const challenge = pendingAuthChallenges.get(challengeId);
+      const now = Date.now();
+      if (!challenge || now > challenge.expiresAt) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(404).json({ error: 'Verification session expired. Please submit your details again.' });
+      }
+
+      if (now - challenge.lastSentAt < 30 * 1000) {
+        const waitSec = Math.ceil((30 * 1000 - (now - challenge.lastSentAt)) / 1000);
+        return res.status(429).json({ error: `Please wait ${waitSec} seconds before requesting another code.` });
+      }
+
+      if (challenge.resends >= 3) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(429).json({ error: 'Maximum resend attempts reached. Please start over.' });
+      }
+
+      const newCode = crypto.randomInt(100000, 1000000).toString();
+      challenge.codeHash = hashAuthOtp(challengeId, newCode);
+      challenge.attempts = 0;
+      challenge.resends += 1;
+      challenge.lastSentAt = now;
+      challenge.expiresAt = now + 10 * 60 * 1000;
+
+      await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+
+      return res.json({
+        success: true,
+        expiresInSeconds: 600,
+      });
+    } catch (err: any) {
+      if (err?.code === 'SMTP_NOT_CONFIGURED') {
+        return res.status(503).json({ error: err.message });
+      }
+      const errText = String(err?.message || '');
+      const meta = err?.smtpMeta || {};
+      console.warn(`[Auth] Resend SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, errText);
+      if (errText.includes('535') || errText.toLowerCase().includes('invalid login')) {
+        if (meta.isLegacyHostingerHost) {
+          return res.status(502).json({
+            error: `Runtime environment is still using legacy Hostinger SMTP secrets (${meta.host} with ${meta.userSource} + ${meta.passSource}), which returned 535. Remove SMTP_HOST=smtp.hostinger.com and SMTP_PASSWORD from Secrets, set GMAIL_USER and GMAIL_APP_PASSWORD (or SMTP_USER + SMTP_PASS), and restart the server.`,
+          });
+        }
+        return res.status(502).json({
+          error: `Gmail SMTP rejected credentials (535) read from ${meta.userSource || 'SMTP_USER'} + ${meta.passSource || 'SMTP_PASS'}. Verify your Gmail address and update the password secret with a valid 16-character Google App Password.`,
+        });
+      }
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to resend verification code') });
+    }
+  });
+
+  // Auth Step 2: Verify 6-digit code and issue session for Sign In or create & sign in for Sign Up
+  app.post('/api/auth/verify-code', authCodeVerifyLimiter, async (req, res) => {
+    try {
+      const { challengeId, code } = req.body || {};
+      const cleanCode = typeof code === 'string' ? code.replace(/\s+/g, '').trim() : '';
+
+      if (!isValidUuid(challengeId) || !/^\d{6}$/.test(cleanCode)) {
+        return res.status(400).json({ error: 'Please enter the 6-digit verification code sent to your email.' });
+      }
+
+      const challenge = pendingAuthChallenges.get(challengeId);
+      const now = Date.now();
+      if (!challenge || now > challenge.expiresAt) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(400).json({ error: 'Verification code expired or invalid. Please request a new code.' });
+      }
+
+      if (challenge.attempts >= 5) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
+      }
+
+      if (!verifyAuthOtp(challengeId, cleanCode, challenge.codeHash)) {
+        challenge.attempts += 1;
+        if (challenge.attempts >= 5) {
+          pendingAuthChallenges.delete(challengeId);
+          return res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
+        }
+        return res.status(401).json({ error: 'Invalid verification code. Please check your email and try again.' });
+      }
+
+      // Single-use OTP: consume immediately upon verification
+      pendingAuthChallenges.delete(challengeId);
+
+      if (!supabase || !supabaseUrl || !anonKey) {
+        return res.status(503).json({ error: 'Authentication service unavailable.' });
+      }
+
+      const adminSupabase = getAdminSupabase();
+      const ephemeralClient = createClient(supabaseUrl, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+
+      if (challenge.mode === 'signin') {
+        let session: any = null;
+        let user: any = null;
+
+        if (adminSupabase) {
+          const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+            type: 'magiclink',
+            email: challenge.email,
+          });
+          const tokenHash = linkData?.properties?.hashed_token;
+          if (!linkErr && tokenHash) {
+            const { data: otpData, error: otpErr } = await ephemeralClient.auth.verifyOtp({
+              token_hash: tokenHash,
+              type: 'magiclink',
+            });
+            if (!otpErr && otpData?.session && otpData?.user) {
+              session = otpData.session;
+              user = otpData.user;
+            }
+          }
+        }
+
+        if (!session) {
+          const parsed = JSON.parse(decryptAuthPayload(challenge.sealedPayload));
+          if (parsed?.access_token && parsed?.refresh_token) {
+            const { data: userRes } = await ephemeralClient.auth.getUser(parsed.access_token);
+            session = parsed;
+            user = userRes?.user || { id: challenge.userId, email: challenge.email };
+          }
+        }
+
+        if (!session || !user) {
+          return res.status(500).json({ error: 'Failed to establish authenticated session.' });
+        }
+
+        const dbClient = adminSupabase || getUserScopedSupabase(session.access_token);
+        let role: string | null = null;
+        if (dbClient && user?.id) {
+          const { data: prof } = await dbClient
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle();
+          role = prof?.role ? String(prof.role).toUpperCase() : null;
+        }
+
+        return res.json({
+          success: true,
+          mode: 'signin',
+          session,
+          user,
+          role,
+        });
+      } else {
+        const parsedSignup = JSON.parse(decryptAuthPayload(challenge.sealedPayload));
+        const signupPassword = String(parsedSignup?.password || '');
+        const metadata = parsedSignup?.metadata || {};
+        const safeRole = String(metadata.role || 'INVESTOR').toUpperCase() === 'FOUNDER' ? 'FOUNDER' : 'INVESTOR';
+
+        let createdUser: any = null;
+        let activeSession: any = null;
+
+        if (adminSupabase) {
+          const { data: created, error: createErr } = await adminSupabase.auth.admin.createUser({
+            email: challenge.email,
+            password: signupPassword,
+            email_confirm: true,
+            user_metadata: {
+              ...metadata,
+              role: safeRole,
+            },
+          });
+
+          if (createErr || !created?.user) {
+            const msg = (createErr?.message || '').toLowerCase();
+            if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+              return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
+            }
+            return res.status(400).json({ error: safeErrorMessage(createErr, 'Failed to create account.') });
+          }
+
+          createdUser = created.user;
+
+          const { data: signInData } = await ephemeralClient.auth.signInWithPassword({
+            email: challenge.email,
+            password: signupPassword,
+          });
+          activeSession = signInData?.session || null;
+
+          // Ensure initial profile exists with safe role and details
+          await adminSupabase.from('profiles').upsert({
+            id: createdUser.id,
+            email: challenge.email,
+            full_name: metadata.full_name || challenge.email.split('@')[0],
+            role: safeRole,
+            title: metadata.title || '',
+            location: metadata.location || '',
+            age: metadata.age || null,
+            plan: 'free',
+          }, { onConflict: 'id' });
+        } else {
+          const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
+            email: challenge.email,
+            password: signupPassword,
+            options: {
+              data: {
+                ...metadata,
+                role: safeRole,
+              },
+            },
+          });
+
+          if (signUpErr || !signUpData?.user) {
+            const msg = (signUpErr?.message || '').toLowerCase();
+            if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+              return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
+            }
+            return res.status(400).json({ error: safeErrorMessage(signUpErr, 'Failed to create account.') });
+          }
+
+          createdUser = signUpData.user;
+          activeSession = signUpData.session || null;
+        }
+
+        return res.json({
+          success: true,
+          mode: 'signup',
+          session: activeSession,
+          user: createdUser,
+          role: safeRole,
+          requiresConfirmation: !activeSession,
+        });
+      }
+    } catch (err: any) {
+      console.error('Auth verify-code error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to verify code') });
     }
   });
 
@@ -2250,6 +3153,11 @@ async function startServer() {
 
   server.on('listening', () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    if (process.env.NODE_ENV !== 'production') {
+      setImmediate(() => {
+        ensureViteStarted();
+      });
+    }
   });
 
   server.on('error', (err: any) => {

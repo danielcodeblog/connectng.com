@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { StorageService } from '../services/storageService';
 import { CommunityPost, UserRole } from '../types';
+import { safeMediaUrl } from '../lib/urlSafety';
 import { 
   Heart, MessageCircle, Send, Bookmark, MoreHorizontal, 
   PlusSquare, Play, Volume2, VolumeX, Loader2, 
@@ -1561,16 +1562,18 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={viewingImage.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
-                    title="Open original resolution image in new tab"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="hidden sm:inline">Open Full Res</span>
-                  </a>
+                  {safeMediaUrl(viewingImage.url) && (
+                    <a
+                      href={safeMediaUrl(viewingImage.url) || '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+                      title="Open original resolution image in new tab"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="hidden sm:inline">Open Full Res</span>
+                    </a>
+                  )}
 
                   <button
                     onClick={() => setViewingImage(null)}

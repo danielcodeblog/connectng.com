@@ -201,6 +201,11 @@ BEGIN
         NEW.id := OLD.id;
         NEW.chat_id := OLD.chat_id;
         NEW.sender_id := OLD.sender_id;
+        NEW.content := OLD.content;
+        NEW.type := OLD.type;
+        NEW.file_name := OLD.file_name;
+        NEW.file_size := OLD.file_size;
+        NEW.duration := OLD.duration;
         NEW.status := OLD.status;
         NEW.delivered_at := OLD.delivered_at;
         NEW.read_at := OLD.read_at;

@@ -550,10 +550,7 @@ const App = () => {
             return;
           }
           setCurrentUserId(sessionData.session.user.id);
-          const checkRes = await fetch('/api/admin/check-role', {
-            headers: { 'Authorization': `Bearer ${sessionData.session.access_token}` }
-          }).then(r => r.ok ? r.json() : null).catch(() => null);
-          const isAdmin = checkRes ? Boolean(checkRes.isAdmin) : (await StorageService.checkUserRole(sessionData.session.user.id)) === UserRole.ADMIN;
+          const isAdmin = (await StorageService.checkUserRole(sessionData.session.user.id)) === UserRole.ADMIN;
           setVerifiedAdmin(isAdmin);
           const pathname = window.location.pathname.toLowerCase();
           const hash = window.location.hash.toLowerCase();

@@ -67,7 +67,7 @@ test('Backend security controls are enforced in server.ts', () => {
   assert.match(serverCode, /txInsertError\.code === '23505'/);
   assert.match(serverCode, /\.neq\('plan', 'pro'\)/);
   assert.match(serverCode, /if \(!isValidUuid\(userId\)\)/);
-  assert.match(serverCode, /if \(!isValidUuid\(req\.params\.id\)\)/);
+  assert.match(serverCode, /if \(!isValidUuid\(challengeId\)\)/);
 
   // Email provider credentials must come from process.env (Gmail SMTP), never hardcoded secrets
   assert.match(serverCode, /smtp\.gmail\.com/);
@@ -80,6 +80,10 @@ test('Backend security controls are enforced in server.ts', () => {
   assert.match(serverCode, /app\.post\('\/api\/auth\/verify-code',\s*authCodeVerifyLimiter/);
   assert.match(serverCode, /crypto\.timingSafeEqual/);
   assert.match(serverCode, /aes-256-gcm/);
+
+  // Ensure server-side admin backdoor / admin endpoints remain removed
+  assert.equal(serverCode.includes('/api/admin/'), false, 'Server admin endpoints must not exist');
+  assert.equal(serverCode.includes('requireAdmin'), false, 'requireAdmin middleware must not exist');
 });
 
 test('Frontend authorization and UI safety invariants hold', () => {

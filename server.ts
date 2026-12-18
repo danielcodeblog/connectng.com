@@ -3,10 +3,16 @@ import http from 'http';
 import type { ViteDevServer } from 'vite';
 import path from 'path';
 import crypto from 'crypto';
+import dns from 'dns';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 
 dotenv.config();
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  // Ignore on runtimes without setDefaultResultOrder
+}
 
 let cachedGoogleGenAICtor: typeof import('@google/genai').GoogleGenAI | null = null;
 async function getGoogleGenAICtor() {
@@ -113,33 +119,6 @@ interface RateLimitRule {
   message?: string;
 }
 
-// In-memory audit logs and transaction fallback stores for persistent resilience
-interface AuditLogEntry {
-  id: string;
-  adminEmail: string;
-  action: string;
-  details: string;
-  timestamp: string;
-}
-
-const serverAuditLogs: AuditLogEntry[] = [];
-
-function recordServerAuditLog(adminEmail: string, action: string, details: string) {
-  const log: AuditLogEntry = {
-    id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    adminEmail: adminEmail || 'admin@connectup.com',
-    action,
-    details,
-    timestamp: new Date().toISOString()
-  };
-  serverAuditLogs.unshift(log);
-  if (serverAuditLogs.length > 500) {
-    serverAuditLogs.pop();
-  }
-  return log;
-}
-
-const serverTransactionsStore: any[] = [];
 
 // Rate limit helper factory
 function limitRate(prefix: string, rule: RateLimitRule) {
@@ -187,11 +166,6 @@ const globalApiLimiter = limitRate('global', {
   message: 'Too many API requests, please try again in 15 minutes.'
 });
 
-const adminLoginLimiter = limitRate('admin_login', {
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10,
-  message: 'Too many administrator login attempts. Please try again in 15 minutes.'
-});
 
 const geminiLimiter = limitRate('gemini', {
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -383,30 +357,34 @@ async function startServer() {
   app.use('/api/', (req, res, next) => {
     const origin = req.headers.origin;
     if (origin) {
-      const host = req.get('host');
+      const rawHost = req.get('host') || '';
+      const host = rawHost.split(',')[0].trim();
+      const hostName = host.split(':')[0].toLowerCase();
       const rawForwardedHost = req.get('x-forwarded-host');
       const forwardedHost = rawForwardedHost ? rawForwardedHost.split(',')[0].trim() : '';
+      const forwardedHostName = forwardedHost.split(':')[0].toLowerCase();
       let isAllowed = configuredCorsOrigins.includes(origin) || appEnvOrigins.includes(origin);
       try {
         const parsedOrigin = new URL(origin);
-        if (host && parsedOrigin.host === host) {
+        const originHostname = parsedOrigin.hostname.toLowerCase();
+        if (host && (parsedOrigin.host === host || (parsedOrigin.protocol === 'https:' && originHostname === hostName))) {
           isAllowed = true;
         } else if (
           forwardedHost &&
           parsedOrigin.protocol === 'https:' &&
-          parsedOrigin.host === forwardedHost
+          (parsedOrigin.host === forwardedHost || originHostname === forwardedHostName)
         ) {
           isAllowed = true;
         } else if (
           parsedOrigin.protocol === 'https:' &&
-          (parsedOrigin.hostname === 'aistudio.google.com' ||
-            parsedOrigin.hostname.endsWith('.googleusercontent.com') ||
-            (/^ais-(dev|pre)-/.test(parsedOrigin.hostname) && parsedOrigin.hostname.endsWith('.run.app')))
+          (originHostname === 'aistudio.google.com' ||
+            originHostname.endsWith('.googleusercontent.com') ||
+            (/^ais-(dev|pre)-/.test(originHostname) && originHostname.endsWith('.run.app')))
         ) {
           isAllowed = true;
         } else if (
           !isProd &&
-          (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1')
+          (originHostname === 'localhost' || originHostname === '127.0.0.1')
         ) {
           isAllowed = true;
         }
@@ -566,6 +544,10 @@ async function startServer() {
       const { reference, billingCycle = 'monthly' } = req.body;
       const user = (req as any).user;
       const userId = user?.id;
+
+      if (!isValidUuid(userId)) {
+        return res.status(401).json({ error: 'Unauthorized: Invalid user ID' });
+      }
 
       if (!reference || typeof reference !== 'string' || reference.trim().length === 0) {
         return res.status(400).json({ error: 'Valid payment reference is required' });
@@ -884,8 +866,6 @@ async function startServer() {
         }
       }
 
-      const email = user?.email || 'user';
-      recordServerAuditLog(email, 'ACCOUNT_DEACTIVATED', `User ${email} deactivated their account.`);
       res.json({ success: true, is_active: false });
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err, 'Failed to deactivate account') });
@@ -914,8 +894,6 @@ async function startServer() {
         }
       }
 
-      const email = user?.email || 'user';
-      recordServerAuditLog(email, 'ACCOUNT_REACTIVATED', `User ${email} reactivated their account.`);
       res.json({ success: true, is_active: true });
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err, 'Failed to reactivate account') });
@@ -971,7 +949,6 @@ async function startServer() {
         }
       }
 
-      recordServerAuditLog(userEmail || 'user', 'ACCOUNT_DELETED', `Permanently deleted account for user ${userId}`);
       res.json({ success: true, message: 'Account deleted successfully' });
     } catch (err: any) {
       console.error("Delete account error:", err);
@@ -979,1089 +956,6 @@ async function startServer() {
     }
   });
 
-  // Middleware to verify admin authorization
-  const requireAdmin = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Unauthorized: Missing or invalid authorization header' });
-    }
-    const token = authHeader.split(' ')[1];
-
-    if (!token || token === 'null' || token === 'undefined' || token === 'mock-token') {
-      return res.status(401).json({ error: 'Unauthorized: Invalid token' });
-    }
-    
-    try {
-      const { user, error: authError } = await verifyTokenAndGetUser(token);
-      
-      if (authError || !user) {
-        return res.status(401).json({ error: 'Unauthorized: Invalid or expired session' });
-      }
-      
-      (req as any).user = user;
-      (req as any).accessToken = token;
-
-      const dbClient = getAdminSupabase() || getUserScopedSupabase(token);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Database service unavailable' });
-      }
-      
-      const { data: profile } = await dbClient
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .maybeSingle();
-        
-      if ((profile?.role || '').toUpperCase() === 'ADMIN') {
-        return next();
-      }
-      
-      return res.status(403).json({ error: 'Access Denied: Administrator role required in database' });
-    } catch (err: any) {
-      return res.status(403).json({ error: 'Access Denied: Admin authorization failed' });
-    }
-  };
-
-  // Dedicated Admin Login Endpoint - strictly authenticates and checks database role alone
-  app.post('/api/admin/login', adminLoginLimiter, async (req, res) => {
-    try {
-      const { email, password } = req.body;
-      const cleanEmail = String(email || '').trim().toLowerCase();
-      
-      if (!cleanEmail || !password) {
-        return res.status(400).json({ error: 'Email and password are required' });
-      }
-
-      if (!supabase) {
-        return res.status(500).json({ error: 'Database service unavailable' });
-      }
-
-      // Check credentials with Supabase Auth
-      const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password
-      });
-
-      if (authError || !authData?.user || !authData?.session) {
-        return res.status(401).json({ error: 'Invalid administrator credentials' });
-      }
-
-      // Strictly verify ADMIN role from database profiles table alone
-      const dbClient = getAdminSupabase() || getUserScopedSupabase(authData.session.access_token);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Database service unavailable' });
-      }
-
-      const { data: profile, error: profErr } = await dbClient
-        .from('profiles')
-        .select('role, id')
-        .eq('id', authData.user.id)
-        .maybeSingle();
-
-      if (profErr || (profile?.role || '').toUpperCase() !== 'ADMIN') {
-        return res.status(403).json({ error: 'Access Denied: Administrator privileges required.' });
-      }
-
-      return res.json({
-        success: true,
-        token: authData.session.access_token,
-        session: authData.session,
-        user: authData.user,
-        role: 'ADMIN'
-      });
-    } catch (err: any) {
-      console.error('Admin login error:', err);
-      return res.status(500).json({ error: safeErrorMessage(err, 'Admin authentication service error') });
-    }
-  });
-
-  // Check admin role directly from database
-  app.get('/api/admin/check-role', requireAuth, async (req, res) => {
-    try {
-      const user = (req as any).user;
-      const token = (req.headers.authorization || '').split(' ')[1];
-      const dbClient = getAdminSupabase() || getUserScopedSupabase(token);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Database service unavailable' });
-      }
-
-      const { data: profile } = await dbClient
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      const roleUpper = (profile?.role || 'FOUNDER').toUpperCase();
-      return res.json({ role: roleUpper, isAdmin: roleUpper === 'ADMIN' });
-    } catch (err: any) {
-      return res.status(500).json({ error: 'Role check failed' });
-    }
-  });
-
-  // Admin GET users profiles (uses service_role or authenticated admin client against profiles table)
-  app.get('/api/admin/users', requireAdmin, async (req, res) => {
-    try {
-      console.log("Admin API: Fetching users...");
-      const adminSupabase = getAdminSupabase();
-      const dbClient = adminSupabase || getUserScopedSupabase((req as any).accessToken);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
-      }
-
-      // 1. Fetch profiles table (without assuming profiles.created_at column exists)
-      let profilesData: any[] = [];
-      const { data: profiles, error: profilesError } = await dbClient
-        .from('profiles')
-        .select('*');
-
-      if (!profilesError && Array.isArray(profiles)) {
-        profilesData = profiles;
-      } else if (profilesError) {
-        console.error("Admin API: Error selecting profiles:", profilesError.message);
-      }
-
-      // 2. Fetch Supabase Auth users if serviceRoleKey is present
-      const authUsersMap = new Map<string, any>();
-      if (adminSupabase && serviceRoleKey) {
-        try {
-          const { data: authUsersRes, error: authErr } = await adminSupabase.auth.admin.listUsers();
-          if (!authErr && authUsersRes?.users) {
-            authUsersRes.users.forEach((u: any) => authUsersMap.set(u.id, u));
-          }
-        } catch (e) {
-          console.warn("Admin API: Could not list auth users via admin API:", e);
-        }
-      }
-
-      // 3. Merge profile data with auth.users data
-      let finalUsers: any[] = [];
-
-      if (profilesData.length > 0) {
-        finalUsers = profilesData.map((p: any) => {
-          const authUser = authUsersMap.get(p.id);
-          return {
-            ...p,
-            email: p.email || authUser?.email || '',
-            full_name: p.full_name || authUser?.user_metadata?.full_name || authUser?.user_metadata?.name || (p.email || authUser?.email || '').split('@')[0] || 'User',
-            role: p.role || authUser?.user_metadata?.role || 'FOUNDER',
-            created_at: p.created_at || p.updated_at || authUser?.created_at || new Date().toISOString(),
-            last_seen: p.last_seen || authUser?.last_sign_in_at || p.updated_at || new Date().toISOString()
-          };
-        });
-
-        // Add auth users who might not have a profile row yet
-        authUsersMap.forEach((authUser, id) => {
-          if (!finalUsers.some((u: any) => u.id === id)) {
-            finalUsers.push({
-              id: authUser.id,
-              email: authUser.email || '',
-              full_name: authUser.user_metadata?.full_name || authUser.user_metadata?.name || authUser.email?.split('@')[0] || 'User',
-              role: authUser.user_metadata?.role || 'FOUNDER',
-              created_at: authUser.created_at,
-              last_seen: authUser.last_sign_in_at || new Date().toISOString()
-            });
-          }
-        });
-      } else if (authUsersMap.size > 0) {
-        // If profiles table is empty, use auth users
-        finalUsers = Array.from(authUsersMap.values()).map((authUser: any) => ({
-          id: authUser.id,
-          email: authUser.email || '',
-          full_name: authUser.user_metadata?.full_name || authUser.user_metadata?.name || authUser.email?.split('@')[0] || 'User',
-          role: authUser.user_metadata?.role || 'FOUNDER',
-          created_at: authUser.created_at,
-          last_seen: authUser.last_sign_in_at || new Date().toISOString()
-        }));
-      }
-
-      finalUsers.sort((a, b) => new Date(b.created_at || b.updated_at || 0).getTime() - new Date(a.created_at || a.updated_at || 0).getTime());
-
-      console.log(`Admin API: Found ${finalUsers.length} users in Supabase.`);
-      res.json(finalUsers);
-    } catch (err: any) {
-      console.error("Admin API Exception (users):", err);
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to load users') });
-    }
-  });
-
-  // Admin CREATE manually added user profile
-  app.post('/api/admin/users', requireAdmin, async (req, res) => {
-    try {
-      const { profile: rawProfile, startup, password } = req.body || {};
-      const inputProfile = (rawProfile && typeof rawProfile === 'object') ? rawProfile : req.body || {};
-      const cleanEmail = String(inputProfile.email || '').trim().toLowerCase();
-      const cleanName = String(inputProfile.full_name || inputProfile.name || '').trim().slice(0, 100);
-      const rawRole = String(inputProfile.role || 'FOUNDER').trim().toUpperCase();
-      const cleanRole = ['MEMBER', 'FOUNDER', 'INVESTOR', 'ADMIN'].includes(rawRole) ? rawRole : 'FOUNDER';
-      const rawPlan = String(inputProfile.plan || 'free').trim().toLowerCase();
-      const cleanPlan = ['free', 'pro'].includes(rawPlan) ? rawPlan : 'free';
-      const cleanPassword = typeof password === 'string' ? password : '';
-
-      if (!cleanName) {
-        return res.status(400).json({ error: 'Full name is required.' });
-      }
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        return res.status(400).json({ error: 'A valid email address is required.' });
-      }
-      if (!cleanPassword || cleanPassword.length < 8) {
-        return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-      }
-
-      const adminSupabase = getAdminSupabase();
-      const nowIso = new Date().toISOString();
-
-      if (adminSupabase) {
-        const { data: authData, error: authError } = await adminSupabase.auth.admin.createUser({
-          email: cleanEmail,
-          password: cleanPassword,
-          email_confirm: true,
-          user_metadata: {
-            full_name: cleanName,
-            name: cleanName,
-            role: cleanRole
-          }
-        });
-
-        if (authError || !authData?.user) {
-          return res.status(400).json({
-            error: safeErrorMessage(authError, 'Failed to create user authentication account.')
-          });
-        }
-
-        const finalUserId = authData.user.id;
-        const profileRecord: Record<string, any> = {
-          id: finalUserId,
-          full_name: cleanName,
-          email: cleanEmail,
-          role: cleanRole,
-          plan: cleanPlan,
-          updated_at: nowIso
-        };
-
-        if (cleanPlan === 'pro') {
-          const endDate = new Date();
-          endDate.setFullYear(endDate.getFullYear() + 1);
-          profileRecord.billing_cycle = 'yearly';
-          profileRecord.subscription_tier = 'pro';
-          profileRecord.subscription_status = 'active';
-          profileRecord.subscription_end_date = endDate.toISOString();
-        }
-
-        const { error: profileError } = await adminSupabase.from('profiles').upsert(profileRecord);
-        if (profileError) {
-          // Roll back auth user so no orphaned auth account remains without a profile
-          await adminSupabase.auth.admin.deleteUser(finalUserId).catch(() => {});
-          return res.status(400).json({ error: safeErrorMessage(profileError, 'Failed to save user profile.') });
-        }
-
-        if (startup && typeof startup === 'object' && !Array.isArray(startup)) {
-          const sanitizedStartup: Record<string, any> = {
-            id: finalUserId,
-            name: String(startup.name || cleanName).trim().slice(0, 120),
-            one_liner: startup.one_liner !== undefined ? String(startup.one_liner).slice(0, 300) : undefined,
-            description: startup.description !== undefined ? String(startup.description).slice(0, 4000) : undefined,
-            industry: startup.industry !== undefined ? String(startup.industry).slice(0, 100) : undefined,
-            funding_stage: startup.funding_stage !== undefined ? String(startup.funding_stage).slice(0, 80) : undefined,
-            ask_amount: Number.isFinite(Number(startup.ask_amount)) && Number(startup.ask_amount) >= 0 ? Number(startup.ask_amount) : undefined,
-            valuation_cap: Number.isFinite(Number(startup.valuation_cap)) && Number(startup.valuation_cap) >= 0 ? Number(startup.valuation_cap) : undefined,
-            website_url: startup.website_url ? sanitizeSafeHttpUrl(startup.website_url, 300) || null : undefined,
-            social_media_url: startup.social_media_url ? sanitizeSafeHttpUrl(startup.social_media_url, 300) || null : undefined,
-          };
-          Object.keys(sanitizedStartup).forEach((k) => sanitizedStartup[k] === undefined && delete sanitizedStartup[k]);
-          await adminSupabase.from('startups').upsert(sanitizedStartup);
-        }
-
-        const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-        recordServerAuditLog(adminEmail, 'USER_CREATE', `Created user account ${cleanName} (${cleanEmail})`);
-
-        return res.json({
-          success: true,
-          userId: finalUserId,
-          user: {
-            ...profileRecord,
-            created_at: authData.user.created_at || nowIso,
-            last_seen: nowIso
-          }
-        });
-      }
-
-      // Fallback when SUPABASE_SERVICE_ROLE_KEY is not configured: use an ephemeral non-persisting auth client
-      if (!supabaseUrl || !anonKey) {
-        return res.status(500).json({ error: 'Supabase client not initialized.' });
-      }
-
-      const fallbackRole = cleanRole === 'ADMIN' ? 'MEMBER' : cleanRole;
-      const ephemeralClient = createClient(supabaseUrl, anonKey, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false
-        }
-      });
-
-      const { data: signUpData, error: signUpError } = await ephemeralClient.auth.signUp({
-        email: cleanEmail,
-        password: cleanPassword,
-        options: {
-          data: {
-            full_name: cleanName,
-            name: cleanName,
-            role: fallbackRole
-          }
-        }
-      });
-
-      if (signUpError || !signUpData?.user) {
-        return res.status(400).json({
-          error: safeErrorMessage(signUpError, 'Failed to create user account.')
-        });
-      }
-
-      // Supabase returns an empty identities array when email already exists and confirmation is enabled
-      if (Array.isArray(signUpData.user.identities) && signUpData.user.identities.length === 0) {
-        return res.status(409).json({ error: 'A user with this email address is already registered.' });
-      }
-
-      const finalUserId = signUpData.user.id;
-      const profileRecord: Record<string, any> = {
-        id: finalUserId,
-        full_name: cleanName,
-        email: cleanEmail,
-        role: fallbackRole,
-        plan: 'free',
-        updated_at: nowIso
-      };
-
-      const scopedClient = signUpData.session?.access_token
-        ? getUserScopedSupabase(signUpData.session.access_token)
-        : getUserScopedSupabase((req as any).accessToken);
-
-      if (scopedClient) {
-        const { error: profileError } = await scopedClient.from('profiles').upsert(profileRecord);
-        if (profileError) {
-          console.warn('Admin API fallback profile upsert warning:', profileError.message);
-        }
-      }
-
-      const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-      recordServerAuditLog(adminEmail, 'USER_CREATE', `Created user account ${cleanName} (${cleanEmail})`);
-
-      return res.json({
-        success: true,
-        userId: finalUserId,
-        requiresConfirmation: !signUpData.session,
-        user: {
-          ...profileRecord,
-          created_at: signUpData.user.created_at || nowIso,
-          last_seen: nowIso
-        }
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to create user') });
-    }
-  });
-
-  // Admin UPDATE user profile (role, plan, info etc)
-  app.put('/api/admin/users/:id', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      const userId = req.params.id;
-      if (!isValidUuid(userId)) {
-        return res.status(400).json({ error: 'Invalid user ID format' });
-      }
-      const { full_name, title, bio, location, website, role, plan, billing_cycle, age } = req.body || {};
-      const updateData: Record<string, any> = {};
-
-      if (full_name !== undefined) updateData.full_name = String(full_name).trim().slice(0, 100);
-      if (title !== undefined) updateData.title = String(title).trim().slice(0, 100);
-      if (bio !== undefined) updateData.bio = String(bio).slice(0, 1000);
-      if (location !== undefined) updateData.location = String(location).trim().slice(0, 100);
-      if (website !== undefined) {
-        const safeWebsite = sanitizeSafeHttpUrl(website, 200);
-        if (website && !safeWebsite) {
-          return res.status(400).json({ error: 'Invalid website URL scheme' });
-        }
-        updateData.website = safeWebsite || null;
-      }
-      if (age !== undefined && age !== null && age !== '') {
-        const parsedAge = Number(age);
-        if (!Number.isInteger(parsedAge) || parsedAge < 13 || parsedAge > 120) {
-          return res.status(400).json({ error: 'Age must be an integer between 13 and 120' });
-        }
-        updateData.age = parsedAge;
-      } else if (age === null || age === '') {
-        updateData.age = null;
-      }
-      if (role !== undefined && ['MEMBER', 'FOUNDER', 'INVESTOR', 'ADMIN'].includes(String(role).toUpperCase())) {
-        updateData.role = String(role).toUpperCase();
-      }
-      if (plan !== undefined && ['free', 'pro'].includes(String(plan).toLowerCase())) {
-        updateData.plan = String(plan).toLowerCase();
-      }
-      if (billing_cycle !== undefined && ['monthly', 'yearly', 'trial'].includes(String(billing_cycle).toLowerCase())) {
-        updateData.billing_cycle = String(billing_cycle).toLowerCase();
-      }
-      
-      if (updateData.plan === 'pro') {
-        const endDate = new Date();
-        endDate.setFullYear(endDate.getFullYear() + 1);
-        updateData.billing_cycle = updateData.billing_cycle || 'yearly';
-        updateData.subscription_tier = 'pro';
-        updateData.subscription_status = 'active';
-        updateData.subscription_end_date = endDate.toISOString();
-      } else if (updateData.plan === 'free') {
-        updateData.subscription_tier = 'free';
-        updateData.subscription_status = 'inactive';
-        updateData.subscription_end_date = null;
-      }
-
-      if (Object.keys(updateData).length === 0) {
-        return res.status(400).json({ error: 'No valid fields provided for update' });
-      }
-
-      const { error } = await adminSupabase
-        .from('profiles')
-        .update(updateData)
-        .eq('id', userId);
-        
-      if (error) return res.status(400).json({ error: safeErrorMessage(error, 'Failed to update user') });
-
-      if (updateData.role) {
-        const { error: authMetaErr } = await adminSupabase.auth.admin.updateUserById(userId, {
-          user_metadata: { role: updateData.role }
-        });
-        if (authMetaErr) {
-          console.warn('Auth metadata role sync warning:', authMetaErr.message);
-        }
-      }
-      
-      const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-      const roleStr = updateData.role ? ` to role ${updateData.role}` : '';
-      const planStr = updateData.plan ? ` to plan ${updateData.plan}` : '';
-      recordServerAuditLog(adminEmail, 'USER_UPDATE', `Updated user ${userId}${roleStr}${planStr}`);
-
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to update user') });
-    }
-  });
-
-  // Admin DELETE user profile with complete cascading cleanup
-  app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      const userId = req.params.id;
-      if (!isValidUuid(userId)) {
-        return res.status(400).json({ error: 'Invalid user ID format' });
-      }
-
-      // 1. Delete dependent child records to ensure foreign key constraints never fail
-      await Promise.allSettled([
-        adminSupabase.from('subscription_transactions').delete().eq('user_id', userId),
-        adminSupabase.from('pitches').delete().eq('user_id', userId),
-        adminSupabase.from('startups').delete().eq('id', userId),
-        adminSupabase.from('community_posts').delete().eq('author_id', userId),
-        adminSupabase.from('community_posts').delete().eq('user_id', userId),
-        adminSupabase.from('swipes').delete().eq('user_id', userId),
-        adminSupabase.from('swipes').delete().eq('startup_id', userId),
-        adminSupabase.from('reports').delete().eq('reporter_id', userId),
-        adminSupabase.from('reports').delete().eq('reported_profile_id', userId),
-      ]);
-
-      // 2. Delete main profile
-      const { error } = await adminSupabase
-        .from('profiles')
-        .delete()
-        .eq('id', userId);
-        
-      if (error) {
-        console.warn("Could not delete from profiles:", error.message);
-      }
-
-      // 3. Delete from Supabase Auth
-      try {
-        await adminSupabase.auth.admin.deleteUser(userId);
-      } catch (authDelErr) {
-        console.warn("Could not delete from auth.users:", authDelErr);
-      }
-
-      const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-      recordServerAuditLog(adminEmail, 'USER_DELETION', `Deleted user account ${userId}`);
-
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete user') });
-    }
-  });
-
-  // Admin GET subscriptions / billing & transaction history (accurate database retrieval with profile & auth enrichment)
-  const handleGetAdminTransactions = async (req: express.Request, res: express.Response) => {
-    try {
-      const { userId } = req.query;
-      if (userId !== undefined && !isValidUuid(userId)) {
-        return res.status(400).json({ error: 'Invalid userId query parameter' });
-      }
-      const adminSupabase = getAdminSupabase();
-      const dbClient = adminSupabase || getUserScopedSupabase((req as any).accessToken);
-      const allTransactions: any[] = [];
-      const seenIds = new Set<string>();
-
-      // 1. Fetch real transactions from subscription_transactions table
-      if (dbClient) {
-        try {
-          let query = dbClient.from('subscription_transactions').select('*').order('created_at', { ascending: false });
-          if (userId && typeof userId === 'string') {
-            query = query.eq('user_id', userId);
-          }
-          const { data: dbTx, error } = await query;
-          if (!error && Array.isArray(dbTx)) {
-            dbTx.forEach(t => {
-              if (t.id && !seenIds.has(t.id)) {
-                allTransactions.push(t);
-                seenIds.add(t.id);
-              }
-            });
-          }
-        } catch (e) {
-          console.warn("DB subscription_transactions query warning:", e);
-        }
-      }
-
-      // 2. Merge in-memory server transactions (if any unpersisted)
-      serverTransactionsStore.forEach(t => {
-        if (!seenIds.has(t.id)) {
-          if (!userId || t.user_id === userId) {
-            allTransactions.push(t);
-            seenIds.add(t.id);
-          }
-        }
-      });
-
-      // 3. Fallback only if database has ZERO transaction records
-      if (allTransactions.length === 0 && dbClient) {
-        try {
-          let profQuery = dbClient.from('profiles').select('id, full_name, email, plan, billing_cycle, updated_at').eq('plan', 'pro');
-          if (userId && typeof userId === 'string') {
-            profQuery = profQuery.eq('id', userId);
-          }
-          const { data: proProfiles } = await profQuery;
-          if (Array.isArray(proProfiles)) {
-            proProfiles.forEach((p: any) => {
-              const isYearly = p.billing_cycle === 'yearly';
-              const fallbackTx = {
-                id: `tx_${p.id.substring(0, 8)}`,
-                user_id: p.id,
-                amount: isYearly ? 29 : 5,
-                currency: 'USD',
-                tier: 'pro',
-                billing_cycle: p.billing_cycle || 'yearly',
-                provider: 'Paystack',
-                status: 'completed',
-                created_at: p.updated_at || p.created_at || new Date().toISOString()
-              };
-              allTransactions.push(fallbackTx);
-              seenIds.add(fallbackTx.id);
-            });
-          }
-        } catch (e) {
-          console.warn("Pro profiles fallback warning:", e);
-        }
-      }
-
-      // 4. Enrich transactions with user details from profiles and auth.users
-      if (dbClient && allTransactions.length > 0) {
-        try {
-          const userIdsToLookup = Array.from(new Set(allTransactions.map(t => t.user_id).filter(Boolean)));
-          
-          let userProfiles: any[] = [];
-          if (userIdsToLookup.length > 0) {
-            const { data } = await dbClient
-              .from('profiles')
-              .select('id, full_name, email, avatar_url')
-              .in('id', userIdsToLookup);
-            if (Array.isArray(data)) userProfiles = data;
-          }
-
-          let authUsersList: any[] = [];
-          if (adminSupabase) {
-            try {
-              const authRes = await adminSupabase.auth.admin.listUsers();
-              if (Array.isArray(authRes?.data?.users)) {
-                authUsersList = authRes.data.users;
-              }
-            } catch (e) {}
-          }
-
-          const uMap = new Map<string, any>();
-          userProfiles.forEach((p: any) => uMap.set(p.id, p));
-          authUsersList.forEach((a: any) => {
-            if (!uMap.has(a.id)) {
-              uMap.set(a.id, {
-                id: a.id,
-                full_name: a.user_metadata?.full_name || a.user_metadata?.name || a.email?.split('@')[0] || 'User',
-                email: a.email || '',
-                avatar_url: a.user_metadata?.avatar_url || null
-              });
-            }
-          });
-
-          allTransactions.forEach(t => {
-            const u = uMap.get(t.user_id);
-            if (u) {
-              t.user_name = u.full_name || u.email?.split('@')[0] || t.user_name || 'Subscriber';
-              t.user_email = u.email || t.user_email || '';
-              t.user_avatar = u.avatar_url || t.user_avatar || null;
-            } else if (!t.user_name) {
-              t.user_name = t.user_email ? t.user_email.split('@')[0] : 'Subscriber';
-            }
-          });
-        } catch (e) {
-          console.warn("User profile enrichment warning:", e);
-        }
-      }
-
-      // Sort chronological descending
-      allTransactions.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
-
-      res.json(allTransactions);
-    } catch (err: any) {
-      console.error("GET /api/admin/subscriptions error:", err);
-      res.json([]);
-    }
-  };
-
-  app.get('/api/admin/subscriptions', requireAdmin, handleGetAdminTransactions);
-  app.get('/api/admin/transactions', requireAdmin, handleGetAdminTransactions);
-
-  // Admin POST subscription / transaction (granting/recording transactions)
-  const handlePostAdminTransaction = async (req: express.Request, res: express.Response) => {
-    try {
-      const { user_id, amount, billing_cycle, provider, status, currency } = req.body || {};
-      if (!isValidUuid(user_id)) {
-        return res.status(400).json({ error: 'Valid target user_id is required' });
-      }
-      const cleanCycle = ['monthly', 'yearly', 'trial'].includes(String(billing_cycle || '').toLowerCase())
-        ? String(billing_cycle).toLowerCase()
-        : 'yearly';
-      const cleanCurrency = ['USD', 'NGN'].includes(String(currency || 'USD').toUpperCase())
-        ? String(currency || 'USD').toUpperCase()
-        : 'USD';
-      const cleanStatus = ['completed', 'pending', 'refunded', 'failed'].includes(String(status || 'completed').toLowerCase())
-        ? String(status || 'completed').toLowerCase()
-        : 'completed';
-      const parsedAmount = amount !== undefined ? Number(amount) : (cleanCycle === 'yearly' ? 29 : 5);
-      if (!Number.isFinite(parsedAmount) || parsedAmount < 0 || parsedAmount > 100000) {
-        return res.status(400).json({ error: 'Invalid transaction amount' });
-      }
-
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-
-      const { data: targetProfile } = await adminSupabase
-        .from('profiles')
-        .select('id')
-        .eq('id', user_id)
-        .maybeSingle();
-      if (!targetProfile) {
-        return res.status(404).json({ error: 'Target user not found' });
-      }
-
-      const newTx = {
-        id: `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        user_id,
-        amount: parsedAmount,
-        currency: cleanCurrency,
-        tier: 'pro',
-        billing_cycle: cleanCycle,
-        provider: typeof provider === 'string' && provider.trim() ? provider.trim().slice(0, 60) : 'Manual Grant',
-        status: cleanStatus,
-        created_at: new Date().toISOString()
-      };
-
-      const endDate = new Date();
-      if (cleanCycle === 'yearly') {
-        endDate.setFullYear(endDate.getFullYear() + 1);
-      } else if (cleanCycle === 'trial') {
-        endDate.setDate(endDate.getDate() + 7);
-      } else {
-        endDate.setMonth(endDate.getMonth() + 1);
-      }
-
-      const { error: profErr } = await adminSupabase.from('profiles').update({
-        plan: 'pro',
-        subscription_tier: 'pro',
-        subscription_status: 'active',
-        billing_cycle: cleanCycle,
-        subscription_end_date: endDate.toISOString()
-      }).eq('id', user_id);
-
-      if (profErr) {
-        return res.status(400).json({ error: safeErrorMessage(profErr, 'Failed to update user subscription') });
-      }
-
-      const { error: txErr } = await adminSupabase.from('subscription_transactions').insert(newTx);
-      if (txErr) {
-        console.warn("DB subscription_transactions insert warning:", txErr.message);
-      }
-
-      serverTransactionsStore.unshift(newTx);
-
-      const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-      recordServerAuditLog(adminEmail, 'SUBSCRIPTION_GRANT', `Granted Pro tier access (${newTx.billing_cycle}) for user ${user_id}`);
-
-      res.json({ success: true, transaction: newTx });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to grant subscription') });
-    }
-  };
-
-  app.post('/api/admin/subscriptions', requireAdmin, handlePostAdminTransaction);
-  app.post('/api/admin/transactions', requireAdmin, handlePostAdminTransaction);
-
-  // Admin REFUND subscription transaction
-  const handleRefundAdminTransaction = async (req: express.Request, res: express.Response) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      const subId = String(req.params.id || '').trim();
-      const { userId } = req.body || {};
-      if (!subId || subId.length > 100) {
-        return res.status(400).json({ error: 'Invalid transaction identifier' });
-      }
-      if (userId !== undefined && !isValidUuid(userId)) {
-        return res.status(400).json({ error: 'Invalid userId format' });
-      }
-
-      await Promise.allSettled([
-        adminSupabase.from('subscription_transactions').update({ status: 'refunded' }).eq('id', subId),
-        userId ? adminSupabase.from('profiles').update({ plan: 'free', subscription_tier: 'free', subscription_status: 'inactive', subscription_end_date: null }).eq('id', userId) : Promise.resolve()
-      ]);
-
-      const memTx = serverTransactionsStore.find(t => t.id === subId);
-      if (memTx) {
-        memTx.status = 'refunded';
-      }
-
-      const adminEmail = (req as any).user?.email || 'admin@connectup.com';
-      recordServerAuditLog(adminEmail, 'SUBSCRIPTION_REFUND', `Refunded subscription transaction ${subId}`);
-
-      res.json({ success: true, message: 'Transaction refunded' });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to refund transaction') });
-    }
-  };
-
-  app.post('/api/admin/subscriptions/:id/refund', requireAdmin, handleRefundAdminTransaction);
-  app.post('/api/admin/transactions/:id/refund', requireAdmin, handleRefundAdminTransaction);
-
-  // Admin UPDATE own profile (scoped strictly to authenticated admin's own user ID)
-  app.post('/api/admin/profile', requireAdmin, async (req, res) => {
-    try {
-      const { fullName, title } = req.body || {};
-      const adminUserId = (req as any).user?.id;
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase || !isValidUuid(adminUserId)) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      const updateFields: Record<string, string> = {};
-      if (typeof fullName === 'string' && fullName.trim()) {
-        updateFields.full_name = fullName.trim().slice(0, 100);
-      }
-      if (typeof title === 'string') {
-        updateFields.title = title.trim().slice(0, 100);
-      }
-      if (Object.keys(updateFields).length > 0) {
-        const { error } = await adminSupabase
-          .from('profiles')
-          .update(updateFields)
-          .eq('id', adminUserId);
-        if (error) {
-          return res.status(400).json({ error: safeErrorMessage(error, 'Failed to update admin profile') });
-        }
-      }
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to update admin profile') });
-    }
-  });
-
-  // Admin GET audit logs
-  app.get('/api/admin/logs', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      const combined: AuditLogEntry[] = [...serverAuditLogs];
-      const seenIds = new Set(serverAuditLogs.map(l => l.id));
-
-      if (adminSupabase) {
-        try {
-          const { data: dbLogs } = await adminSupabase
-            .from('audit_logs')
-            .select('*')
-            .order('timestamp', { ascending: false });
-            
-          if (Array.isArray(dbLogs)) {
-            dbLogs.forEach((l: any) => {
-              if (l.id && !seenIds.has(l.id)) {
-                combined.push({
-                  id: l.id,
-                  adminEmail: l.admin_email || l.adminEmail || 'admin@connectup.com',
-                  action: l.action || 'ADMIN_ACTION',
-                  details: l.details || '',
-                  timestamp: l.timestamp || l.created_at || new Date().toISOString()
-                });
-                seenIds.add(l.id);
-              }
-            });
-          }
-        } catch (e) {
-          // Table may not exist yet, fallback to serverAuditLogs
-        }
-      }
-
-      combined.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-      res.json(combined);
-    } catch (err: any) {
-      res.json(serverAuditLogs);
-    }
-  });
-
-  // Admin POST audit log
-  app.post('/api/admin/logs', requireAdmin, async (req, res) => {
-    try {
-      const { action, details } = req.body || {};
-      const user = (req as any).user;
-      const email = user?.email || 'admin@connectup.com';
-      const safeAction = typeof action === 'string' ? action.trim().slice(0, 80) : 'ADMIN_ACTION';
-      const safeDetails = typeof details === 'string' ? details.trim().slice(0, 1000) : 'Admin updated system';
-      const newLog = recordServerAuditLog(email, safeAction || 'ADMIN_ACTION', safeDetails || 'Admin updated system');
-      
-      const adminSupabase = getAdminSupabase();
-      if (adminSupabase) {
-        try {
-          await adminSupabase.from('audit_logs').insert([{
-            id: newLog.id,
-            admin_email: newLog.adminEmail,
-            action: newLog.action,
-            details: newLog.details,
-            timestamp: newLog.timestamp
-          }]);
-        } catch {}
-      }
-
-      res.json({ success: true, log: newLog });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to record audit log') });
-    }
-  });
-
-  // Admin DELETE single audit log
-  app.delete('/api/admin/logs/:id', requireAdmin, async (req, res) => {
-    try {
-      const logId = String(req.params.id || '').trim().slice(0, 100);
-      const index = serverAuditLogs.findIndex(l => l.id === logId);
-      if (index !== -1) {
-        serverAuditLogs.splice(index, 1);
-      }
-      const adminSupabase = getAdminSupabase();
-      if (adminSupabase) {
-        try {
-          await adminSupabase.from('audit_logs').delete().eq('id', logId);
-        } catch {}
-      }
-      res.json({ success: true, message: 'Log entry deleted successfully' });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete audit log') });
-    }
-  });
-
-  // Admin DELETE all audit logs
-  app.delete('/api/admin/logs', requireAdmin, async (req, res) => {
-    try {
-      serverAuditLogs.length = 0;
-      const adminSupabase = getAdminSupabase();
-      if (adminSupabase) {
-        try {
-          await adminSupabase.from('audit_logs').delete().neq('id', '');
-        } catch {}
-      }
-      res.json({ success: true, message: 'All audit logs cleared' });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to clear audit logs') });
-    }
-  });
-
-  // Admin GET reports
-  app.get('/api/admin/reports', requireAdmin, async (req, res) => {
-    try {
-      const dbClient = getAdminSupabase() || getUserScopedSupabase((req as any).accessToken);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
-      }
-      const { data, error } = await dbClient
-        .from('reports')
-        .select('*')
-        .order('created_at', { ascending: false });
-        
-      if (error) return res.status(400).json({ error: safeErrorMessage(error, 'Failed to fetch reports') });
-      res.json(data || []);
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch reports') });
-    }
-  });
-
-  // Admin DELETE reports (resolving them)
-  app.delete('/api/admin/reports/:id', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      if (!isValidUuid(req.params.id)) {
-        return res.status(400).json({ error: 'Invalid report ID format' });
-      }
-      const { error } = await adminSupabase
-        .from('reports')
-        .delete()
-        .eq('id', req.params.id);
-        
-      if (error) return res.status(400).json({ error: safeErrorMessage(error, 'Failed to resolve report') });
-      res.json({ success: true });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to resolve report') });
-    }
-  });
-
-  // Admin DELETE community posts
-  app.delete('/api/admin/community-posts/:id', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      if (!isValidUuid(req.params.id)) {
-        return res.status(400).json({ error: 'Invalid post ID format' });
-      }
-      const { error } = await adminSupabase
-        .from('community_posts')
-        .delete()
-        .eq('id', req.params.id);
-
-      if (error) throw error;
-      res.json({ success: true });
-    } catch (error: any) {
-      res.status(500).json({ error: safeErrorMessage(error, 'Failed to delete community post') });
-    }
-  });
-
-  // Admin DELETE startups
-  app.delete('/api/admin/startups/:id', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      if (!isValidUuid(req.params.id)) {
-        return res.status(400).json({ error: 'Invalid startup ID format' });
-      }
-      const { error } = await adminSupabase
-        .from('startups')
-        .delete()
-        .eq('id', req.params.id);
-
-      if (error) throw error;
-      res.json({ success: true });
-    } catch (error: any) {
-      res.status(500).json({ error: safeErrorMessage(error, 'Failed to delete startup') });
-    }
-  });
-
-  // Admin DELETE pitches (also deletes attached storage video and clears/syncs startup video_url)
-  app.delete('/api/admin/pitches/:id', requireAdmin, async (req, res) => {
-    try {
-      const adminSupabase = getAdminSupabase();
-      if (!adminSupabase) {
-        return res.status(500).json({ error: 'Database administrative service unavailable' });
-      }
-      if (!isValidUuid(req.params.id)) {
-        return res.status(400).json({ error: 'Invalid pitch ID format' });
-      }
-
-      const { data: pitchRow } = await adminSupabase
-        .from('pitches')
-        .select('id, user_id, video_url')
-        .eq('id', req.params.id)
-        .maybeSingle();
-
-      const { error } = await adminSupabase
-        .from('pitches')
-        .delete()
-        .eq('id', req.params.id);
-
-      if (error) throw error;
-
-      if (pitchRow?.video_url) {
-        const match = String(pitchRow.video_url).match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/(videos|images)\/([^?#]+)/i);
-        if (match && match[1] && match[2]) {
-          await adminSupabase.storage.from(match[1].toLowerCase()).remove([decodeURIComponent(match[2])]).catch(() => {});
-        }
-      }
-
-      if (pitchRow?.user_id) {
-        const { data: remainingPitches } = await adminSupabase
-          .from('pitches')
-          .select('video_url')
-          .eq('user_id', pitchRow.user_id)
-          .order('created_at', { ascending: true });
-
-        const nextVideoUrl = Array.isArray(remainingPitches) && remainingPitches.length > 0
-          ? (remainingPitches[0].video_url || '')
-          : '';
-        await adminSupabase
-          .from('startups')
-          .update({ video_url: nextVideoUrl })
-          .eq('id', pitchRow.user_id);
-      }
-
-      res.json({ success: true });
-    } catch (error: any) {
-      res.status(500).json({ error: safeErrorMessage(error, 'Failed to delete pitch') });
-    }
-  });
-
-  // Admin GET dashboard counts
-  app.get('/api/admin/counts', requireAdmin, async (req, res) => {
-    try {
-      const dbClient = getAdminSupabase() || getUserScopedSupabase((req as any).accessToken);
-      if (!dbClient) {
-        return res.status(500).json({ error: 'Supabase client not initialized' });
-      }
-      const [startupsRes, swipesRes, postsRes, pitchesRes] = await Promise.all([
-        dbClient.from('startups').select('id', { count: 'exact', head: true }),
-        dbClient.from('swipes').select('id', { count: 'exact', head: true }),
-        dbClient.from('community_posts').select('id', { count: 'exact', head: true }),
-        dbClient.from('pitches').select('id', { count: 'exact', head: true })
-      ]);
-      
-      res.json({
-        startups: startupsRes.count || 0,
-        swipes: swipesRes.count || 0,
-        posts: postsRes.count || 0,
-        pitches: pitchesRes.count || 0
-      });
-    } catch (err: any) {
-      res.status(500).json({ error: safeErrorMessage(err, 'Failed to fetch dashboard counts') });
-    }
-  });
 
   const cleanSmtpEnvVal = (val: string | undefined): string => {
     if (!val) return '';
@@ -2176,6 +1070,51 @@ async function startServer() {
     };
   };
 
+  const isSmtpNetworkError = (err: any): boolean => {
+    const code = String(err?.code || '').toUpperCase();
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      ['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ESOCKET', 'ECONNRESET', 'EPIPE'].includes(code) ||
+      msg.includes('greeting never received') ||
+      msg.includes('connection timeout') ||
+      msg.includes('timed out')
+    );
+  };
+
+  const formatSmtpDeliveryError = (err: any, fallback: string): { status: number; message: string } => {
+    if (err?.code === 'SMTP_NOT_CONFIGURED') {
+      return { status: 503, message: err.message };
+    }
+    const errText = String(err?.message || '');
+    const lowerErr = errText.toLowerCase();
+    const meta = err?.smtpMeta || {};
+    if (errText.includes('535') || lowerErr.includes('invalid login')) {
+      if (meta.isLegacyHostingerHost) {
+        return {
+          status: 502,
+          message: `Production environment still has legacy Hostinger secrets (${meta.host} with ${meta.userSource} + ${meta.passSource}). Remove SMTP_HOST=smtp.hostinger.com and SMTP_PASSWORD, set GMAIL_USER and GMAIL_APP_PASSWORD (or SMTP_PASS), and republish/restart.`,
+        };
+      }
+      return {
+        status: 502,
+        message: `Gmail SMTP rejected credentials (535) from ${meta.userSource || 'SMTP_USER'} + ${meta.passSource || 'SMTP_PASS'}. Verify GMAIL_USER matches the exact Google account that generated the 16-character App Password.`,
+      };
+    }
+    if (errText.includes('534') || lowerErr.includes('web login required') || lowerErr.includes('application-specific password')) {
+      return {
+        status: 502,
+        message: `Google blocked SMTP sign-in (534) from ${meta.userSource || 'SMTP_USER'}. Enable 2-Step Verification and use a 16-character Google App Password in GMAIL_APP_PASSWORD / SMTP_PASS.`,
+      };
+    }
+    if (isSmtpNetworkError(err)) {
+      return {
+        status: 502,
+        message: `Could not reach ${meta.host || 'smtp.gmail.com'} on port ${meta.port || 465} or fallback port 587 (${err?.code || 'network timeout'}). Check outbound SMTP access on your production host.`,
+      };
+    }
+    return { status: 502, message: fallback };
+  };
+
   const sendViaSmtp = async (opts: { to: string; subject: string; text: string; html: string }) => {
     const cfg = resolveSmtpConfig();
 
@@ -2186,21 +1125,20 @@ async function startServer() {
     }
 
     const nodemailer = await getNodemailer();
-    const transporter = nodemailer.createTransport({
-      host: cfg.smtpHost,
-      port: cfg.smtpPort,
-      secure: cfg.smtpPort === 465,
-      requireTLS: cfg.smtpPort === 587,
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
-      auth: {
-        user: cfg.smtpUser,
-        pass: cfg.smtpPassword,
-      },
-    });
-
-    try {
+    const attemptSend = async (port: number) => {
+      const transporter = nodemailer.createTransport({
+        host: cfg.smtpHost,
+        port,
+        secure: port === 465,
+        requireTLS: port === 587,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+        auth: {
+          user: cfg.smtpUser,
+          pass: cfg.smtpPassword,
+        },
+      });
       await transporter.sendMail({
         from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
         to: opts.to,
@@ -2208,15 +1146,36 @@ async function startServer() {
         text: opts.text,
         html: opts.html,
       });
-    } catch (sendErr: any) {
-      (sendErr as any).smtpMeta = {
+    };
+
+    try {
+      await attemptSend(cfg.smtpPort);
+    } catch (primaryErr: any) {
+      // On Gmail network/socket/timeout failure, automatically retry alternate TLS port (465 <-> 587)
+      if (cfg.isGmailHost && isSmtpNetworkError(primaryErr)) {
+        const fallbackPort = cfg.smtpPort === 465 ? 587 : 465;
+        try {
+          await attemptSend(fallbackPort);
+          return;
+        } catch (fallbackErr: any) {
+          (fallbackErr as any).smtpMeta = {
+            host: cfg.smtpHost,
+            port: `${cfg.smtpPort}->${fallbackPort}`,
+            userSource: cfg.userSource,
+            passSource: cfg.passSource,
+            isLegacyHostingerHost: cfg.isLegacyHostingerHost,
+          };
+          throw fallbackErr;
+        }
+      }
+      (primaryErr as any).smtpMeta = {
         host: cfg.smtpHost,
         port: cfg.smtpPort,
         userSource: cfg.userSource,
         passSource: cfg.passSource,
         isLegacyHostingerHost: cfg.isLegacyHostingerHost,
       };
-      throw sendErr;
+      throw primaryErr;
     }
   };
 
@@ -2364,11 +1323,13 @@ async function startServer() {
 
       res.status(200).json({ success: true });
     } catch (error: any) {
-      if (error?.code === 'SMTP_NOT_CONFIGURED') {
-        return res.status(500).json({ error: error.message });
-      }
-      console.warn('SMTP email dispatch warning:', error?.message || error);
-      res.status(500).json({ error: 'Failed to send email due to delivery error' });
+      const meta = error?.smtpMeta || {};
+      console.warn(
+        `[Email] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
+        error?.message || error
+      );
+      const formatted = formatSmtpDeliveryError(error, 'Failed to send email due to delivery error');
+      return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -2527,23 +1488,13 @@ async function startServer() {
         await sendAuthCodeEmail(cleanEmail, otpCode, mode);
       } catch (mailErr: any) {
         pendingAuthChallenges.delete(challengeId);
-        if (mailErr?.code === 'SMTP_NOT_CONFIGURED') {
-          return res.status(503).json({ error: mailErr.message });
-        }
-        const errText = String(mailErr?.message || '');
         const meta = mailErr?.smtpMeta || {};
-        console.warn(`[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, errText);
-        if (errText.includes('535') || errText.toLowerCase().includes('invalid login')) {
-          if (meta.isLegacyHostingerHost) {
-            return res.status(502).json({
-              error: `Runtime environment is still using legacy Hostinger SMTP secrets (${meta.host} with ${meta.userSource} + ${meta.passSource}), which returned 535. Remove SMTP_HOST=smtp.hostinger.com and SMTP_PASSWORD from Secrets, set GMAIL_USER and GMAIL_APP_PASSWORD (or SMTP_USER + SMTP_PASS), and restart the server.`,
-            });
-          }
-          return res.status(502).json({
-            error: `Gmail SMTP rejected credentials (535) read from ${meta.userSource || 'SMTP_USER'} + ${meta.passSource || 'SMTP_PASS'}. Verify your Gmail address and replace that password secret with a valid 16-character Google App Password.`,
-          });
-        }
-        return res.status(502).json({ error: 'Failed to send verification code email. Please check Gmail SMTP configuration and try again.' });
+        console.warn(`[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, String(mailErr?.message || ''));
+        const formatted = formatSmtpDeliveryError(
+          mailErr,
+          'Failed to send verification code email. Please check Gmail SMTP configuration and try again.'
+        );
+        return res.status(formatted.status).json({ error: formatted.message });
       }
 
       return res.json({
@@ -2598,23 +1549,13 @@ async function startServer() {
         expiresInSeconds: 600,
       });
     } catch (err: any) {
-      if (err?.code === 'SMTP_NOT_CONFIGURED') {
-        return res.status(503).json({ error: err.message });
-      }
-      const errText = String(err?.message || '');
       const meta = err?.smtpMeta || {};
-      console.warn(`[Auth] Resend SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, errText);
-      if (errText.includes('535') || errText.toLowerCase().includes('invalid login')) {
-        if (meta.isLegacyHostingerHost) {
-          return res.status(502).json({
-            error: `Runtime environment is still using legacy Hostinger SMTP secrets (${meta.host} with ${meta.userSource} + ${meta.passSource}), which returned 535. Remove SMTP_HOST=smtp.hostinger.com and SMTP_PASSWORD from Secrets, set GMAIL_USER and GMAIL_APP_PASSWORD (or SMTP_USER + SMTP_PASS), and restart the server.`,
-          });
-        }
-        return res.status(502).json({
-          error: `Gmail SMTP rejected credentials (535) read from ${meta.userSource || 'SMTP_USER'} + ${meta.passSource || 'SMTP_PASS'}. Verify your Gmail address and update the password secret with a valid 16-character Google App Password.`,
-        });
-      }
-      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to resend verification code') });
+      console.warn(`[Auth] Resend SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, String(err?.message || ''));
+      const formatted = formatSmtpDeliveryError(
+        err,
+        'Failed to resend verification code email. Please check Gmail SMTP configuration and try again.'
+      );
+      return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

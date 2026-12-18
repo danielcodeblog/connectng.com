@@ -117,4 +117,17 @@ test('Database RLS schemas and Vercel routing exclude bypasses', () => {
   assert.match(msgSql, /ELSIF auth\.role\(\) = 'authenticated' AND auth\.uid\(\) = OLD\.sender_id THEN[\s\S]*NEW\.content := OLD\.content;/);
 
   assert.equal(vercelJson.rewrites[0].source, '/((?!api/).*)');
+
+  const apiOtpLib = readRepoFile('api/_lib/authOtp.ts');
+  const apiRequestCode = readRepoFile('api/auth/request-code.ts');
+  const apiResendCode = readRepoFile('api/auth/resend-code.ts');
+  const apiVerifyCode = readRepoFile('api/auth/verify-code.ts');
+
+  assert.match(apiOtpLib, /crypto\.timingSafeEqual/);
+  assert.match(apiOtpLib, /aes-256-gcm/);
+  assert.match(apiOtpLib, /Cache-Control', 'no-store'/);
+  assert.equal(apiOtpLib.includes('mlsn.'), false);
+  assert.equal(apiRequestCode.includes('/api/admin/'), false);
+  assert.equal(apiResendCode.includes('/api/admin/'), false);
+  assert.equal(apiVerifyCode.includes('/api/admin/'), false);
 });

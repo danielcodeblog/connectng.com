@@ -1,0 +1,203 @@
+import {
+  applySecurityAndCors,
+  checkRateLimit,
+  createAdminSupabase,
+  createEphemeralSupabase,
+  createUserScopedSupabase,
+  isValidUuid,
+  parseJsonBody,
+  sealChallenge,
+  unsealChallenge,
+  verifyAuthOtp,
+} from '../_lib/authOtp.js';
+
+export default async function handler(req: any, res: any) {
+  if (!applySecurityAndCors(req, res)) return;
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+  if (
+    !checkRateLimit(
+      req,
+      res,
+      'auth_code_verify',
+      15,
+      15 * 60 * 1000,
+      'Too many verification attempts. Please wait before trying again.'
+    )
+  ) {
+    return;
+  }
+
+  try {
+    const body = await parseJsonBody(req);
+    const { challengeId, challengeToken, code } = body || {};
+    const cleanCode = typeof code === 'string' ? code.replace(/\s+/g, '').trim() : '';
+
+    if (!isValidUuid(challengeId) || !/^\d{6}$/.test(cleanCode)) {
+      return res.status(400).json({ error: 'Please enter the 6-digit verification code sent to your email.' });
+    }
+
+    const challenge = unsealChallenge(challengeToken);
+    const now = Date.now();
+    if (!challenge || challenge.challengeId !== challengeId || now > challenge.expiresAt) {
+      return res.status(400).json({ error: 'Verification code expired or invalid. Please request a new code.' });
+    }
+
+    if (challenge.attempts >= 5) {
+      return res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
+    }
+
+    if (!verifyAuthOtp(challengeId, cleanCode, challenge.codeHash)) {
+      const nextAttempts = challenge.attempts + 1;
+      if (nextAttempts >= 5) {
+        return res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
+      }
+      const updatedToken = sealChallenge({ ...challenge, attempts: nextAttempts });
+      return res.status(401).json({
+        error: 'Invalid verification code. Please check your email and try again.',
+        challengeToken: updatedToken,
+      });
+    }
+
+    const ephemeralClient = createEphemeralSupabase();
+    if (!ephemeralClient) {
+      return res.status(503).json({ error: 'Authentication service unavailable.' });
+    }
+    const adminSupabase = createAdminSupabase();
+
+    if (challenge.mode === 'signin') {
+      let session: any = null;
+      let user: any = null;
+
+      if (adminSupabase) {
+        const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+          type: 'magiclink',
+          email: challenge.email,
+        });
+        const tokenHash = linkData?.properties?.hashed_token;
+        if (!linkErr && tokenHash) {
+          const { data: otpData, error: otpErr } = await ephemeralClient.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'magiclink',
+          });
+          if (!otpErr && otpData?.session && otpData?.user) {
+            session = otpData.session;
+            user = otpData.user;
+          }
+        }
+      }
+
+      if (!session && challenge.payload?.access_token && challenge.payload?.refresh_token) {
+        const { data: userRes } = await ephemeralClient.auth.getUser(challenge.payload.access_token);
+        session = challenge.payload;
+        user = userRes?.user || { id: challenge.userId, email: challenge.email };
+      }
+
+      if (!session || !user) {
+        return res.status(500).json({ error: 'Failed to establish authenticated session.' });
+      }
+
+      const dbClient = adminSupabase || createUserScopedSupabase(session.access_token);
+      let role: string | null = null;
+      if (dbClient && user?.id) {
+        const { data: prof } = await dbClient
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+        role = prof?.role ? String(prof.role).toUpperCase() : null;
+      }
+
+      return res.status(200).json({
+        success: true,
+        mode: 'signin',
+        session,
+        user,
+        role,
+      });
+    } else {
+      const signupPassword = String(challenge.payload?.password || '');
+      const metadata = challenge.payload?.metadata || {};
+      const safeRole = String(metadata.role || 'INVESTOR').toUpperCase() === 'FOUNDER' ? 'FOUNDER' : 'INVESTOR';
+
+      let createdUser: any = null;
+      let activeSession: any = null;
+
+      if (adminSupabase) {
+        const { data: created, error: createErr } = await adminSupabase.auth.admin.createUser({
+          email: challenge.email,
+          password: signupPassword,
+          email_confirm: true,
+          user_metadata: {
+            ...metadata,
+            role: safeRole,
+          },
+        });
+
+        if (createErr || !created?.user) {
+          const msg = (createErr?.message || '').toLowerCase();
+          if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+            return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
+          }
+          return res.status(400).json({ error: 'Failed to create account.' });
+        }
+
+        createdUser = created.user;
+        const { data: signInData } = await ephemeralClient.auth.signInWithPassword({
+          email: challenge.email,
+          password: signupPassword,
+        });
+        activeSession = signInData?.session || null;
+
+        await adminSupabase.from('profiles').upsert(
+          {
+            id: createdUser.id,
+            email: challenge.email,
+            full_name: metadata.full_name || challenge.email.split('@')[0],
+            role: safeRole,
+            title: metadata.title || '',
+            location: metadata.location || '',
+            age: metadata.age || null,
+            plan: 'free',
+          },
+          { onConflict: 'id' }
+        );
+      } else {
+        const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
+          email: challenge.email,
+          password: signupPassword,
+          options: {
+            data: {
+              ...metadata,
+              role: safeRole,
+            },
+          },
+        });
+
+        if (signUpErr || !signUpData?.user) {
+          const msg = (signUpErr?.message || '').toLowerCase();
+          if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+            return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
+          }
+          return res.status(400).json({ error: 'Failed to create account.' });
+        }
+
+        createdUser = signUpData.user;
+        activeSession = signUpData.session || null;
+      }
+
+      return res.status(200).json({
+        success: true,
+        mode: 'signup',
+        session: activeSession,
+        user: createdUser,
+        role: safeRole,
+        requiresConfirmation: !activeSession,
+      });
+    }
+  } catch (err: any) {
+    console.error('Auth verify-code error:', err?.message || err);
+    return res.status(500).json({ error: 'Verification failed. Please try again.' });
+  }
+}

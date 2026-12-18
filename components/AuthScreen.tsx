@@ -125,6 +125,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
   // Email OTP Verification State (Sign In & Sign Up)
   const [pendingChallenge, setPendingChallenge] = useState<{
     challengeId: string;
+    challengeToken?: string;
     mode: 'signin' | 'signup';
     email: string;
     parsedAge?: number;
@@ -209,13 +210,20 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     return msg;
   };
 
-  const parseAuthApiResponse = async (res: Response, fallbackMessage: string) => {
+  const parseAuthApiResponse = async (
+    res: Response,
+    fallbackMessage: string,
+    onData?: (data: any) => void
+  ) => {
     if (res.type === 'opaqueredirect' || res.redirected) {
       throw new Error('Your session expired. Please refresh the page and try again.');
     }
     const contentType = res.headers.get('content-type') || '';
     const isJson = contentType.toLowerCase().includes('application/json');
     const data = isJson ? await res.json().catch(() => null) : null;
+    if (data && typeof data === 'object' && onData) {
+      onData(data);
+    }
     if (!res.ok) {
       if (data && typeof data.error === 'string' && data.error.trim()) {
         throw new Error(data.error);
@@ -283,6 +291,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
         setPendingChallenge({
             challengeId: data.challengeId,
+            challengeToken: typeof data.challengeToken === 'string' ? data.challengeToken : undefined,
             mode: 'signin',
             email: data.email || trimmedEmail
         });
@@ -372,6 +381,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
           setPendingChallenge({
               challengeId: data.challengeId,
+              challengeToken: typeof data.challengeToken === 'string' ? data.challengeToken : undefined,
               mode: 'signup',
               email: data.email || trimmedEmail,
               parsedAge
@@ -407,10 +417,21 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                   challengeId: pendingChallenge.challengeId,
+                  challengeToken: pendingChallenge.challengeToken,
                   code: cleanCode
               })
           });
-          const data = await parseAuthApiResponse(res, 'Verification failed. Please check the code and try again.');
+          const data = await parseAuthApiResponse(
+              res,
+              'Verification failed. Please check the code and try again.',
+              (payload) => {
+                  if (typeof payload?.challengeToken === 'string') {
+                      setPendingChallenge((prev) =>
+                          prev ? { ...prev, challengeToken: payload.challengeToken } : prev
+                      );
+                  }
+              }
+          );
 
           if (data?.session?.access_token && data?.session?.refresh_token) {
               await supabase.auth.setSession({
@@ -460,9 +481,17 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
           const res = await fetch('/api/auth/resend-code', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ challengeId: pendingChallenge.challengeId })
+              body: JSON.stringify({
+                  challengeId: pendingChallenge.challengeId,
+                  challengeToken: pendingChallenge.challengeToken
+              })
           });
-          await parseAuthApiResponse(res, 'Failed to resend verification code.');
+          const data = await parseAuthApiResponse(res, 'Failed to resend verification code.');
+          if (typeof data?.challengeToken === 'string') {
+              setPendingChallenge((prev) =>
+                  prev ? { ...prev, challengeToken: data.challengeToken } : prev
+              );
+          }
           setResendCooldown(30);
           setSuccessMsg(`A new 6-digit code was sent to ${pendingChallenge.email}.`);
       } catch (err: any) {

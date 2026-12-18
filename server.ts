@@ -27,7 +27,8 @@ let cachedNodemailer: typeof import('nodemailer') | null = null;
 async function getNodemailer(): Promise<typeof import('nodemailer')> {
   if (!cachedNodemailer) {
     const mod = await import('nodemailer');
-    cachedNodemailer = ((mod as any).default || mod) as typeof import('nodemailer');
+    const raw = mod as any;
+    cachedNodemailer = (typeof raw?.createTransport === 'function' ? raw : (raw?.default || raw)) as typeof import('nodemailer');
   }
   return cachedNodemailer;
 }
@@ -1131,9 +1132,9 @@ async function startServer() {
         port,
         secure: port === 465,
         requireTLS: port === 587,
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
+        connectionTimeout: 6000,
+        greetingTimeout: 6000,
+        socketTimeout: 10000,
         auth: {
           user: cfg.smtpUser,
           pass: cfg.smtpPassword,
@@ -1411,6 +1412,14 @@ async function startServer() {
           const msg = (authError?.message || '').toLowerCase();
           if (msg.includes('email not confirmed')) {
             return res.status(403).json({ error: 'Please confirm your login email first.' });
+          }
+          if (
+            msg.includes('fetch failed') ||
+            msg.includes('network') ||
+            msg.includes('timeout') ||
+            (typeof (authError as any)?.status === 'number' && (authError as any).status >= 500)
+          ) {
+            return res.status(503).json({ error: 'Authentication service is temporarily unreachable. Please try again.' });
           }
           return res.status(401).json({
             error: 'Incorrect password or email address. Please verify your details or use the Reset Password feature.',

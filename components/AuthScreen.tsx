@@ -209,6 +209,31 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     return msg;
   };
 
+  const parseAuthApiResponse = async (res: Response, fallbackMessage: string) => {
+    if (res.type === 'opaqueredirect' || res.redirected) {
+      throw new Error('Your session expired. Please refresh the page and try again.');
+    }
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.toLowerCase().includes('application/json');
+    const data = isJson ? await res.json().catch(() => null) : null;
+    if (!res.ok) {
+      if (data && typeof data.error === 'string' && data.error.trim()) {
+        throw new Error(data.error);
+      }
+      if (!isJson && (res.status === 404 || res.status === 405)) {
+        throw new Error(`The verification API is unavailable on this host (HTTP ${res.status}). Make sure the backend server is running.`);
+      }
+      if (!isJson && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        throw new Error(`The verification service timed out or is temporarily unavailable (HTTP ${res.status}). Please try again.`);
+      }
+      throw new Error(`${fallbackMessage} (HTTP ${res.status})`);
+    }
+    if (!data || typeof data !== 'object') {
+      throw new Error(`${fallbackMessage} (unexpected response format)`);
+    }
+    return data;
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -251,8 +276,8 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                 password
             })
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.challengeId) {
+        const data = await parseAuthApiResponse(res, 'Unable to send login verification code.');
+        if (!data?.challengeId) {
             throw new Error(data?.error || 'Unable to send login verification code.');
         }
 
@@ -340,8 +365,8 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                   metadata
               })
           });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data?.challengeId) {
+          const data = await parseAuthApiResponse(res, 'Unable to send verification code.');
+          if (!data?.challengeId) {
               throw new Error(data?.error || 'Unable to send verification code.');
           }
 
@@ -385,11 +410,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                   code: cleanCode
               })
           });
-          const data = await res.json().catch(() => ({}));
-
-          if (!res.ok) {
-              throw new Error(data?.error || 'Verification failed. Please check the code and try again.');
-          }
+          const data = await parseAuthApiResponse(res, 'Verification failed. Please check the code and try again.');
 
           if (data?.session?.access_token && data?.session?.refresh_token) {
               await supabase.auth.setSession({
@@ -441,10 +462,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ challengeId: pendingChallenge.challengeId })
           });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) {
-              throw new Error(data?.error || 'Failed to resend verification code.');
-          }
+          await parseAuthApiResponse(res, 'Failed to resend verification code.');
           setResendCooldown(30);
           setSuccessMsg(`A new 6-digit code was sent to ${pendingChallenge.email}.`);
       } catch (err: any) {

@@ -16,19 +16,27 @@ import { safeHttpUrl } from '../lib/urlSafety';
 
 interface SwipeDeckProps {
   onMatch?: (startup: Startup) => void;
-  userProfile?: { name?: string, avatarUrl?: string, title?: string };
+  userProfile?: { name?: string, avatarUrl?: string, title?: string, email?: string };
 }
+
+let swipeDeckCache: { userKey: string; cards: Startup[]; loaded: boolean } | null = null;
+export const clearSwipeDeckCache = () => {
+  swipeDeckCache = null;
+};
 
 // Main discovery swipe interface for investors
 const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }) => {
+  const userKey = (userProfile?.email || '').trim().toLowerCase() || '__default__';
+  const hasCachedDeck = Boolean(swipeDeckCache && swipeDeckCache.loaded && (swipeDeckCache.userKey === userKey || userKey === '__default__'));
   const [activeTab, setActiveTab] = useState<'discover' | 'community'>('discover');
-  const [cards, setCards] = useState<Startup[]>([]);
+  const [cards, setCards] = useState<Startup[]>(() => (hasCachedDeck && swipeDeckCache ? swipeDeckCache.cards : []));
   const [currentInfoOpen, setCurrentInfoOpen] = useState(false);
   const [memoCard, setMemoCard] = useState<Startup | null>(null); 
   const [reportCard, setReportCard] = useState<Startup | null>(null);
   const [reportReason, setReportReason] = useState('');
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState<boolean>(hasCachedDeck);
   const [matchedStartup, setMatchedStartup] = useState<Startup | null>(null);
   const [isSwiping, setIsSwiping] = useState(false);
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
@@ -160,10 +168,24 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
     };
   }, [hasActiveOverlay, cards.length, topCardX, topCardY]);
 
-  // Initial Load
+  // Initial Load (skip re-fetching and showing Curating/Matching when deck is already cached for this user)
   useEffect(() => {
-    refreshData();
-  }, []);
+    if (swipeDeckCache?.loaded && (swipeDeckCache.userKey === userKey || userKey === '__default__')) {
+      if (userKey !== '__default__' && swipeDeckCache.userKey === '__default__') {
+        swipeDeckCache.userKey = userKey;
+      }
+      setCards(swipeDeckCache.cards);
+      setHasLoadedOnce(true);
+      return;
+    }
+    if (swipeDeckCache?.loaded && swipeDeckCache.userKey === '__default__' && userKey !== '__default__') {
+      swipeDeckCache.userKey = userKey;
+      setCards(swipeDeckCache.cards);
+      setHasLoadedOnce(true);
+      return;
+    }
+    refreshData(false);
+  }, [userKey]);
 
   const refreshData = async (resetSwipes = false) => {
     setIsRefreshing(true);
@@ -171,7 +193,9 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
        await StorageService.resetSwipes();
     }
     const data = await StorageService.getStartups();
+    swipeDeckCache = { userKey, cards: data, loaded: true };
     setCards(data);
+    setHasLoadedOnce(true);
     setIsRefreshing(false);
   };
 
@@ -189,7 +213,13 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
     }
 
     setIsSwiping(false);
-    setCards(prev => prev.filter(c => c.id !== startup.id));
+    setCards(prev => {
+      const next = prev.filter(c => c.id !== startup.id);
+      if (swipeDeckCache) {
+        swipeDeckCache = { ...swipeDeckCache, cards: next };
+      }
+      return next;
+    });
     setIsMuted(true);
   }, []);
 
@@ -253,7 +283,7 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
         </div>
       ) : (
         <div className="flex-1 relative w-full h-full bg-transparent md:bg-zinc-950 overflow-hidden md:p-3 md:pb-24 lg:p-4">
-          {isRefreshing && (
+          {isRefreshing && !hasLoadedOnce && (
             <div className="absolute inset-0 flex flex-col items-center justify-center z-50 p-8 text-center bg-white dark:bg-[#0D0D0F]">
               <CircleLoader size="lg" />
               <p className="text-sm font-semibold text-zinc-900 mt-4 font-display">Curating startups...</p>

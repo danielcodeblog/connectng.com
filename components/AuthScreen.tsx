@@ -191,6 +191,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     mode: 'signin' | 'signup';
     email: string;
     parsedAge?: number;
+    deliveryStatus?: 'sending' | 'sent' | 'failed';
   } | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -200,6 +201,62 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
     return () => clearTimeout(timer);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (view !== 'verifyCode' || !pendingChallenge || pendingChallenge.deliveryStatus !== 'sending') {
+      return;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    let timerId: number | null = null;
+    const challengeId = pendingChallenge.challengeId;
+    const challengeEmail = pendingChallenge.email;
+    const challengeMode = pendingChallenge.mode;
+
+    const poll = async () => {
+      if (cancelled) return;
+      attempts += 1;
+      try {
+        const res = await fetch(`/api/auth/challenge-status/${encodeURIComponent(challengeId)}`, {
+          cache: 'no-store',
+        });
+        if (cancelled) return;
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.status === 'sent') {
+            setPendingChallenge((prev) =>
+              prev && prev.challengeId === challengeId ? { ...prev, deliveryStatus: 'sent' } : prev
+            );
+            setSuccessMsg(
+              `We sent a 6-digit ${challengeMode === 'signup' ? 'verification' : 'login'} code to ${challengeEmail}.`
+            );
+            return;
+          }
+          if (data?.status === 'failed') {
+            setPendingChallenge((prev) =>
+              prev && prev.challengeId === challengeId ? { ...prev, deliveryStatus: 'failed' } : prev
+            );
+            setSuccessMsg(null);
+            setErrorMsg(data?.error || 'Could not send verification email. Please try resending.');
+            return;
+          }
+        } else if (res.status === 404) {
+          return;
+        }
+      } catch {
+        // Retry silently while email is still in flight
+      }
+      if (attempts < 24 && !cancelled) {
+        timerId = window.setTimeout(poll, attempts < 4 ? 350 : 750);
+      }
+    };
+
+    timerId = window.setTimeout(poll, 350);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [view, pendingChallenge?.challengeId, pendingChallenge?.deliveryStatus]);
 
   const clearMessages = () => {
     setErrorMsg(null);
@@ -356,16 +413,22 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
             throw new Error(data?.error || 'Unable to send login verification code.');
         }
 
+        const isAsyncSending = data?.delivery === 'sending';
         setPendingChallenge({
             challengeId: data.challengeId,
             challengeToken: typeof data.challengeToken === 'string' ? data.challengeToken : undefined,
             mode: 'signin',
-            email: data.email || trimmedEmail
+            email: data.email || trimmedEmail,
+            deliveryStatus: isAsyncSending ? 'sending' : 'sent'
         });
         setVerificationCode('');
         setResendCooldown(30);
         setView('verifyCode');
-        setSuccessMsg(`We sent a 6-digit login code to ${data.email || trimmedEmail}.`);
+        setSuccessMsg(
+          isAsyncSending
+            ? `Sending your 6-digit login code to ${data.email || trimmedEmail}...`
+            : `We sent a 6-digit login code to ${data.email || trimmedEmail}.`
+        );
     } catch (err: any) {
         const friendly = getFriendlyErrorMessage(err);
         const lower = (err?.message || '').toLowerCase();
@@ -463,17 +526,23 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               throw new Error(data?.error || 'Unable to send verification code.');
           }
 
+          const isAsyncSending = data?.delivery === 'sending';
           setPendingChallenge({
               challengeId: data.challengeId,
               challengeToken: typeof data.challengeToken === 'string' ? data.challengeToken : undefined,
               mode: 'signup',
               email: data.email || trimmedEmail,
-              parsedAge
+              parsedAge,
+              deliveryStatus: isAsyncSending ? 'sending' : 'sent'
           });
           setVerificationCode('');
           setResendCooldown(30);
           setView('verifyCode');
-          setSuccessMsg(`We sent a 6-digit verification code to ${data.email || trimmedEmail}.`);
+          setSuccessMsg(
+            isAsyncSending
+              ? `Sending your 6-digit verification code to ${data.email || trimmedEmail}...`
+              : `We sent a 6-digit verification code to ${data.email || trimmedEmail}.`
+          );
       } catch (err: any) {
           console.error("Signup Flow Error:", err);
           setErrorMsg(getFriendlyErrorMessage(err));
@@ -575,13 +644,22 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               })
           });
           const data = await parseAuthApiResponse(res, 'Failed to resend verification code.');
-          if (typeof data?.challengeToken === 'string') {
-              setPendingChallenge((prev) =>
-                  prev ? { ...prev, challengeToken: data.challengeToken } : prev
-              );
-          }
+          const isAsyncSending = data?.delivery === 'sending';
+          setPendingChallenge((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    ...(typeof data?.challengeToken === 'string' ? { challengeToken: data.challengeToken } : {}),
+                    deliveryStatus: isAsyncSending ? 'sending' : 'sent',
+                  }
+                : prev
+          );
           setResendCooldown(30);
-          setSuccessMsg(`A new 6-digit code was sent to ${pendingChallenge.email}.`);
+          setSuccessMsg(
+            isAsyncSending
+              ? `Sending a new 6-digit code to ${pendingChallenge.email}...`
+              : `A new 6-digit code was sent to ${pendingChallenge.email}.`
+          );
       } catch (err: any) {
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
@@ -1030,7 +1108,12 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                   )}
                   {successMsg && (
                     <div className="p-4 bg-green-500/10 text-green-700 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
-                      <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
+                      {pendingChallenge.deliveryStatus === 'sending' ? (
+                        <Loader2 size={16} className="mr-2 shrink-0 animate-spin" />
+                      ) : (
+                        <CheckCircle2 size={16} className="mr-2 shrink-0" />
+                      )}{' '}
+                      {successMsg}
                     </div>
                   )}
 

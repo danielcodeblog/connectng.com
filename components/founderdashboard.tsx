@@ -44,6 +44,17 @@ const formatCurrency = (val?: number) => {
   return `$${val.toLocaleString()}`;
 };
 
+let founderDashboardCache: {
+  userKey: string;
+  pitches: Startup[];
+  meetings: Meeting[];
+  loaded: boolean;
+} | null = null;
+
+export const clearFounderDashboardCache = () => {
+  founderDashboardCache = null;
+};
+
 const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({ 
   userProfile, 
   onConnect, 
@@ -64,8 +75,15 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
         );
     }
   }, []);
+  const userKey = (userProfile?.email || '').trim().toLowerCase() || '__default__';
+  const hasCachedDashboard = Boolean(
+    founderDashboardCache &&
+    founderDashboardCache.loaded &&
+    (founderDashboardCache.userKey === userKey || userKey === '__default__')
+  );
+
   // Real Data State - Multi-pitch support
-  const [pitches, setPitches] = useState<Startup[]>([]);
+  const [pitches, setPitches] = useState<Startup[]>(() => (hasCachedDashboard && founderDashboardCache ? founderDashboardCache.pitches : []));
   const [activePitchIndex, setActivePitchIndex] = useState<number>(0);
   const [editingPitchIndex, setEditingPitchIndex] = useState<number | null>(null);
   const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
@@ -82,7 +100,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   const PULL_THRESHOLD = 80;
 
   // Calendar State
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>(() => (hasCachedDashboard && founderDashboardCache ? founderDashboardCache.meetings : []));
   const [calendarView, setCalendarView] = useState<'Weekly' | 'Monthly'>('Weekly');
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   
@@ -90,6 +108,8 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   const [isMeetingModalOpen, setIsMeetingModalOpen] = useState(false);
   const [isConfirmingDeleteMeeting, setIsConfirmingDeleteMeeting] = useState(false);
   const [isSavingMeeting, setIsSavingMeeting] = useState(false);
+  const [meetingError, setMeetingError] = useState<string | null>(null);
+  const [meetingNotice, setMeetingNotice] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
 
   useEffect(() => {
     if (onMeetingModalStateChange) onMeetingModalStateChange(isMeetingModalOpen);
@@ -103,21 +123,43 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   };
 
   useEffect(() => {
+    if (
+      founderDashboardCache?.loaded &&
+      (founderDashboardCache.userKey === userKey || founderDashboardCache.userKey === '__default__' || userKey === '__default__')
+    ) {
+      if (userKey !== '__default__' && founderDashboardCache.userKey === '__default__') {
+        founderDashboardCache.userKey = userKey;
+      }
+      setPitches(founderDashboardCache.pitches);
+      setMeetings(founderDashboardCache.meetings);
+      return;
+    }
     refreshData();
-  }, [userProfile?.email]);
+  }, [userKey]);
 
   const refreshData = async () => {
     setIsRefreshing(true);
-    await Promise.all([
-      loadStartupData(),
-      loadMeetings()
+    const [list, msgs] = await Promise.all([
+      StorageService.getMyPitches(),
+      StorageService.getMeetings()
     ]);
+    founderDashboardCache = { userKey, pitches: list, meetings: msgs, loaded: true };
+    setPitches(list);
+    setMeetings(msgs);
+    if (activePitchIndex >= list.length && list.length > 0) {
+      setActivePitchIndex(list.length - 1);
+    }
     setIsRefreshing(false);
   };
 
   const loadStartupData = async () => {
     const list = await StorageService.getMyPitches();
     setPitches(list);
+    if (founderDashboardCache) {
+      founderDashboardCache = { ...founderDashboardCache, userKey, pitches: list, loaded: true };
+    } else {
+      founderDashboardCache = { userKey, pitches: list, meetings, loaded: true };
+    }
     if (activePitchIndex >= list.length && list.length > 0) {
       setActivePitchIndex(list.length - 1);
     }
@@ -143,12 +185,20 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   const handleDeletePitchClick = async (idxToDelete: number) => {
     const updatedList = await StorageService.deletePitch(idxToDelete);
     setPitches(updatedList);
+    if (founderDashboardCache) {
+      founderDashboardCache = { ...founderDashboardCache, userKey, pitches: updatedList, loaded: true };
+    }
     setActivePitchIndex(0);
   };
 
   const loadMeetings = async () => {
     const msgs = await StorageService.getMeetings();
     setMeetings(msgs);
+    if (founderDashboardCache) {
+      founderDashboardCache = { ...founderDashboardCache, userKey, meetings: msgs, loaded: true };
+    } else {
+      founderDashboardCache = { userKey, pitches, meetings: msgs, loaded: true };
+    }
   };
 
   // --- Calendar Logic ---
@@ -219,6 +269,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
     const defaultTime = new Date(selectedDate);
     defaultTime.setHours(new Date().getHours() + 1, 0, 0, 0);
 
+    setMeetingError(null);
     setMeetingForm({
       title: '',
       guestName: '',
@@ -226,33 +277,59 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
       date: defaultTime.toISOString(),
       duration: 30,
       type: 'Video',
-      status: 'confirmed'
+      status: 'confirmed',
+      meetingLink: ''
     });
     setIsMeetingModalOpen(true);
   };
 
   const handleOpenEditMeeting = (m: Meeting) => {
-    setMeetingForm({ ...m, date: new Date(m.date).toISOString() });
+    setMeetingError(null);
+    const parsed = new Date(m.date);
+    setMeetingForm({
+      ...m,
+      date: Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString()
+    });
     setIsMeetingModalOpen(true);
   };
 
   const handleSaveMeeting = async () => {
-    if (!meetingForm.title || !meetingForm.date) return;
+    if (!meetingForm.title?.trim() || !meetingForm.date) {
+      setMeetingError('Please enter a subject and valid date/time.');
+      return;
+    }
+    if (meetingForm.meetingLink?.trim() && !safeHttpUrl(meetingForm.meetingLink)) {
+      setMeetingError('Call Room URL must be a valid http(s) link.');
+      return;
+    }
+    setMeetingError(null);
     setIsSavingMeeting(true);
     try {
       const payload = {
         ...meetingForm,
-        guestName: meetingForm.guestName || 'Guest'
+        title: meetingForm.title.trim(),
+        guestName: meetingForm.guestName?.trim() || 'Guest'
       };
-      if (meetingForm.id) {
-        await StorageService.updateMeeting(meetingForm.id, payload);
-      } else {
-        await StorageService.createMeeting(payload);
-      }
+      const result = meetingForm.id
+        ? await StorageService.updateMeeting(meetingForm.id, payload)
+        : await StorageService.createMeeting(payload);
       await loadMeetings();
       setIsMeetingModalOpen(false);
-    } catch (e) {
+      if (result?.emailWarning) {
+        setMeetingNotice({
+          type: 'warning',
+          text: `Call saved, but email invite could not be sent: ${result.emailWarning}`
+        });
+      } else {
+        setMeetingNotice({
+          type: 'success',
+          text: meetingForm.id ? 'Call updated.' : 'Call scheduled.'
+        });
+      }
+      setTimeout(() => setMeetingNotice(null), 6000);
+    } catch (e: any) {
       console.error(e);
+      setMeetingError(e?.message || 'Could not save meeting. Please check your connection and try again.');
     } finally {
       setIsSavingMeeting(false);
     }
@@ -260,17 +337,25 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
 
   const handleDeleteMeeting = async () => {
     if (!meetingForm.id) return;
+    setMeetingError(null);
     setIsConfirmingDeleteMeeting(true);
   };
 
   const confirmDeleteMeeting = async () => {
     if (!meetingForm.id) return;
+    setMeetingError(null);
     setIsSavingMeeting(true);
     try {
       await StorageService.deleteMeeting(meetingForm.id);
       await loadMeetings();
       setIsMeetingModalOpen(false);
       setIsConfirmingDeleteMeeting(false);
+      setMeetingNotice({ type: 'success', text: 'Call cancelled.' });
+      setTimeout(() => setMeetingNotice(null), 4000);
+    } catch (e: any) {
+      console.error(e);
+      setIsConfirmingDeleteMeeting(false);
+      setMeetingError(e?.message || 'Could not delete meeting. Please try again.');
     } finally {
       setIsSavingMeeting(false);
     }
@@ -699,6 +784,26 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       <span>Schedule Call</span>
                     </button>
                   </div>
+
+                  {meetingNotice && (
+                    <div
+                      className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                        meetingNotice.type === 'warning'
+                          ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200'
+                          : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      <span>{meetingNotice.text}</span>
+                      <button
+                        type="button"
+                        onClick={() => setMeetingNotice(null)}
+                        className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                        aria-label="Dismiss notice"
+                      >
+                        <IconWrapper icon={Cancel01Icon} size={13} />
+                      </button>
+                    </div>
+                  )}
                   
                   {filteredMeetings.length > 0 ? filteredMeetings.map(m => (
                     <div 
@@ -790,6 +895,11 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
 
               {/* Form Section */}
               <div className="px-5 sm:px-6 py-4 space-y-4 overflow-y-auto custom-scrollbar">
+                {meetingError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-medium text-red-700 dark:text-red-300">
+                    {meetingError}
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider ml-1">Objective / Subject</label>
                   <input 
@@ -1035,6 +1145,9 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
               const targetIdx = editingPitchIndex !== null ? editingPitchIndex : activePitchIndex;
               const updatedList = await StorageService.savePitch(updated, targetIdx);
               setPitches(updatedList);
+              if (founderDashboardCache) {
+                founderDashboardCache = { ...founderDashboardCache, userKey, pitches: updatedList, loaded: true };
+              }
               setActivePitchIndex(targetIdx < updatedList.length ? targetIdx : 0);
               setIsEditingDeck(false);
               setEditingPitchIndex(null);

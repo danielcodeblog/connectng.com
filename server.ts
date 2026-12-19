@@ -58,6 +58,8 @@ interface PendingAuthChallenge {
   lastSentAt: number;
   sealedPayload: SealedPayload;
   userId?: string;
+  deliveryStatus: 'sending' | 'sent' | 'failed';
+  deliveryError?: string;
 }
 
 const pendingAuthChallenges = new Map<string, PendingAuthChallenge>();
@@ -214,6 +216,12 @@ const authCodeVerifyLimiter = limitRate('auth_code_verify', {
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 15,
   message: 'Too many verification attempts. Please wait before trying again.'
+});
+
+const authCodeStatusLimiter = limitRate('auth_code_status', {
+  windowMs: 5 * 60 * 1000, // 5 minutes
+  max: 90,
+  message: 'Too many status checks. Please wait a moment.'
 });
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -1117,6 +1125,8 @@ async function startServer() {
   };
 
   const smtpTransporterPool = new Map<string, any>();
+  let preferredGmailPort: number | null = null;
+  let smtpWarmupStarted = false;
   let cachedEphemeralAuthClient: any = null;
   const getEphemeralAuthClient = () => {
     if (!supabaseUrl || !anonKey) return null;
@@ -1126,6 +1136,65 @@ async function startServer() {
       });
     }
     return cachedEphemeralAuthClient;
+  };
+
+  const getOrCreateTransporter = (nodemailer: any, cfg: ReturnType<typeof resolveSmtpConfig>, port: number) => {
+    const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
+    let transporter = smtpTransporterPool.get(poolKey);
+    if (!transporter) {
+      transporter = nodemailer.createTransport({
+        pool: true,
+        maxConnections: 3,
+        maxMessages: 100,
+        host: cfg.smtpHost,
+        port,
+        secure: port === 465,
+        requireTLS: port === 587,
+        connectionTimeout: 3500,
+        greetingTimeout: 3500,
+        socketTimeout: 7000,
+        auth: {
+          user: cfg.smtpUser,
+          pass: cfg.smtpPassword,
+        },
+      });
+      smtpTransporterPool.set(poolKey, transporter);
+    }
+    return { poolKey, transporter };
+  };
+
+  const warmSmtpConnection = () => {
+    if (smtpWarmupStarted) return;
+    smtpWarmupStarted = true;
+    const cfg = resolveSmtpConfig();
+    if (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassword) return;
+    (async () => {
+      try {
+        const nodemailer = await getNodemailer();
+        const initialPort = cfg.isGmailHost && preferredGmailPort ? preferredGmailPort : cfg.smtpPort;
+        const { poolKey, transporter } = getOrCreateTransporter(nodemailer, cfg, initialPort);
+        try {
+          await transporter.verify();
+          if (cfg.isGmailHost) preferredGmailPort = initialPort;
+        } catch (err: any) {
+          smtpTransporterPool.delete(poolKey);
+          try { transporter.close?.(); } catch { /* ignore */ }
+          if (cfg.isGmailHost && isSmtpNetworkError(err)) {
+            const fallbackPort = initialPort === 465 ? 587 : 465;
+            const fb = getOrCreateTransporter(nodemailer, cfg, fallbackPort);
+            try {
+              await fb.transporter.verify();
+              preferredGmailPort = fallbackPort;
+            } catch {
+              smtpTransporterPool.delete(fb.poolKey);
+              try { fb.transporter.close?.(); } catch { /* ignore */ }
+            }
+          }
+        }
+      } catch {
+        // Silent background warmup
+      }
+    })();
   };
 
   const sendViaSmtp = async (opts: { to: string; subject: string; text: string; html: string }) => {
@@ -1139,27 +1208,7 @@ async function startServer() {
 
     const nodemailer = await getNodemailer();
     const attemptSend = async (port: number) => {
-      const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
-      let transporter = smtpTransporterPool.get(poolKey);
-      if (!transporter) {
-        transporter = nodemailer.createTransport({
-          pool: true,
-          maxConnections: 3,
-          maxMessages: 100,
-          host: cfg.smtpHost,
-          port,
-          secure: port === 465,
-          requireTLS: port === 587,
-          connectionTimeout: 5000,
-          greetingTimeout: 5000,
-          socketTimeout: 9000,
-          auth: {
-            user: cfg.smtpUser,
-            pass: cfg.smtpPassword,
-          },
-        });
-        smtpTransporterPool.set(poolKey, transporter);
-      }
+      const { poolKey, transporter } = getOrCreateTransporter(nodemailer, cfg, port);
       try {
         await transporter.sendMail({
           from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
@@ -1168,6 +1217,7 @@ async function startServer() {
           text: opts.text,
           html: opts.html,
         });
+        if (cfg.isGmailHost) preferredGmailPort = port;
       } catch (sendErr) {
         smtpTransporterPool.delete(poolKey);
         try { transporter.close?.(); } catch { /* ignore */ }
@@ -1175,19 +1225,20 @@ async function startServer() {
       }
     };
 
+    const primaryPort = cfg.isGmailHost && preferredGmailPort ? preferredGmailPort : cfg.smtpPort;
     try {
-      await attemptSend(cfg.smtpPort);
+      await attemptSend(primaryPort);
     } catch (primaryErr: any) {
       // On Gmail network/socket/timeout failure, automatically retry alternate TLS port (465 <-> 587)
       if (cfg.isGmailHost && isSmtpNetworkError(primaryErr)) {
-        const fallbackPort = cfg.smtpPort === 465 ? 587 : 465;
+        const fallbackPort = primaryPort === 465 ? 587 : 465;
         try {
           await attemptSend(fallbackPort);
           return;
         } catch (fallbackErr: any) {
           (fallbackErr as any).smtpMeta = {
             host: cfg.smtpHost,
-            port: `${cfg.smtpPort}->${fallbackPort}`,
+            port: `${primaryPort}->${fallbackPort}`,
             userSource: cfg.userSource,
             passSource: cfg.passSource,
             isLegacyHostingerHost: cfg.isLegacyHostingerHost,
@@ -1197,7 +1248,7 @@ async function startServer() {
       }
       (primaryErr as any).smtpMeta = {
         host: cfg.smtpHost,
-        port: cfg.smtpPort,
+        port: primaryPort,
         userSource: cfg.userSource,
         passSource: cfg.passSource,
         isLegacyHostingerHost: cfg.isLegacyHostingerHost,
@@ -1500,6 +1551,14 @@ async function startServer() {
         );
       }
 
+      // Fail fast synchronously if SMTP credentials are not configured
+      const smtpCfg = resolveSmtpConfig();
+      if (!smtpCfg.smtpHost || !smtpCfg.smtpUser || !smtpCfg.smtpPassword) {
+        return res.status(503).json({
+          error: 'Gmail SMTP configuration missing (set GMAIL_USER or SMTP_USER, and GMAIL_APP_PASSWORD or SMTP_PASS)',
+        });
+      }
+
       const otpCode = crypto.randomInt(100000, 1000000).toString();
       const now = Date.now();
       const challenge: PendingAuthChallenge = {
@@ -1513,22 +1572,38 @@ async function startServer() {
         lastSentAt: now,
         sealedPayload,
         userId,
+        deliveryStatus: 'sending',
       };
 
       pendingAuthChallenges.set(challengeId, challenge);
 
-      try {
-        await sendAuthCodeEmail(cleanEmail, otpCode, mode);
-      } catch (mailErr: any) {
-        pendingAuthChallenges.delete(challengeId);
-        const meta = mailErr?.smtpMeta || {};
-        console.warn(`[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`, String(mailErr?.message || ''));
-        const formatted = formatSmtpDeliveryError(
-          mailErr,
-          'Failed to send verification code email. Please check Gmail SMTP configuration and try again.'
-        );
-        return res.status(formatted.status).json({ error: formatted.message });
-      }
+      // Dispatch email asynchronously so the user reaches the code screen immediately
+      setImmediate(() => {
+        sendAuthCodeEmail(cleanEmail, otpCode, mode)
+          .then(() => {
+            const current = pendingAuthChallenges.get(challengeId);
+            if (current && current.lastSentAt === now) {
+              current.deliveryStatus = 'sent';
+              current.deliveryError = undefined;
+            }
+          })
+          .catch((mailErr: any) => {
+            const meta = mailErr?.smtpMeta || {};
+            console.warn(
+              `[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
+              String(mailErr?.message || '')
+            );
+            const formatted = formatSmtpDeliveryError(
+              mailErr,
+              'Failed to send verification code email. Please check Gmail SMTP configuration and try again.'
+            );
+            const current = pendingAuthChallenges.get(challengeId);
+            if (current && current.lastSentAt === now) {
+              current.deliveryStatus = 'failed';
+              current.deliveryError = formatted.message;
+            }
+          });
+      });
 
       return res.json({
         success: true,
@@ -1536,11 +1611,32 @@ async function startServer() {
         mode,
         email: cleanEmail,
         expiresInSeconds: 600,
+        delivery: 'sending',
       });
     } catch (err: any) {
       console.error('Auth request-code error:', err?.message || err);
       return res.status(500).json({ error: safeErrorMessage(err, 'Failed to initiate verification code') });
     }
+  });
+
+  // Auth Step 1a: Lightweight status check for async OTP email delivery (zero PII/tokens exposed)
+  app.get('/api/auth/challenge-status/:challengeId', authCodeStatusLimiter, (req, res) => {
+    const { challengeId } = req.params;
+    res.set('Cache-Control', 'no-store');
+    if (!isValidUuid(challengeId)) {
+      return res.status(400).json({ error: 'Invalid verification session.' });
+    }
+    const challenge = pendingAuthChallenges.get(challengeId);
+    if (!challenge || Date.now() > challenge.expiresAt) {
+      pendingAuthChallenges.delete(challengeId);
+      return res.status(404).json({ error: 'Verification session expired.' });
+    }
+    return res.json({
+      status: challenge.deliveryStatus,
+      ...(challenge.deliveryStatus === 'failed' && challenge.deliveryError
+        ? { error: challenge.deliveryError }
+        : {}),
+    });
   });
 
   // Auth Step 1b: Resend 6-digit verification code
@@ -1574,12 +1670,40 @@ async function startServer() {
       challenge.resends += 1;
       challenge.lastSentAt = now;
       challenge.expiresAt = now + 10 * 60 * 1000;
+      challenge.deliveryStatus = 'sending';
+      challenge.deliveryError = undefined;
 
-      await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+      setImmediate(() => {
+        sendAuthCodeEmail(challenge.email, newCode, challenge.mode)
+          .then(() => {
+            const current = pendingAuthChallenges.get(challengeId);
+            if (current && current.lastSentAt === now) {
+              current.deliveryStatus = 'sent';
+              current.deliveryError = undefined;
+            }
+          })
+          .catch((err: any) => {
+            const meta = err?.smtpMeta || {};
+            console.warn(
+              `[Auth] Resend SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
+              String(err?.message || '')
+            );
+            const formatted = formatSmtpDeliveryError(
+              err,
+              'Failed to resend verification code email. Please check Gmail SMTP configuration and try again.'
+            );
+            const current = pendingAuthChallenges.get(challengeId);
+            if (current && current.lastSentAt === now) {
+              current.deliveryStatus = 'failed';
+              current.deliveryError = formatted.message;
+            }
+          });
+      });
 
       return res.json({
         success: true,
         expiresInSeconds: 600,
+        delivery: 'sending',
       });
     } catch (err: any) {
       const meta = err?.smtpMeta || {};
@@ -2141,6 +2265,9 @@ async function startServer() {
 
   server.on('listening', () => {
     console.log(`Server running on http://localhost:${PORT}`);
+    setImmediate(() => {
+      warmSmtpConnection();
+    });
     if (process.env.NODE_ENV !== 'production') {
       setImmediate(() => {
         ensureViteStarted();

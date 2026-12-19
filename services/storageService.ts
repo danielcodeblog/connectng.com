@@ -1,6 +1,7 @@
 import { Startup, ChatSession, Message, UserRole, CommunityPost, CommunityComment, Reaction, Meeting, BlogPost } from '../types';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { EncryptionService } from './encryptionService';
+import { safeHttpUrl } from '../lib/urlSafety';
 
 // Helper for UUIDs
 const generateUUID = () => {
@@ -188,12 +189,12 @@ export const StorageService = {
     recipientId?: string;
     to?: string;
     data?: Record<string, any>;
-  }) => {
+  }): Promise<{ ok: boolean; error?: string }> => {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const token = sessionData?.session?.access_token;
-      if (!token) return;
-      await fetch('/api/send-email', {
+      if (!token) return { ok: false, error: 'Missing authentication session' };
+      const res = await fetch('/api/send-email', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -201,8 +202,16 @@ export const StorageService = {
         },
         body: JSON.stringify(payload),
       });
-    } catch (e) {
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        const message = body?.error || `Email endpoint returned HTTP ${res.status}`;
+        console.warn('Notification email delivery failed:', message);
+        return { ok: false, error: message };
+      }
+      return { ok: true };
+    } catch (e: any) {
       console.error("Failed to send notification email:", e);
+      return { ok: false, error: e?.message || 'Network error while sending email' };
     }
   },
 
@@ -2348,153 +2357,201 @@ export const StorageService = {
       } catch (e) { return []; }
   },
 
-  createMeeting: async (meeting: Partial<Meeting>) => {
+  createMeeting: async (meeting: Partial<Meeting>): Promise<{ emailWarning?: string }> => {
       await StorageService.init();
-      if (_isMock) return;
-      try {
-          const user = await getAuthenticatedUser();
-          if (!user) throw new Error("User not authenticated");
-          
-          const startTime = new Date(meeting.date!);
-          const endTime = new Date(startTime.getTime() + (meeting.duration || 30) * 60000);
+      if (_isMock) return {};
+      const user = await getAuthenticatedUser();
+      if (!user) throw new Error("You must be signed in to schedule a call.");
 
-          const { data: myProfile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
-          
-          // Determine who is the investor and who is the startup
-          // This assumes meeting.guestName/Email/Avatar refers to the OTHER party
-          // We need a targetId for the other party. Let's assume it's passed in some way or we have to infer it.
-          // For now, let's just use the user.id as one of them and a dummy for the other if not provided.
-          // Actually, the Meeting interface doesn't have targetId. 
-          // Let's assume the caller provides startup_id and investor_id in the meeting object if they want it to be precise.
-          
-          const payload: any = {
-              user_id: user.id,
-              title: meeting.title,
-              guest_name: meeting.guestName,
-              guest_email: meeting.guestEmail,
-              guest_avatar: meeting.guestAvatar,
-              start_time: meeting.date,
-              end_time: endTime.toISOString(),
-              duration: meeting.duration,
-              type: meeting.type,
-              status: meeting.status || 'confirmed',
-              meeting_link: meeting.meetingLink
-          };
+      if (!meeting.date) throw new Error("Please select a date and time for this call.");
+      const startTime = new Date(meeting.date);
+      if (Number.isNaN(startTime.getTime())) {
+          throw new Error("Invalid meeting date or time. Please choose a valid slot.");
+      }
+      const duration = Number(meeting.duration) > 0 ? Number(meeting.duration) : 30;
+      const endTime = new Date(startTime.getTime() + duration * 60000);
+      const cleanEmail = meeting.guestEmail ? meeting.guestEmail.trim().toLowerCase() : '';
+      const rawLink = meeting.meetingLink ? meeting.meetingLink.trim() : '';
+      const normalizedLink = rawLink ? safeHttpUrl(rawLink) : null;
+      if (rawLink && !normalizedLink) {
+          throw new Error("Meeting link must be a valid http or https URL.");
+      }
 
-          if (myProfile?.role === 'INVESTOR') {
-              payload.investor_id = user.id;
-              payload.startup_id = (meeting as any).targetId || user.id;
-          } else {
-              payload.startup_id = user.id;
-              payload.investor_id = (meeting as any).targetId || user.id;
+      const { data: myProfile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      const payload: Record<string, any> = {
+          user_id: user.id,
+          title: (meeting.title || '').trim(),
+          guest_name: (meeting.guestName || 'Guest').trim(),
+          guest_email: cleanEmail || null,
+          guest_avatar: meeting.guestAvatar || null,
+          start_time: startTime.toISOString(),
+          end_time: endTime.toISOString(),
+          duration,
+          type: meeting.type || 'Video',
+          status: meeting.status || 'confirmed',
+          meeting_link: normalizedLink || null
+      };
+
+      const targetId = (meeting as any).targetId;
+      if (myProfile?.role === 'INVESTOR') {
+          payload.investor_id = user.id;
+          payload.startup_id = targetId || user.id;
+      } else {
+          payload.startup_id = user.id;
+          payload.investor_id = targetId || user.id;
+      }
+
+      const optionalCols = ['investor_id', 'startup_id', 'meeting_link', 'guest_avatar', 'guest_email', 'end_time', 'duration', 'status', 'type'];
+      let activePayload = { ...payload };
+      let lastError: any = null;
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+          const { error } = await supabase.from('meetings').insert(activePayload);
+          if (!error) {
+              lastError = null;
+              break;
           }
-
-          let { error } = await supabase.from('meetings').insert(payload);
-          
-          if (error && error.message.includes('column') && (error.message.includes('investor_id') || error.message.includes('startup_id'))) {
-              console.warn("Retrying meeting insert without investor_id/startup_id columns");
-              const safePayload = { ...payload };
-              delete safePayload.investor_id;
-              delete safePayload.startup_id;
-              const retry = await supabase.from('meetings').insert(safePayload);
-              error = retry.error;
+          lastError = error;
+          const msg = String(error.message || '');
+          const missingMatch = optionalCols.find(
+              (col) => col in activePayload && msg.toLowerCase().includes(col) && (msg.toLowerCase().includes('column') || msg.toLowerCase().includes('schema cache'))
+          );
+          if (missingMatch) {
+              console.warn(`Retrying meeting insert without missing column: ${missingMatch}`);
+              delete activePayload[missingMatch];
+              if (missingMatch === 'investor_id') delete activePayload.startup_id;
+              if (missingMatch === 'startup_id') delete activePayload.investor_id;
+              continue;
           }
+          break;
+      }
 
-          if (error) {
-              handleSupabaseError(error, 'createMeeting');
-              throw error;
-          }
+      if (lastError) {
+          handleSupabaseError(lastError, 'createMeeting');
+          throw new Error(lastError.message || 'Could not save meeting. Please try again.');
+      }
 
-          // Send Email Notification if requested (implied by guestEmail presence)
-          if (meeting.guestEmail) {
-              const profile = await StorageService.getUserProfile(user.id);
-              const userName = profile?.name || "User";
-              const formattedDate = new Date(meeting.date!).toLocaleString();
-              
-              StorageService.sendNotificationEmail({
-                  type: 'meeting_scheduled',
-                  to: meeting.guestEmail,
-                  data: {
-                      guestName: meeting.guestName,
-                      organizerName: userName,
-                      title: meeting.title,
-                      formattedDate,
-                      meetingType: meeting.type,
-                      meetingLink: meeting.meetingLink
-                  }
-              }).catch(e => console.error("Email send background failed:", e));
-          }
-      } catch (e) { 
-          if (!handleSupabaseError(e, 'createMeeting')) {
-              throw e;
+      if (cleanEmail) {
+          const profile = await StorageService.getUserProfile(user.id).catch(() => null);
+          const userName = profile?.name || "User";
+          const formattedDate = startTime.toLocaleString();
+
+          const emailRes = await StorageService.sendNotificationEmail({
+              type: 'meeting_scheduled',
+              to: cleanEmail,
+              data: {
+                  guestName: meeting.guestName || 'Guest',
+                  organizerName: userName,
+                  title: payload.title,
+                  formattedDate,
+                  meetingType: payload.type,
+                  meetingLink: normalizedLink || undefined
+              }
+          });
+          if (!emailRes.ok) {
+              return { emailWarning: emailRes.error || 'Email invite could not be sent.' };
           }
       }
+      return {};
   },
 
-  updateMeeting: async (id: string, meeting: Partial<Meeting>) => {
+  updateMeeting: async (id: string, meeting: Partial<Meeting>): Promise<{ emailWarning?: string }> => {
       await StorageService.init();
-      if (_isMock) return;
-      try {
-          const startTime = new Date(meeting.date!);
-          const endTime = new Date(startTime.getTime() + (meeting.duration || 30) * 60000);
+      if (_isMock) return {};
+      if (!meeting.date) throw new Error("Please select a date and time for this call.");
+      const startTime = new Date(meeting.date);
+      if (Number.isNaN(startTime.getTime())) {
+          throw new Error("Invalid meeting date or time. Please choose a valid slot.");
+      }
+      const duration = Number(meeting.duration) > 0 ? Number(meeting.duration) : 30;
+      const endTime = new Date(startTime.getTime() + duration * 60000);
+      const cleanEmail = meeting.guestEmail ? meeting.guestEmail.trim().toLowerCase() : '';
+      const rawLink = meeting.meetingLink ? meeting.meetingLink.trim() : '';
+      const normalizedLink = rawLink ? safeHttpUrl(rawLink) : null;
+      if (rawLink && !normalizedLink) {
+          throw new Error("Meeting link must be a valid http or https URL.");
+      }
 
-          const { error } = await supabase.from('meetings').update({
-              title: meeting.title,
-              guest_name: meeting.guestName,
-              guest_email: meeting.guestEmail,
-              guest_avatar: meeting.guestAvatar,
-              start_time: meeting.date,
-              end_time: endTime.toISOString(),
-              duration: meeting.duration,
-              type: meeting.type
-          }).eq('id', id);
-          if (error) {
-              handleSupabaseError(error, 'updateMeeting');
-              throw error;
-          }
+      const updatePayload: Record<string, any> = {
+          title: (meeting.title || '').trim(),
+          guest_name: (meeting.guestName || 'Guest').trim(),
+          guest_email: cleanEmail || null,
+          guest_avatar: meeting.guestAvatar || null,
+          start_time: startTime.toISOString(),
+          end_time: endTime.toISOString(),
+          duration,
+          type: meeting.type || 'Video',
+          meeting_link: normalizedLink || null
+      };
 
-          // Send Email Update if guestEmail is present
-          if (meeting.guestEmail) {
-             const user = await getAuthenticatedUser();
-             const uid = user?.id;
-             if (uid) {
-                const profile = await StorageService.getUserProfile(uid);
-                const userName = profile?.name || "User";
-                const formattedDate = new Date(meeting.date!).toLocaleString();
-                
-                StorageService.sendNotificationEmail({
-                    type: 'meeting_updated',
-                    to: meeting.guestEmail,
-                    data: {
-                        guestName: meeting.guestName,
-                        organizerName: userName,
-                        title: meeting.title,
-                        formattedDate,
-                        meetingType: meeting.type
-                    }
-                }).catch(e => console.error("Email update send background failed:", e));
-             }
+      const optionalCols = ['meeting_link', 'guest_avatar', 'guest_email', 'end_time', 'duration', 'type'];
+      let activePayload = { ...updatePayload };
+      let lastError: any = null;
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+          const { error } = await supabase.from('meetings').update(activePayload).eq('id', id);
+          if (!error) {
+              lastError = null;
+              break;
           }
-      } catch (e) { 
-          if (!handleSupabaseError(e, 'updateMeeting')) {
-              throw e;
+          lastError = error;
+          const msg = String(error.message || '');
+          const missingMatch = optionalCols.find(
+              (col) => col in activePayload && msg.toLowerCase().includes(col) && (msg.toLowerCase().includes('column') || msg.toLowerCase().includes('schema cache'))
+          );
+          if (missingMatch) {
+              console.warn(`Retrying meeting update without missing column: ${missingMatch}`);
+              delete activePayload[missingMatch];
+              continue;
+          }
+          break;
+      }
+
+      if (lastError) {
+          handleSupabaseError(lastError, 'updateMeeting');
+          throw new Error(lastError.message || 'Could not update meeting. Please try again.');
+      }
+
+      if (cleanEmail) {
+          const user = await getAuthenticatedUser();
+          const uid = user?.id;
+          if (uid) {
+              const profile = await StorageService.getUserProfile(uid).catch(() => null);
+              const userName = profile?.name || "User";
+              const formattedDate = startTime.toLocaleString();
+
+              const emailRes = await StorageService.sendNotificationEmail({
+                  type: 'meeting_updated',
+                  to: cleanEmail,
+                  data: {
+                      guestName: meeting.guestName || 'Guest',
+                      organizerName: userName,
+                      title: updatePayload.title,
+                      formattedDate,
+                      meetingType: updatePayload.type,
+                      meetingLink: normalizedLink || undefined
+                  }
+              });
+              if (!emailRes.ok) {
+                  return { emailWarning: emailRes.error || 'Email update could not be sent.' };
+              }
           }
       }
+      return {};
   },
 
   deleteMeeting: async (id: string) => {
       await StorageService.init();
       if (_isMock) return;
-      try { 
-          const { error } = await supabase.from('meetings').delete().eq('id', id); 
-          if (error) {
-              handleSupabaseError(error, 'deleteMeeting');
-              throw error;
-          }
-      } catch(e) { 
-          if (!handleSupabaseError(e, 'deleteMeeting')) {
-              throw e;
-          }
+      const { error } = await supabase.from('meetings').delete().eq('id', id);
+      if (error) {
+          handleSupabaseError(error, 'deleteMeeting');
+          throw new Error(error.message || 'Could not delete meeting. Please try again.');
       }
   },
 

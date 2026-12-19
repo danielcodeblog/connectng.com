@@ -11,8 +11,8 @@ import { Button } from './components/Button';
 import { StorageService } from './services/storageService';
 import { supabase } from './services/supabaseClient';
 import LandingSite from './components/LandingSite';
-import FounderDashboard from './components/founderdashboard';
-import SwipeDeck from './components/swipedeck';
+import FounderDashboard, { clearFounderDashboardCache } from './components/founderdashboard';
+import SwipeDeck, { clearSwipeDeckCache } from './components/swipedeck';
 import ChatInterface from './components/ChatInterface';
 import CommunityFeed from './components/communityfeed';
 import AuthScreen from './components/AuthScreen';
@@ -176,6 +176,12 @@ const App = () => {
     const cachedRole = localStorage.getItem('connectup_cached_role') as UserRole;
     if (cachedRole === UserRole.FOUNDER || cachedRole === UserRole.INVESTOR) return cachedRole;
     return UserRole.INVESTOR;
+  });
+  const [isRoleResolved, setIsRoleResolved] = useState<boolean>(() => {
+    const pathname = window.location.pathname.toLowerCase();
+    if (pathname === '/founders' || pathname === '/founder' || pathname === '/investor' || pathname === '/investors') return true;
+    const cachedRole = localStorage.getItem('connectup_cached_role') as UserRole;
+    return cachedRole === UserRole.FOUNDER || cachedRole === UserRole.INVESTOR;
   });
   const [verifiedAdmin, setVerifiedAdmin] = useState<boolean>(false);
   const [currentView, setCurrentView] = useState<string>(() => {
@@ -550,7 +556,8 @@ const App = () => {
             return;
           }
           setCurrentUserId(sessionData.session.user.id);
-          const isAdmin = (await StorageService.checkUserRole(sessionData.session.user.id)) === UserRole.ADMIN;
+          const dbRole = await StorageService.checkUserRole(sessionData.session.user.id);
+          const isAdmin = dbRole === UserRole.ADMIN;
           setVerifiedAdmin(isAdmin);
           const pathname = window.location.pathname.toLowerCase();
           const hash = window.location.hash.toLowerCase();
@@ -559,9 +566,13 @@ const App = () => {
           if (isAdmin && isAdminRequested) {
             setRole(UserRole.ADMIN);
             setCurrentView('admin');
+          } else if (dbRole) {
+            setRole(dbRole);
           }
+          setIsRoleResolved(true);
         } catch (e) {
           console.error("Background session check exception:", e);
+          setIsRoleResolved(true);
         }
       }
     };
@@ -673,6 +684,7 @@ const App = () => {
         if (currentProfile.role && currentProfile.role !== role) {
            setRole(currentProfile.role);
         }
+        setIsRoleResolved(true);
 
         if (currentProfile.isDeactivated !== undefined || currentProfile.isActive !== undefined) {
            setIsAccountDeactivated(currentProfile.isDeactivated || currentProfile.isActive === false || false);
@@ -845,6 +857,7 @@ const App = () => {
 
         if (userRole) {
           setRole(userRole);
+          setIsRoleResolved(true);
           if (sessionData.session.user.email) {
             setUserProfile(prev => ({ ...prev, email: sessionData.session.user.email, role: userRole }));
           }
@@ -899,6 +912,7 @@ const App = () => {
 
   const handleAuthComplete = useCallback(async (selectedRole: UserRole, email?: string) => {
     setRole(selectedRole);
+    setIsRoleResolved(true);
     setVerifiedAdmin(selectedRole === UserRole.ADMIN);
     if (email) {
       setUserProfile(prev => ({ ...prev, email }));
@@ -929,8 +943,11 @@ const App = () => {
       console.warn("Sign out warning:", e);
     }
     // RESET STATE & CREDENTIALS TO PREVENT SESSION/PROFILE RESIDUE
+    clearFounderDashboardCache();
+    clearSwipeDeckCache();
     setCurrentUserId(null);
     setVerifiedAdmin(false);
+    setIsRoleResolved(false);
     localStorage.removeItem('connectup_logged_in');
     localStorage.removeItem('connectup_cached_profile');
     localStorage.removeItem('connectup_cached_role');
@@ -957,8 +974,11 @@ const App = () => {
           const success = await StorageService.deleteAccount();
           if (success) {
               // RESET STATE
+              clearFounderDashboardCache();
+              clearSwipeDeckCache();
               setCurrentUserId(null);
               setVerifiedAdmin(false);
+              setIsRoleResolved(false);
               localStorage.removeItem('connectup_logged_in');
               localStorage.removeItem('connectup_cached_profile');
               localStorage.removeItem('connectup_cached_role');
@@ -1446,6 +1466,9 @@ const App = () => {
     }
     
     if (currentView === 'home') {
+        if (!isRoleResolved) {
+            return <div className="h-screen w-full bg-zinc-50/70 dark:bg-zinc-950" />;
+        }
         return role === UserRole.INVESTOR ? (
             <SwipeDeck onMatch={handleMatch} userProfile={userProfile} /> 
         ) : ( 
@@ -1565,6 +1588,10 @@ const App = () => {
 
 
 
+    if (!isRoleResolved) {
+        return <div className="h-screen w-full bg-zinc-50/70 dark:bg-zinc-950" />;
+    }
+
     return role === UserRole.INVESTOR ? (
         <SwipeDeck onMatch={handleMatch} userProfile={userProfile} /> 
     ) : ( 
@@ -1582,6 +1609,7 @@ const App = () => {
   }, [
       currentView, 
       role, 
+      isRoleResolved,
       userProfile, 
       activeStartupIdForChat, 
       chatSounds, 

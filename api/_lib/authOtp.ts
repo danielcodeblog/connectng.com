@@ -21,6 +21,7 @@ async function getNodemailer(): Promise<typeof import('nodemailer')> {
 }
 
 const cachedSmtpTransporters = new Map<string, any>();
+let preferredGmailPort: number | null = null;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isValidUuid = (value: unknown): value is string =>
@@ -472,11 +473,12 @@ export const formatSmtpDeliveryError = (err: any, fallback: string): { status: n
   return { status: 502, message: fallback };
 };
 
-export const sendAuthCodeEmail = async (
-  targetEmail: string,
-  code: string,
-  mode: 'signin' | 'signup'
-) => {
+export const sendSmtpEmail = async (opts: {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}) => {
   const cfg = resolveSmtpConfig();
   if (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassword) {
     const cfgErr = new Error(
@@ -486,6 +488,81 @@ export const sendAuthCodeEmail = async (
     throw cfgErr;
   }
 
+  const nodemailer = await getNodemailer();
+  const attemptSend = async (port: number) => {
+    const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
+    let transporter = cachedSmtpTransporters.get(poolKey);
+    if (!transporter) {
+      transporter = nodemailer.createTransport({
+        pool: true,
+        maxConnections: 3,
+        maxMessages: 100,
+        host: cfg.smtpHost,
+        port,
+        secure: port === 465,
+        requireTLS: port === 587,
+        connectionTimeout: 3500,
+        greetingTimeout: 3500,
+        socketTimeout: 7000,
+        auth: {
+          user: cfg.smtpUser,
+          pass: cfg.smtpPassword,
+        },
+      });
+      cachedSmtpTransporters.set(poolKey, transporter);
+    }
+    try {
+      await transporter.sendMail({
+        from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
+        to: opts.to,
+        subject: opts.subject,
+        text: opts.text,
+        html: opts.html,
+      });
+      if (cfg.isGmailHost) preferredGmailPort = port;
+    } catch (sendErr) {
+      cachedSmtpTransporters.delete(poolKey);
+      try { transporter.close?.(); } catch { /* ignore */ }
+      throw sendErr;
+    }
+  };
+
+  const primaryPort = cfg.isGmailHost && preferredGmailPort ? preferredGmailPort : cfg.smtpPort;
+  try {
+    await attemptSend(primaryPort);
+  } catch (primaryErr: any) {
+    if (cfg.isGmailHost && isSmtpNetworkError(primaryErr)) {
+      const fallbackPort = primaryPort === 465 ? 587 : 465;
+      try {
+        await attemptSend(fallbackPort);
+        return;
+      } catch (fallbackErr: any) {
+        (fallbackErr as any).smtpMeta = {
+          host: cfg.smtpHost,
+          port: `${primaryPort}->${fallbackPort}`,
+          userSource: cfg.userSource,
+          passSource: cfg.passSource,
+          isLegacyHostingerHost: cfg.isLegacyHostingerHost,
+        };
+        throw fallbackErr;
+      }
+    }
+    (primaryErr as any).smtpMeta = {
+      host: cfg.smtpHost,
+      port: primaryPort,
+      userSource: cfg.userSource,
+      passSource: cfg.passSource,
+      isLegacyHostingerHost: cfg.isLegacyHostingerHost,
+    };
+    throw primaryErr;
+  }
+};
+
+export const sendAuthCodeEmail = async (
+  targetEmail: string,
+  code: string,
+  mode: 'signin' | 'signup'
+) => {
   const actionLabel = mode === 'signup' ? 'complete your registration' : 'sign in to your account';
   const subject = 'Your ConnectUp Verification Code';
   const text = `Your ConnectUp verification code is: ${code}\n\nEnter this 6-digit code to ${actionLabel}. It expires in 10 minutes.\n\nIf you did not request this code, you can safely ignore this email.`;
@@ -502,70 +579,10 @@ export const sendAuthCodeEmail = async (
     <p style="margin: 0; font-size: 12px; color: #a1a1aa;">If you didn't request this, you can safely ignore this email.</p>
   </div>`;
 
-  const nodemailer = await getNodemailer();
-  const attemptSend = async (port: number) => {
-    const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
-    let transporter = cachedSmtpTransporters.get(poolKey);
-    if (!transporter) {
-      transporter = nodemailer.createTransport({
-        pool: true,
-        maxConnections: 3,
-        maxMessages: 100,
-        host: cfg.smtpHost,
-        port,
-        secure: port === 465,
-        requireTLS: port === 587,
-        connectionTimeout: 5000,
-        greetingTimeout: 5000,
-        socketTimeout: 9000,
-        auth: {
-          user: cfg.smtpUser,
-          pass: cfg.smtpPassword,
-        },
-      });
-      cachedSmtpTransporters.set(poolKey, transporter);
-    }
-    try {
-      await transporter.sendMail({
-        from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
-        to: targetEmail,
-        subject,
-        text,
-        html,
-      });
-    } catch (sendErr) {
-      cachedSmtpTransporters.delete(poolKey);
-      try { transporter.close?.(); } catch { /* ignore */ }
-      throw sendErr;
-    }
-  };
-
-  try {
-    await attemptSend(cfg.smtpPort);
-  } catch (primaryErr: any) {
-    if (cfg.isGmailHost && isSmtpNetworkError(primaryErr)) {
-      const fallbackPort = cfg.smtpPort === 465 ? 587 : 465;
-      try {
-        await attemptSend(fallbackPort);
-        return;
-      } catch (fallbackErr: any) {
-        (fallbackErr as any).smtpMeta = {
-          host: cfg.smtpHost,
-          port: `${cfg.smtpPort}->${fallbackPort}`,
-          userSource: cfg.userSource,
-          passSource: cfg.passSource,
-          isLegacyHostingerHost: cfg.isLegacyHostingerHost,
-        };
-        throw fallbackErr;
-      }
-    }
-    (primaryErr as any).smtpMeta = {
-      host: cfg.smtpHost,
-      port: cfg.smtpPort,
-      userSource: cfg.userSource,
-      passSource: cfg.passSource,
-      isLegacyHostingerHost: cfg.isLegacyHostingerHost,
-    };
-    throw primaryErr;
-  }
+  await sendSmtpEmail({
+    to: targetEmail,
+    subject,
+    text,
+    html,
+  });
 };

@@ -1262,7 +1262,10 @@ async function startServer() {
     try {
       const { type, recipientId, to, data } = req.body || {};
       const user = (req as any).user;
+      const authHeader = String(req.headers?.authorization || '');
+      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
       const adminSupabase = getAdminSupabase();
+      const dbSupabase = adminSupabase || getUserScopedSupabase(bearerToken);
 
       const allowedTypes = ['comment', 'message', 'meeting_scheduled', 'meeting_updated'];
       if (!type || typeof type !== 'string' || !allowedTypes.includes(type)) {
@@ -1272,8 +1275,11 @@ async function startServer() {
       let cleanTo = '';
       const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
 
-      if (!adminSupabase || !isValidUuid(user?.id)) {
-        return res.status(500).json({ error: 'Database service unavailable' });
+      if (!dbSupabase || !isValidUuid(user?.id)) {
+        return res.status(503).json({
+          error:
+            'Database service unavailable: set VITE_SUPABASE_URL and either SUPABASE_SERVICE_ROLE_KEY or VITE_SUPABASE_ANON_KEY on your server environment.',
+        });
       }
 
       if (type === 'comment' || type === 'message') {
@@ -1282,7 +1288,7 @@ async function startServer() {
         }
 
         if (type === 'message') {
-          const { data: sharedChat } = await adminSupabase
+          const { data: sharedChat } = await dbSupabase
             .from('chats')
             .select('id')
             .or(`and(startup_id.eq.${user.id},investor_id.eq.${recipientId}),and(startup_id.eq.${recipientId},investor_id.eq.${user.id})`)
@@ -1296,7 +1302,7 @@ async function startServer() {
           if (!isValidUuid(postId)) {
             return res.status(400).json({ error: 'Valid postId is required for comment notifications' });
           }
-          const { data: postRow } = await adminSupabase
+          const { data: postRow } = await dbSupabase
             .from('community_posts')
             .select('id, author_id, user_id')
             .eq('id', postId)
@@ -1305,7 +1311,7 @@ async function startServer() {
           if (!postRow || postOwner !== recipientId) {
             return res.status(403).json({ error: 'Target recipient does not match post author' });
           }
-          const { data: commentRow } = await adminSupabase
+          const { data: commentRow } = await dbSupabase
             .from('community_comments')
             .select('id')
             .eq('post_id', postId)
@@ -1317,12 +1323,17 @@ async function startServer() {
           }
         }
 
-        const { data: recipientProfile } = await adminSupabase
+        const { data: recipientProfile } = await dbSupabase
           .from('profiles')
           .select('email')
           .eq('id', recipientId)
           .maybeSingle();
         if (!recipientProfile?.email) {
+          if (!adminSupabase) {
+            return res.status(503).json({
+              error: 'Server requires SUPABASE_SERVICE_ROLE_KEY to look up another member email for notifications.',
+            });
+          }
           return res.status(404).json({ error: 'Recipient email not found' });
         }
         cleanTo = String(recipientProfile.email).trim().toLowerCase();
@@ -1332,11 +1343,31 @@ async function startServer() {
           return res.status(400).json({ error: 'Valid recipient email address is required' });
         }
         cleanTo = to.trim().toLowerCase();
-        const { data: callerMeetings } = await adminSupabase
+        const isMissingColErr = (err: any) => {
+          const msg = String(err?.message || '').toLowerCase();
+          return Boolean(err && (msg.includes('column') || msg.includes('schema cache')));
+        };
+        const { data: callerMeetings, error: meetingsErr } = await dbSupabase
           .from('meetings')
           .select('id, guest_email')
           .or(`user_id.eq.${user.id},startup_id.eq.${user.id},investor_id.eq.${user.id}`);
-        const hasVerifiedMeeting = Array.isArray(callerMeetings) && callerMeetings.some(
+        let meetingRows = callerMeetings;
+        if (isMissingColErr(meetingsErr)) {
+          const fallbackUserId = await dbSupabase
+            .from('meetings')
+            .select('id, guest_email')
+            .eq('user_id', user.id);
+          if (!isMissingColErr(fallbackUserId.error)) {
+            meetingRows = fallbackUserId.data;
+          } else {
+            const fallbackParticipants = await dbSupabase
+              .from('meetings')
+              .select('id, guest_email')
+              .or(`startup_id.eq.${user.id},investor_id.eq.${user.id}`);
+            meetingRows = fallbackParticipants.data;
+          }
+        }
+        const hasVerifiedMeeting = Array.isArray(meetingRows) && meetingRows.some(
           (m: any) => String(m.guest_email || '').trim().toLowerCase() === cleanTo
         );
         if (!hasVerifiedMeeting) {

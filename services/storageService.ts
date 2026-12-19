@@ -2437,6 +2437,9 @@ export const StorageService = {
       }
 
       if (cleanEmail) {
+          if (!('guest_email' in activePayload)) {
+              return { emailWarning: 'Meeting saved, but your database meetings table is missing the guest_email column needed for invites.' };
+          }
           const profile = await StorageService.getUserProfile(user.id).catch(() => null);
           const userName = profile?.name || "User";
           const formattedDate = startTime.toLocaleString();
@@ -2518,6 +2521,9 @@ export const StorageService = {
       }
 
       if (cleanEmail) {
+          if (!('guest_email' in activePayload)) {
+              return { emailWarning: 'Meeting updated, but your database meetings table is missing the guest_email column needed for invites.' };
+          }
           const user = await getAuthenticatedUser();
           const uid = user?.id;
           if (uid) {

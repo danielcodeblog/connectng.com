@@ -102,7 +102,21 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   // Calendar State
   const [meetings, setMeetings] = useState<Meeting[]>(() => (hasCachedDashboard && founderDashboardCache ? founderDashboardCache.meetings : []));
   const [calendarView, setCalendarView] = useState<'Weekly' | 'Monthly'>('Weekly');
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const syncClock = () => setNow(new Date());
+    const interval = setInterval(syncClock, 30000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncClock();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
   
   // Modal States
   const [isMeetingModalOpen, setIsMeetingModalOpen] = useState(false);
@@ -202,24 +216,41 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   };
 
   // --- Calendar Logic ---
+  const isSameCalendarDay = (a: Date, b: Date) =>
+    a.getDate() === b.getDate() &&
+    a.getMonth() === b.getMonth() &&
+    a.getFullYear() === b.getFullYear();
+
+  const isSelectedToday = isSameCalendarDay(selectedDate, now);
+
   const hasEventOnDay = (day: number, month: number, year: number) => {
     return meetings.some(m => {
       const d = new Date(m.date);
-      return d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
+      return !Number.isNaN(d.getTime()) && d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
     });
   };
 
+  const formatShortTime = (date: Date) =>
+    date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+  const formatTimeUntil = (targetMs: number, currentMs: number) => {
+    const diffMins = Math.max(1, Math.round((targetMs - currentMs) / 60000));
+    if (diffMins < 60) return `in ${diffMins}m`;
+    const hours = Math.floor(diffMins / 60);
+    const mins = diffMins % 60;
+    return mins > 0 ? `in ${hours}h ${mins}m` : `in ${hours}h`;
+  };
+
   const filteredMeetings = useMemo(() => {
-    return meetings.filter(m => {
-      const mDate = new Date(m.date);
-      return mDate.getDate() === selectedDate.getDate() &&
-             mDate.getMonth() === selectedDate.getMonth() &&
-             mDate.getFullYear() === selectedDate.getFullYear();
-    }).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    return meetings
+      .filter(m => {
+        const mDate = new Date(m.date);
+        return !Number.isNaN(mDate.getTime()) && isSameCalendarDay(mDate, selectedDate);
+      })
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   }, [meetings, selectedDate]);
 
   const calendarDates = useMemo(() => {
-    const today = new Date();
     const dates = [];
     const start = new Date(selectedDate);
     start.setDate(selectedDate.getDate() - selectedDate.getDay());
@@ -231,7 +262,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
       const yearNum = d.getFullYear();
       const eventCount = meetings.filter(m => {
         const md = new Date(m.date);
-        return md.getDate() === dayNum && md.getMonth() === monthNum && md.getFullYear() === yearNum;
+        return !Number.isNaN(md.getTime()) && md.getDate() === dayNum && md.getMonth() === monthNum && md.getFullYear() === yearNum;
       }).length;
 
       dates.push({
@@ -239,18 +270,12 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
         date: dayNum,
         fullDate: d,
         eventCount,
-        isToday:
-          dayNum === today.getDate() &&
-          monthNum === today.getMonth() &&
-          yearNum === today.getFullYear(),
-        active:
-          dayNum === selectedDate.getDate() &&
-          monthNum === selectedDate.getMonth() &&
-          yearNum === selectedDate.getFullYear()
+        isToday: isSameCalendarDay(d, now),
+        active: isSameCalendarDay(d, selectedDate)
       });
     }
     return dates;
-  }, [selectedDate, meetings]);
+  }, [selectedDate, meetings, now]);
 
   const monthData = useMemo(() => {
     const year = selectedDate.getFullYear();
@@ -266,8 +291,20 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
 
   // --- Modal Handlers ---
   const handleOpenAddMeeting = () => {
+    const currentNow = new Date();
     const defaultTime = new Date(selectedDate);
-    defaultTime.setHours(new Date().getHours() + 1, 0, 0, 0);
+    if (isSameCalendarDay(selectedDate, currentNow)) {
+      const nextHalfHour = new Date(currentNow);
+      const roundedMins = currentNow.getMinutes() < 30 ? 30 : 60;
+      nextHalfHour.setMinutes(roundedMins, 0, 0);
+      if (!isSameCalendarDay(nextHalfHour, currentNow)) {
+        defaultTime.setHours(23, 30, 0, 0);
+      } else {
+        defaultTime.setHours(nextHalfHour.getHours(), nextHalfHour.getMinutes(), 0, 0);
+      }
+    } else {
+      defaultTime.setHours(9, 0, 0, 0);
+    }
 
     setMeetingError(null);
     setMeetingForm({
@@ -298,6 +335,11 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
       setMeetingError('Please enter a subject and valid date/time.');
       return;
     }
+    const savedDate = new Date(meetingForm.date);
+    if (Number.isNaN(savedDate.getTime())) {
+      setMeetingError('Please choose a valid date and time.');
+      return;
+    }
     if (meetingForm.meetingLink?.trim() && !safeHttpUrl(meetingForm.meetingLink)) {
       setMeetingError('Call Room URL must be a valid http(s) link.');
       return;
@@ -314,6 +356,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
         ? await StorageService.updateMeeting(meetingForm.id, payload)
         : await StorageService.createMeeting(payload);
       await loadMeetings();
+      setSelectedDate(savedDate);
       setIsMeetingModalOpen(false);
       if (result?.emailWarning) {
         setMeetingNotice({
@@ -637,10 +680,22 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       <h3 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white leading-tight">
                         Schedule
                       </h3>
+                      <p className="text-[11px] font-medium text-zinc-400 tabular-nums leading-tight mt-0.5">
+                        {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}
+                      </p>
                     </div>
                   </div>
                   
                   <div className="flex items-center gap-2">
+                    {!isSelectedToday && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDate(new Date())}
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors cursor-pointer"
+                      >
+                        Today
+                      </button>
+                    )}
                     <div className="flex items-center bg-zinc-100 dark:bg-zinc-800 p-0.5 rounded-xl border border-zinc-200/50 dark:border-zinc-700/50">
                       <button 
                         type="button" 
@@ -737,8 +792,8 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                           {selectedDate.toLocaleString('default', { month: 'long', year: 'numeric' })}
                         </h4>
                         <div className="flex gap-1.5">
-                          <button type="button" onClick={() => { const d = new Date(selectedDate); d.setMonth(d.getMonth() - 1); setSelectedDate(d); }} className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"><IconWrapper icon={ArrowLeft01Icon} size={13} /></button>
-                          <button type="button" onClick={() => { const d = new Date(selectedDate); d.setMonth(d.getMonth() + 1); setSelectedDate(d); }} className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"><IconWrapper icon={ArrowRight01Icon} size={13} /></button>
+                          <button type="button" onClick={() => { const d = new Date(selectedDate); d.setDate(1); d.setMonth(d.getMonth() - 1); setSelectedDate(d); }} className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"><IconWrapper icon={ArrowLeft01Icon} size={13} /></button>
+                          <button type="button" onClick={() => { const d = new Date(selectedDate); d.setDate(1); d.setMonth(d.getMonth() + 1); setSelectedDate(d); }} className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"><IconWrapper icon={ArrowRight01Icon} size={13} /></button>
                         </div>
                       </div>
                       <div className="grid grid-cols-7 gap-y-1.5 text-center">
@@ -750,15 +805,22 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                           const isSelected = day === selectedDate.getDate() && 
                                            monthData.month === selectedDate.getMonth() && 
                                            monthData.year === selectedDate.getFullYear();
+                          const isDayToday = day === now.getDate() &&
+                                             monthData.month === now.getMonth() &&
+                                             monthData.year === now.getFullYear();
                           const hasEvent = hasEventOnDay(day, monthData.month, monthData.year);
                           return (
                             <div 
                               key={day} 
-                              onClick={() => { const d = new Date(selectedDate); d.setDate(day); setSelectedDate(d); }} 
+                              onClick={() => { setSelectedDate(new Date(monthData.year, monthData.month, day)); }} 
                               className="flex flex-col items-center justify-center cursor-pointer h-7 relative"
                             >
                               <div className={`w-6 h-6 flex items-center justify-center rounded-lg text-xs font-semibold transition-all ${
-                                isSelected ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100'
+                                isSelected
+                                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-sm'
+                                  : isDayToday
+                                    ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-300/80 dark:border-amber-500/40'
+                                    : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                               }`}>
                                 {day}
                               </div>
@@ -805,48 +867,121 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                     </div>
                   )}
                   
-                  {filteredMeetings.length > 0 ? filteredMeetings.map(m => (
-                    <div 
-                      key={m.id} 
-                      onClick={() => handleOpenEditMeeting(m)} 
-                      className="group relative flex items-center justify-between p-3.5 rounded-2xl border border-zinc-200/60 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 hover:bg-zinc-100/80 dark:hover:bg-zinc-800 transition-all cursor-pointer shadow-2xs"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="min-w-[55px] text-xs font-mono font-bold text-zinc-900 dark:text-white">
-                          {new Date(m.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </div>
-                        <div className="min-w-0">
-                          <h5 className="font-semibold text-xs sm:text-sm text-zinc-950 dark:text-white truncate">
-                            {m.title}
-                          </h5>
-                          {m.guestName && (
-                            <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                              with {m.guestName} {m.guestEmail ? `(${m.guestEmail})` : ''}
-                            </p>
-                          )}
-                        </div>
-                      </div>
+                  {filteredMeetings.length > 0 ? (() => {
+                    const nowMs = now.getTime();
+                    const firstUpcomingIdx = isSelectedToday
+                      ? filteredMeetings.findIndex(item => {
+                          const s = new Date(item.date).getTime();
+                          const dur = Number(item.duration) > 0 ? Number(item.duration) : 30;
+                          return s + dur * 60000 > nowMs;
+                        })
+                      : -1;
+                    const showDividerBefore = isSelectedToday && firstUpcomingIdx > 0 && new Date(filteredMeetings[firstUpcomingIdx].date).getTime() > nowMs;
+                    const showDividerAtEnd = isSelectedToday && firstUpcomingIdx === -1;
 
-                      <div className="flex items-center gap-2 shrink-0 ml-2">
-                        {safeHttpUrl(m.meetingLink) && (
-                          <a
-                            href={safeHttpUrl(m.meetingLink) || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-lg transition-colors flex items-center gap-1 shadow-2xs"
-                            title="Join room"
-                          >
-                            <span>Join</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
+                    return (
+                      <>
+                        {filteredMeetings.map((m, idx) => {
+                          const start = new Date(m.date);
+                          const durationMins = Number(m.duration) > 0 ? Number(m.duration) : 30;
+                          const end = new Date(start.getTime() + durationMins * 60000);
+                          const startMs = start.getTime();
+                          const endMs = end.getTime();
+                          const isLive = isSelectedToday && nowMs >= startMs && nowMs < endMs;
+                          const isPast = isSelectedToday && nowMs >= endMs;
+                          const isNextUp = isSelectedToday && idx === firstUpcomingIdx && startMs > nowMs;
+
+                          return (
+                            <React.Fragment key={m.id}>
+                              {showDividerBefore && idx === firstUpcomingIdx && (
+                                <div className="flex items-center gap-2 py-0.5 px-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                                  <div className="h-px flex-1 bg-amber-400/50" />
+                                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                                    Now · {formatShortTime(now)}
+                                  </span>
+                                </div>
+                              )}
+                              <div 
+                                onClick={() => handleOpenEditMeeting(m)} 
+                                className={`group relative flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer shadow-2xs ${
+                                  isLive
+                                    ? 'border-amber-400/80 dark:border-amber-500/60 bg-amber-50/70 dark:bg-amber-950/25'
+                                    : isPast
+                                      ? 'border-zinc-200/50 dark:border-zinc-800/70 bg-zinc-50/30 dark:bg-zinc-900/40 opacity-65 hover:opacity-100'
+                                      : 'border-zinc-200/60 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 hover:bg-zinc-100/80 dark:hover:bg-zinc-800'
+                                }`}
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="min-w-[68px] shrink-0 text-xs font-mono font-bold text-zinc-900 dark:text-white leading-tight tabular-nums">
+                                    <div>{formatShortTime(start)}</div>
+                                    <div className="text-[10px] font-medium text-zinc-400 mt-0.5">
+                                      {formatShortTime(end)}
+                                    </div>
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <h5 className={`font-semibold text-xs sm:text-sm truncate ${isPast ? 'text-zinc-600 dark:text-zinc-400 line-through decoration-zinc-300 dark:decoration-zinc-700' : 'text-zinc-950 dark:text-white'}`}>
+                                        {m.title}
+                                      </h5>
+                                      {isLive && (
+                                        <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 shrink-0">
+                                          Live
+                                        </span>
+                                      )}
+                                      {isPast && (
+                                        <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-400 shrink-0">
+                                          Done
+                                        </span>
+                                      )}
+                                      {isNextUp && (
+                                        <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                                          {formatTimeUntil(startMs, nowMs)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {m.guestName && (
+                                      <p className="text-[11px] text-zinc-400 truncate mt-0.5">
+                                        with {m.guestName} {m.guestEmail ? `(${m.guestEmail})` : ''}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0 ml-2">
+                                  {safeHttpUrl(m.meetingLink) && !isPast && (
+                                    <a
+                                      href={safeHttpUrl(m.meetingLink) || '#'}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-lg transition-colors flex items-center gap-1 shadow-2xs"
+                                      title="Join room"
+                                    >
+                                      <span>Join</span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  )}
+                                  <div className="text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors">
+                                    <IconWrapper icon={ArrowRight01Icon} size={14} />
+                                  </div>
+                                </div>
+                              </div>
+                            </React.Fragment>
+                          );
+                        })}
+                        {showDividerAtEnd && (
+                          <div className="flex items-center gap-2 py-0.5 px-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                            <div className="h-px flex-1 bg-amber-400/50" />
+                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 tabular-nums shrink-0">
+                              Now · {formatShortTime(now)}
+                            </span>
+                          </div>
                         )}
-                        <div className="text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white transition-colors">
-                          <IconWrapper icon={ArrowRight01Icon} size={14} />
-                        </div>
-                      </div>
-                    </div>
-                  )) : (
+                      </>
+                    );
+                  })() : (
                     <div className="flex flex-col items-center justify-center py-8 text-center bg-zinc-50/40 dark:bg-zinc-800/20 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800">
                       <IconWrapper icon={Calendar01Icon} size={20} className="text-zinc-300 dark:text-zinc-600 mb-1.5" />
                       <p className="text-xs font-medium text-zinc-500">No pitch calls scheduled for this date</p>
@@ -951,11 +1086,10 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val) {
-                          const currentD = meetingForm.date ? new Date(meetingForm.date) : new Date();
-                          const hours = String(currentD.getHours()).padStart(2, '0');
-                          const minutes = String(currentD.getMinutes()).padStart(2, '0');
+                          const parsedCurrent = meetingForm.date ? new Date(meetingForm.date) : new Date();
+                          const currentD = Number.isNaN(parsedCurrent.getTime()) ? new Date() : parsedCurrent;
                           const [yr, mn, dy] = val.split('-').map(Number);
-                          const newD = new Date(yr, mn - 1, dy, Number(hours), Number(minutes));
+                          const newD = new Date(yr, mn - 1, dy, currentD.getHours(), currentD.getMinutes());
                           setMeetingForm(prev => ({ ...prev, date: newD.toISOString() }));
                         }
                       }} 
@@ -978,12 +1112,10 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val) {
-                          const currentD = meetingForm.date ? new Date(meetingForm.date) : new Date();
-                          const year = currentD.getFullYear();
-                          const month = currentD.getMonth();
-                          const day = currentD.getDate();
+                          const parsedCurrent = meetingForm.date ? new Date(meetingForm.date) : new Date();
+                          const currentD = Number.isNaN(parsedCurrent.getTime()) ? new Date() : parsedCurrent;
                           const [hours, minutes] = val.split(':').map(Number);
-                          const newD = new Date(year, month, day, hours, minutes);
+                          const newD = new Date(currentD.getFullYear(), currentD.getMonth(), currentD.getDate(), hours, minutes);
                           setMeetingForm(prev => ({ ...prev, date: newD.toISOString() }));
                         }
                       }} 

@@ -2442,7 +2442,7 @@ export const StorageService = {
           }
           const profile = await StorageService.getUserProfile(user.id).catch(() => null);
           const userName = profile?.name || "User";
-          const formattedDate = startTime.toLocaleString();
+          const formattedDate = startTime.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZoneName: 'short' });
 
           const emailRes = await StorageService.sendNotificationEmail({
               type: 'meeting_scheduled',
@@ -2529,7 +2529,7 @@ export const StorageService = {
           if (uid) {
               const profile = await StorageService.getUserProfile(uid).catch(() => null);
               const userName = profile?.name || "User";
-              const formattedDate = startTime.toLocaleString();
+              const formattedDate = startTime.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZoneName: 'short' });
 
               const emailRes = await StorageService.sendNotificationEmail({
                   type: 'meeting_updated',

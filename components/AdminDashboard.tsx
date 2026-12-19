@@ -1544,8 +1544,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
       if (activeTab === 'dashboards') {
         runStaggerEntrance(viewport, '[data-admin-kpi], [data-admin-bento]', {
           y: 12,
-          duration: 0.38,
+          duration: 0.36,
           stagger: 0.045,
+        });
+      } else {
+        runStaggerEntrance(viewport, 'tbody tr, [data-admin-row]', {
+          y: 6,
+          duration: 0.24,
+          stagger: 0.018,
         });
       }
     }, viewport);
@@ -1881,7 +1887,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 >
                   <Bell size={15} className={unreadCount > 0 ? 'text-zinc-900 dark:text-zinc-100' : ''} />
                   {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-amber-500 text-[9px] font-black text-zinc-950 shadow-xs ring-2 ring-white dark:ring-zinc-950">
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-[#EAB308] text-[9px] font-semibold font-mono tabular-nums text-zinc-950 ring-2 ring-white dark:ring-[#09090B]">
                       {unreadCount}
                     </span>
                   )}
@@ -2037,7 +2043,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   setIsAddUserModalOpen(true);
                 }}
                 title="Add User"
-                className="h-8 w-8 sm:w-auto sm:h-9 sm:px-4 rounded-xl bg-[#FACC15] hover:bg-amber-400 active:scale-95 text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                className="h-8 w-8 sm:w-auto sm:h-9 sm:px-3.5 rounded-lg bg-[#EAB308] hover:bg-amber-400 active:scale-[0.98] text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus size={15} strokeWidth={2.5} />
                 <span className="hidden sm:inline">Add User</span>
@@ -2713,7 +2719,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               <div className="space-y-3.5 sm:space-y-4">
                 
                 {/* Control bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#121215] p-3 sm:p-4 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#111114] p-3 sm:p-4 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl">
                   
                   {/* Mobile Search Input */}
                   <div className="relative sm:hidden">
@@ -2780,7 +2786,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                         setAddUserError(null);
                         setIsAddUserModalOpen(true);
                       }}
-                      className="h-8 px-3 rounded-lg bg-[#FACC15] hover:bg-amber-400 active:scale-95 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+                      className="h-8 px-3 rounded-lg bg-[#EAB308] hover:bg-amber-400 active:scale-95 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0"
                     >
                       <UserPlus size={13} strokeWidth={2.5} />
                       <span>Add User</span>
@@ -2789,7 +2795,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
 
                 {/* Mobile User Cards (md:hidden) */}
-                <div className="md:hidden bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                <div className="md:hidden bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {filteredUsers.map(u => (
                     <div key={u.id} className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2.5">
@@ -2870,18 +2876,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
 
                 {/* Desktop Users Table (hidden md:block) */}
-                <div className="hidden md:block bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs">
-                  <div className="overflow-x-auto max-h-[480px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
+                <div className="hidden md:block bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden">
+                  <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
                     <table className="w-full text-left text-xs whitespace-nowrap">
-                      <thead className="sticky top-0 z-20 bg-white dark:bg-[#121215] shadow-xs">
-                        <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400 bg-zinc-50/95 dark:bg-zinc-900/95 backdrop-blur-md">
-                          <th className="py-2.5 px-3.5 font-medium">User</th>
-                          <th className="py-2.5 px-3.5 font-medium">Role</th>
-                          <th className="py-2.5 px-3.5 font-medium">Plan</th>
-                          <th className="py-2.5 px-3.5 font-medium">Age</th>
-                          <th className="py-2.5 px-3.5 font-medium">Location</th>
-                          <th className="py-2.5 px-3.5 font-medium">Joined</th>
-                          <th className="py-2.5 px-3.5 font-medium text-right">Actions</th>
+                      <thead className="sticky top-0 z-20 bg-[#FAFAFB] dark:bg-[#0D0D10] border-b border-zinc-200/80 dark:border-zinc-800/80">
+                        <tr className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          <th className="py-3 px-4 font-medium">User</th>
+                          <th className="py-3 px-4 font-medium">Role</th>
+                          <th className="py-3 px-4 font-medium">Plan</th>
+                          <th className="py-3 px-4 font-medium">Age</th>
+                          <th className="py-3 px-4 font-medium">Location</th>
+                          <th className="py-3 px-4 font-medium">Joined</th>
+                          <th className="py-3 px-4 font-medium text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 font-medium">
@@ -3074,7 +3080,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
 
                 {/* Mobile Transaction Cards (md:hidden) */}
-                <div className="md:hidden bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                <div className="md:hidden bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {isFetchingSubscriptions && filteredSubscriptions.length === 0 ? (
                     <div className="py-10 text-center text-zinc-400 text-xs flex items-center justify-center gap-2">
                       <RefreshCw size={15} className="animate-spin text-amber-500" />
@@ -3197,19 +3203,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
 
                 {/* Desktop Subscriptions Table (hidden md:block) */}
-                <div className="hidden md:block bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs">
-                  <div className="overflow-x-auto max-h-[480px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
+                <div className="hidden md:block bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden">
+                  <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
                     <table className="w-full text-left text-xs whitespace-nowrap">
-                      <thead className="sticky top-0 z-20 bg-white dark:bg-[#121215] shadow-xs">
-                        <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400 bg-zinc-50/95 dark:bg-zinc-900/95 backdrop-blur-md">
-                          <th className="py-2.5 px-3.5 font-medium">Transaction ID</th>
-                          <th className="py-2.5 px-3.5 font-medium">Customer</th>
-                          <th className="py-2.5 px-3.5 font-medium">Plan & Interval</th>
-                          <th className="py-2.5 px-3.5 font-medium">Amount</th>
-                          <th className="py-2.5 px-3.5 font-medium">Gateway</th>
-                          <th className="py-2.5 px-3.5 font-medium">Status</th>
-                          <th className="py-2.5 px-3.5 font-medium">Settled At</th>
-                          <th className="py-2.5 px-3.5 font-medium text-right">Actions</th>
+                      <thead className="sticky top-0 z-20 bg-[#FAFAFB] dark:bg-[#0D0D10] border-b border-zinc-200/80 dark:border-zinc-800/80">
+                        <tr className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          <th className="py-3 px-4 font-medium">Transaction ID</th>
+                          <th className="py-3 px-4 font-medium">Customer</th>
+                          <th className="py-3 px-4 font-medium">Plan & Interval</th>
+                          <th className="py-3 px-4 font-medium">Amount</th>
+                          <th className="py-3 px-4 font-medium">Gateway</th>
+                          <th className="py-3 px-4 font-medium">Status</th>
+                          <th className="py-3 px-4 font-medium">Settled At</th>
+                          <th className="py-3 px-4 font-medium text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 font-medium">
@@ -3440,7 +3446,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   ))}
 
                   {filteredReports.length === 0 && (
-                    <div className="p-12 text-center text-xs text-zinc-400 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl">
+                    <div className="p-12 text-center text-xs text-zinc-400 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl">
                       No pending reports.
                     </div>
                   )}
@@ -3470,7 +3476,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => openCreateBoardModal()}
-                      className="h-8 px-3.5 rounded-lg bg-[#FACC15] hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+                      className="h-8 px-3.5 rounded-lg bg-[#EAB308] hover:bg-amber-400 text-zinc-950 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs whitespace-nowrap"
                     >
                       <Plus size={14} strokeWidth={2.5} />
                       <span>Schedule New Board</span>
@@ -3527,7 +3533,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     .map(board => (
                       <div
                         key={board.id}
-                        className={`p-3.5 sm:p-5 rounded-2xl bg-white dark:bg-[#121215] border transition-all shadow-xs ${
+                        className={`p-3.5 sm:p-5 rounded-2xl bg-white dark:bg-[#111114] border transition-all shadow-xs ${
                           board.isActiveStage
                             ? 'border-amber-400/80 ring-2 ring-amber-400/20'
                             : 'border-zinc-200/80 dark:border-zinc-800/80 hover:border-zinc-300 dark:hover:border-zinc-700'
@@ -3635,7 +3641,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     ))}
 
                   {townhallBoards.length === 0 && (
-                    <div className="py-16 text-center space-y-3 bg-white dark:bg-[#121215] border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl p-6">
+                    <div className="py-16 text-center space-y-3 bg-white dark:bg-[#111114] border border-dashed border-zinc-200 dark:border-zinc-800 rounded-2xl p-6">
                       <Radio className="w-10 h-10 text-zinc-400 mx-auto" />
                       <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">No Town Hall Boards Configured</h4>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
@@ -3652,7 +3658,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
 
                 {/* Town Hall Question Queue Moderation */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 space-y-4">
+                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-bold text-zinc-950 dark:text-white flex items-center gap-2">
@@ -3795,7 +3801,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
                 </div>
 
-                <div className="bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/60 font-mono text-xs max-h-[480px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
+                <div className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/60 font-mono text-xs max-h-[480px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
                   {isFetchingLogs && filteredAuditLogs.length === 0 ? (
                     <div className="p-8 text-center text-zinc-400 font-sans flex items-center justify-center gap-2">
                       <RefreshCw size={15} className="animate-spin text-amber-500" />
@@ -3851,7 +3857,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">Manage authentication and system preferences</p>
                 </div>
 
-                <div className="bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl p-4 sm:p-6 space-y-6 shadow-xs">
+                <div className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl p-4 sm:p-6 space-y-6 shadow-xs">
                   
                   {/* General Configuration */}
                   <div className="space-y-4">
@@ -3968,7 +3974,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl z-10 space-y-4"
+              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl z-10 space-y-4"
             >
               <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
                 <h3 className="text-base font-bold text-zinc-950 dark:text-white">Add New User</h3>
@@ -4214,7 +4220,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl z-10 space-y-4"
+              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl z-10 space-y-4"
             >
               <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
                 <h3 className="text-base font-bold text-zinc-950 dark:text-white">Grant Pro Access</h3>
@@ -4289,7 +4295,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-2xl bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-8 shadow-2xl z-10 max-h-[90dvh] overflow-y-auto space-y-5 sm:space-y-6"
+              className="relative w-full max-w-2xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-8 shadow-xl z-10 max-h-[90dvh] overflow-y-auto space-y-5 sm:space-y-6"
             >
               <div className="flex items-start justify-between gap-3 pb-4 border-b border-zinc-150 dark:border-zinc-800">
                 <div className="flex items-center gap-3 min-w-0">
@@ -4489,7 +4495,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl z-10 space-y-4"
+              className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl z-10 space-y-4"
             >
               <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
                 <h3 className="text-base font-bold text-zinc-950 dark:text-white">Moderation Case Evidence</h3>
@@ -4556,7 +4562,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl z-10 space-y-5"
+              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl z-10 space-y-5"
             >
               {/* Header */}
               <div className="flex items-start justify-between pb-4 border-b border-zinc-150 dark:border-zinc-800">
@@ -4659,7 +4665,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-xl bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-2xl z-10 space-y-4 max-h-[90dvh] overflow-y-auto"
+              className="relative w-full max-w-xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-6 shadow-xl z-10 space-y-4 max-h-[90dvh] overflow-y-auto"
             >
               <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
                 <div>
@@ -4828,7 +4834,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 h-9 rounded-xl bg-[#FACC15] hover:bg-amber-400 text-zinc-950 font-bold cursor-pointer text-xs shadow-xs"
+                    className="flex-1 h-9 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-bold cursor-pointer text-xs shadow-xs"
                   >
                     {editingBoardId ? 'Save Changes' : 'Publish Board'}
                   </button>

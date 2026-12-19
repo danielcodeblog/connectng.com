@@ -674,24 +674,6 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
               <h1 className="text-[19px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white select-none">
                 Community
               </h1>
-              <span className="hidden sm:inline text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
-              <span className="hidden sm:inline text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                Founder & investor dispatches
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => setIsThemePickerOpen(true)}
-                className="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 cursor-pointer"
-                title={`Change Community Theme (Current: ${currentTheme.name})`}
-              >
-                <span 
-                  className="w-2.5 h-2.5 rounded-full border border-black/10 dark:border-white/15 shrink-0" 
-                  style={{ backgroundColor: currentTheme.primaryHex }}
-                />
-                <Palette className="w-3.5 h-3.5 opacity-70" />
-              </button>
             </div>
           </div>
 
@@ -1384,28 +1366,28 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
       {/* Delete Post Modal */}
       {postToDelete && (
-        <div className="fixed inset-0 z-[120] bg-zinc-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="fixed inset-0" onClick={() => !isDeleting && setPostToDelete(null)} />
-          <div className="relative w-full max-w-sm bg-white dark:bg-zinc-900 rounded-3xl p-6 text-center space-y-4 border border-zinc-200 dark:border-zinc-800 z-10">
-            <div className="w-12 h-12 rounded-2xl bg-red-500/10 text-red-500 flex items-center justify-center mx-auto">
+          <div className="relative w-full max-w-sm bg-white dark:bg-[#111114] rounded-2xl p-6 text-center space-y-4 border border-zinc-200/80 dark:border-zinc-800/80 shadow-xl z-10">
+            <div className="w-11 h-11 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center mx-auto">
               <Trash2 className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-base text-zinc-950 dark:text-white">Delete Dispatch?</h3>
-              <p className="text-xs text-zinc-400 mt-1">This action cannot be undone.</p>
+              <h3 className="font-semibold text-base tracking-[-0.015em] text-zinc-950 dark:text-white">Delete Dispatch?</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">This action cannot be undone.</p>
             </div>
             <div className="flex gap-2">
               <button
                 onClick={() => setPostToDelete(null)}
                 disabled={isDeleting}
-                className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                className="flex-1 h-9 rounded-lg text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800/90 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeletePost}
                 disabled={isDeleting}
-                className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white"
+                className="flex-1 h-9 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
               >
                 {isDeleting ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : 'Delete'}
               </button>
@@ -1416,23 +1398,25 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
       {/* Delete Comment Modal */}
       {commentToDelete && (
-        <div className="fixed inset-0 z-[120] bg-zinc-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="fixed inset-0" onClick={() => !isDeleting && setCommentToDelete(null)} />
-          <div className="relative w-full max-w-sm bg-white dark:bg-zinc-900 rounded-3xl p-6 text-center space-y-4 border border-zinc-200 dark:border-zinc-800 z-10">
-            <h3 className="font-bold text-base text-zinc-950 dark:text-white">Delete Reply?</h3>
-            <p className="text-xs text-zinc-400">Remove your reply from this discussion.</p>
+          <div className="relative w-full max-w-sm bg-white dark:bg-[#111114] rounded-2xl p-6 text-center space-y-4 border border-zinc-200/80 dark:border-zinc-800/80 shadow-xl z-10">
+            <div>
+              <h3 className="font-semibold text-base tracking-[-0.015em] text-zinc-950 dark:text-white">Delete Reply?</h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Remove your reply from this discussion.</p>
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={() => setCommentToDelete(null)}
                 disabled={isDeleting}
-                className="flex-1 py-2 rounded-xl text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                className="flex-1 h-9 rounded-lg text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800/90 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 onClick={handleDeleteComment}
                 disabled={isDeleting}
-                className="flex-1 py-2 rounded-xl text-xs font-bold bg-red-600 text-white"
+                className="flex-1 h-9 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white transition-colors cursor-pointer"
               >
                 {isDeleting ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : 'Delete'}
               </button>
@@ -1444,27 +1428,29 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
       {/* Report Modal */}
       <AnimatePresence>
         {reportPost && (
-          <div className="fixed inset-0 z-[120] bg-zinc-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[120] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4">
             <div className="fixed inset-0" onClick={() => setReportPost(null)} />
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
+              initial={{ scale: 0.96, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="relative w-full max-w-sm bg-white dark:bg-zinc-900 rounded-3xl p-6 space-y-4 border border-zinc-200 dark:border-zinc-800 z-10"
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="relative w-full max-w-sm bg-white dark:bg-[#111114] rounded-2xl p-6 space-y-4 border border-zinc-200/80 dark:border-zinc-800/80 shadow-xl z-10"
             >
-              <h3 className="text-lg font-bold text-zinc-900 dark:text-white">Report Dispatch</h3>
-              <p className="text-xs text-zinc-400">Help protect the integrity of the collective ecosystem.</p>
+              <div>
+                <h3 className="text-base font-semibold tracking-[-0.015em] text-zinc-950 dark:text-white">Report Dispatch</h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">Help protect the integrity of the collective ecosystem.</p>
+              </div>
               <textarea
                 value={reportReason}
                 onChange={(e) => setReportReason(e.target.value)}
                 placeholder="Reason for reporting (e.g. spam, misconduct)..."
-                className="w-full p-3 border border-zinc-200 dark:border-zinc-800 rounded-xl text-xs bg-zinc-50 dark:bg-zinc-950"
+                className="w-full p-3 border border-zinc-200/80 dark:border-zinc-800 rounded-xl text-xs bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:border-zinc-400 dark:focus:border-[#EAB308]/60"
                 rows={3}
               />
               <div className="flex gap-2">
                 <button
                   onClick={() => setReportPost(null)}
-                  className="flex-1 py-2 bg-zinc-100 dark:bg-zinc-800 rounded-xl font-bold text-xs"
+                  className="flex-1 h-9 bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800/90 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-lg font-medium text-xs transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1477,7 +1463,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                     setReportPost(null);
                   }}
                   disabled={isSubmittingReport || !reportReason.trim()}
-                  className="flex-1 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-xs disabled:opacity-50"
+                  className="flex-1 h-9 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold text-xs disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {isSubmittingReport ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : 'Submit'}
                 </button>
@@ -1519,24 +1505,21 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative max-w-5xl w-full max-h-[92vh] flex flex-col bg-zinc-950/95 border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl z-10"
+              className="relative max-w-5xl w-full max-h-[92vh] flex flex-col bg-[#0E0E11] border border-zinc-800/90 rounded-2xl overflow-hidden shadow-xl z-10"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Lightbox Header Bar */}
-              <div className="px-5 py-3.5 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-900/80 backdrop-blur-md">
+              <div className="px-5 py-3.5 border-b border-zinc-800/80 flex items-center justify-between bg-[#111114]">
                 <div className="flex items-center gap-2.5 min-w-0 pr-4">
-                  <div 
-                    className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 text-white font-bold"
-                    style={{ background: `linear-gradient(135deg, ${currentTheme.primaryHex}, ${currentTheme.secondaryHex})` }}
-                  >
+                  <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#EAB308]/12 text-[#EAB308] border border-[#EAB308]/20">
                     <Maximize2 className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                    <h3 className="text-xs sm:text-sm font-semibold text-white truncate">
                       {viewingImage.caption || 'Image Attachment'}
                     </h3>
                     {viewingImage.author && (
-                      <p className="text-[11px] font-mono text-zinc-400 truncate">
+                      <p className="text-[11px] text-zinc-400 truncate">
                         Shared by {viewingImage.author}
                       </p>
                     )}
@@ -1549,38 +1532,39 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                       href={safeMediaUrl(viewingImage.url) || '#'}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+                      className="h-8 px-3 rounded-lg bg-zinc-800/90 hover:bg-zinc-700/90 text-zinc-200 hover:text-white transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
                       title="Open original resolution image in new tab"
                     >
-                      <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-                      <span className="hidden sm:inline">Open Full Res</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-[#EAB308]" />
+                      <span className="hidden sm:inline">Open Original</span>
                     </a>
                   )}
 
                   <button
                     onClick={() => setViewingImage(null)}
-                    className="p-1.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-zinc-800/90 hover:bg-zinc-700/90 text-zinc-300 hover:text-white transition-colors cursor-pointer flex items-center justify-center"
                     title="Close (Esc)"
+                    aria-label="Close lightbox"
                   >
-                    <X className="w-4.5 h-4.5" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
 
               {/* Lightbox Image Viewport */}
-              <div className="p-3 sm:p-6 flex-1 flex items-center justify-center overflow-auto bg-black/80 min-h-[300px]">
+              <div className="p-3 sm:p-6 flex-1 flex items-center justify-center overflow-auto bg-[#09090B] min-h-[300px]">
                 <img
                   src={viewingImage.url}
                   alt={viewingImage.caption || 'Wide Image View'}
-                  className="max-h-[75vh] max-w-full w-auto h-auto object-contain rounded-xl shadow-2xl ring-1 ring-white/10"
+                  className="max-h-[75vh] max-w-full w-auto h-auto object-contain rounded-xl ring-1 ring-white/10"
                   referrerPolicy="no-referrer"
                 />
               </div>
 
               {/* Lightbox Footer Bar */}
-              <div className="px-5 py-2.5 border-t border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between text-[11px] font-mono text-zinc-400">
-                <span>Click background or press ESC to close</span>
-                <span className="hidden sm:inline">ConnectUp Pavilion Image Inspector</span>
+              <div className="px-5 py-2.5 border-t border-zinc-800/80 bg-[#111114] flex items-center justify-between text-[11px] text-zinc-500">
+                <span>Click outside or press Esc to close</span>
+                <span className="hidden sm:inline">Image Inspector</span>
               </div>
             </motion.div>
           </div>

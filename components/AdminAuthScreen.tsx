@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from "motion/react";
+import gsap from 'gsap';
 import { Mail, ChevronLeft, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import { Button } from './Button';
 import { UserRole } from '../types';
@@ -43,30 +44,89 @@ const PasswordInput = ({
   onChange, 
   placeholder = "Password",
   autoComplete,
-  label
-}: { value: string, onChange: (val: string) => void, placeholder?: string, autoComplete?: string, label?: string }) => {
+  label,
+  error,
+  shakeKey,
+  inputRef
+}: { 
+  value: string;
+  onChange: (val: string) => void;
+  placeholder?: string;
+  autoComplete?: string;
+  label?: string;
+  error?: string | null;
+  shakeKey?: number;
+  inputRef?: React.RefObject<HTMLInputElement | null>;
+}) => {
   const [show, setShow] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!error || !shakeKey || !wrapperRef.current) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    gsap.fromTo(
+      wrapperRef.current,
+      { x: 0 },
+      {
+        keyframes: [
+          { x: -8, duration: 0.05 },
+          { x: 8, duration: 0.06 },
+          { x: -6, duration: 0.05 },
+          { x: 5, duration: 0.05 },
+          { x: -2, duration: 0.04 },
+          { x: 0, duration: 0.04 }
+        ],
+        ease: 'power2.out',
+        clearProps: 'transform'
+      }
+    );
+  }, [shakeKey, error]);
+
   return (
-      <div className="relative group">
-          {label && <label className="block text-sm font-medium text-zinc-500 mb-1.5 ml-1">{label}</label>}
+      <div className="relative group" ref={wrapperRef}>
+          {label && (
+            <label className={`block text-sm font-medium mb-1.5 ml-1 transition-colors ${error ? 'text-red-600' : 'text-zinc-500'}`}>
+              {label}
+            </label>
+          )}
           <div className="relative">
               <input 
+                  ref={inputRef}
                   type={show ? "text" : "password"} 
                   value={value}
                   onChange={(e) => onChange(e.target.value)}
                   placeholder={placeholder}
                   required
                   autoComplete={autoComplete}
-                  className="auth-input w-full h-16 pl-6 pr-12 bg-zinc-50 border border-zinc-300 hover:border-amber-400 rounded-sm text-zinc-900 placeholder-zinc-400 focus:bg-white focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10 transition-all duration-200 font-medium text-lg shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)]"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? 'admin-password-error' : undefined}
+                  className={`auth-input w-full h-16 pl-6 pr-12 rounded-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 transition-all duration-200 font-medium text-lg shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] border ${
+                    error
+                      ? 'bg-red-50/50 border-red-500 focus:bg-white focus:border-red-600 focus:ring-red-500/15'
+                      : 'bg-zinc-50 border-zinc-300 hover:border-amber-400 focus:bg-white focus:border-brand-primary focus:ring-brand-primary/10'
+                  }`}
               />
               <button 
                   type="button" 
                   onClick={() => setShow(!show)}
-                  className="absolute inset-y-0 right-0 pr-4 flex items-center text-zinc-400 hover:text-zinc-600 cursor-pointer z-20 focus:outline-none"
+                  aria-label={show ? 'Hide password' : 'Show password'}
+                  className={`absolute inset-y-0 right-0 pr-4 flex items-center cursor-pointer z-20 focus:outline-none transition-colors ${
+                    error ? 'text-red-500 hover:text-red-700' : 'text-zinc-400 hover:text-zinc-600'
+                  }`}
               >
                   {show ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
           </div>
+          {error && (
+            <p
+              id="admin-password-error"
+              role="alert"
+              className="mt-1.5 ml-1 text-xs font-semibold text-red-600 flex items-center gap-1.5"
+            >
+              <AlertCircle size={13} className="shrink-0" />
+              <span>{error}</span>
+            </p>
+          )}
       </div>
   );
 };
@@ -92,11 +152,15 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordShakeKey, setPasswordShakeKey] = useState(0);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   const handleAdminLoginSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setIsLoading(true);
     setErrorMsg(null);
+    setPasswordError(null);
 
     const inputEmail = email.trim();
     if (!inputEmail) {
@@ -106,7 +170,9 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
     }
 
     if (!password) {
-      setErrorMsg('Please enter an administrator password.');
+      setPasswordError('Please enter an administrator password.');
+      setPasswordShakeKey((k) => k + 1);
+      passwordInputRef.current?.focus();
       setIsLoading(false);
       return;
     }
@@ -149,7 +215,24 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
       });
 
       if (error || !data?.user) {
-        setErrorMsg(error?.message || 'Invalid administrator email or password.');
+        const lower = (error?.message || '').toLowerCase();
+        const isWrongCredentials =
+          lower.includes('invalid login credentials') ||
+          lower.includes('incorrect') ||
+          lower.includes('wrong password') ||
+          !error?.message;
+
+        if (isWrongCredentials) {
+          setPasswordError('Wrong password or email. Please try again.');
+          setPasswordShakeKey((k) => k + 1);
+          setErrorMsg('Wrong password or administrator email. Please check your credentials and try again.');
+          setTimeout(() => {
+            passwordInputRef.current?.focus();
+            passwordInputRef.current?.select();
+          }, 0);
+        } else {
+          setErrorMsg(error?.message || 'Invalid administrator email or password.');
+        }
         setIsLoading(false);
         return;
       }
@@ -240,9 +323,15 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
                 />
                 <PasswordInput 
                   value={password} 
-                  onChange={setPassword} 
+                  onChange={(val) => {
+                    setPassword(val);
+                    if (passwordError) setPasswordError(null);
+                  }} 
                   autoComplete="current-password" 
                   label="Password" 
+                  error={passwordError}
+                  shakeKey={passwordShakeKey}
+                  inputRef={passwordInputRef}
                 />
               </div>
 

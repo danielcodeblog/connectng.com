@@ -185,47 +185,43 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
 
       {/* Featured Live Stage Hero or Inactive Stage state */}
       {activeBoard ? (
-        <div className="relative rounded-3xl overflow-hidden bg-zinc-950 border border-zinc-800 text-white shadow-2xl">
+        <div className="relative rounded-2xl overflow-hidden bg-[#0E0E11] border border-zinc-800/90 text-white">
           <div className="relative min-h-[260px] sm:min-h-[300px] w-full overflow-hidden flex flex-col justify-end p-6 sm:p-8">
             <img
               src={activeBoard.imageUrl || summitImg}
               alt={activeBoard.title}
-              className="absolute inset-0 w-full h-full object-cover opacity-50 hover:scale-105 transition-transform duration-700 pointer-events-none"
+              className="absolute inset-0 w-full h-full object-cover opacity-45 hover:scale-[1.03] transition-transform duration-700 pointer-events-none"
               referrerPolicy="no-referrer"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/70 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0E0E11] via-[#0E0E11]/70 to-transparent" />
 
-            {/* Status & RSVP badges */}
-            <div className="absolute top-5 left-5 right-5 flex items-center justify-between gap-2 z-10">
-              <div className="flex items-center gap-2">
+            {/* Status & RSVP line */}
+            <div className="absolute top-5 left-5 right-5 flex items-center justify-between gap-2 z-10 text-xs">
+              <div className="flex items-center gap-2 font-medium">
                 {activeBoard.status === 'live' ? (
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-red-600 text-white text-[11px] font-mono font-bold uppercase tracking-wider backdrop-blur-md shadow-lg">
-                    <Radio className="w-3.5 h-3.5 animate-pulse" />
-                    <span>Broadcasting Live</span>
-                  </div>
-                ) : activeBoard.status === 'completed' ? (
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-zinc-800/90 text-zinc-300 text-[11px] font-mono font-bold uppercase tracking-wider backdrop-blur-md">
-                    <span>Archived Salon</span>
-                  </div>
-                ) : (
-                  <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full ${theme.primaryBg} ${theme.primaryText} text-[11px] font-mono font-bold uppercase tracking-wider backdrop-blur-md`}>
+                  <span className="inline-flex items-center gap-1.5 text-red-400">
                     <Radio className="w-3.5 h-3.5" />
-                    <span>Upcoming Town Hall</span>
-                  </div>
+                    Live now
+                  </span>
+                ) : activeBoard.status === 'completed' ? (
+                  <span className="text-zinc-300">Archived salon</span>
+                ) : (
+                  <span className={`inline-flex items-center gap-1.5 ${theme.accentText}`}>
+                    <Radio className="w-3.5 h-3.5" />
+                    Upcoming
+                  </span>
                 )}
-              </div>
-
-              <div className="text-xs text-zinc-300 font-mono bg-zinc-950/60 backdrop-blur-md px-3 py-1 rounded-full border border-zinc-800">
-                <span>{activeBoard.rsvpCount || 0} Registered</span>
+                <span aria-hidden="true" className="text-zinc-600">·</span>
+                <span className="text-zinc-300 tabular-nums">{activeBoard.rsvpCount || 0} registered</span>
               </div>
             </div>
 
             {/* Hero text */}
             <div className="relative z-10 space-y-2 max-w-3xl pt-12">
-              <p className={`font-mono text-xs uppercase tracking-wider font-semibold ${theme.accentText}`}>
+              <p className={`text-xs font-medium ${theme.accentText}`}>
                 {activeBoard.episodeTag || 'The Venture Commons Salon'}
               </p>
-              <h2 className="text-xl sm:text-3xl font-serif font-bold text-white tracking-tight leading-tight">
+              <h2 className="text-xl sm:text-3xl font-semibold tracking-[-0.025em] text-white leading-tight">
                 {activeBoard.title}
               </h2>
               <p className="text-xs sm:text-sm text-zinc-300 font-sans leading-relaxed line-clamp-3">
@@ -240,23 +236,24 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
           </div>
 
           {/* Schedule & RSVP Action Bar */}
-          <div className="p-5 sm:p-6 bg-zinc-900/90 border-t border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-zinc-300 font-sans">
+          <div className="p-5 sm:px-6 bg-[#111114] border-t border-zinc-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
               {activeBoard.date && (
-                <div className="flex items-center gap-2">
-                  <Calendar className={`w-4 h-4 ${theme.accentText}`} />
-                  <span>{activeBoard.date}</span>
+                <div className="flex items-center gap-1.5">
+                  <Calendar className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                  <span className="tabular-nums">{activeBoard.date}</span>
                 </div>
               )}
+              {activeBoard.date && activeBoard.time && <span aria-hidden="true" className="text-zinc-600">·</span>}
               {activeBoard.time && (
-                <div className="flex items-center gap-2">
-                  <Clock className={`w-4 h-4 ${theme.accentText}`} />
-                  <span>{activeBoard.time}</span>
+                <div className="flex items-center gap-1.5">
+                  <Clock className={`w-3.5 h-3.5 ${theme.accentText}`} />
+                  <span className="tabular-nums">{activeBoard.time}</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               {(() => {
                 const safeMeetingUrl = activeBoard.status === 'live' ? safeHttpUrl(activeBoard.meetingLink) : null;
                 return safeMeetingUrl ? (
@@ -264,31 +261,31 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
                     href={safeMeetingUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
+                    className="h-9 px-4 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-[0.98] transition-colors whitespace-nowrap"
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Join Live Stream</span>
+                    <span>Join Live</span>
                   </a>
                 ) : null;
               })()}
 
               <button
                 onClick={() => handleRsvp(activeBoard.id)}
-                className={`px-5 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer shadow-md active:scale-95 ${
+                className={`h-9 px-4 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap ${
                   rsvpdBoards[activeBoard.id]
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                     : theme.buttonClass
                 }`}
               >
                 {rsvpdBoards[activeBoard.id] ? (
                   <>
-                    <Check className="w-4 h-4 stroke-[3]" />
-                    <span>RSVP Confirmed</span>
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Seat Reserved</span>
                   </>
                 ) : (
                   <>
-                    <Calendar className="w-4 h-4" />
-                    <span>Reserve Seat (RSVP)</span>
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Reserve Seat</span>
                   </>
                 )}
               </button>
@@ -296,16 +293,14 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
           </div>
         </div>
       ) : (
-        <div className="p-8 sm:p-12 rounded-3xl bg-zinc-950 text-white border border-zinc-800 text-center space-y-4 shadow-xl relative overflow-hidden">
-          <div className={`w-14 h-14 rounded-2xl ${theme.accentBgSubtle} ${theme.accentBorderSubtle} ${theme.accentText} border flex items-center justify-center mx-auto`}>
-            <Radio className="w-7 h-7" />
+        <div className="p-8 sm:p-12 rounded-2xl bg-[#0E0E11] text-white border border-zinc-800/90 text-center space-y-3 relative overflow-hidden">
+          <div className={`w-12 h-12 rounded-xl ${theme.accentBgSubtle} ${theme.accentBorderSubtle} ${theme.accentText} border flex items-center justify-center mx-auto`}>
+            <Radio className="w-5 h-5" />
           </div>
-          <div className="space-y-1.5 max-w-lg mx-auto">
-            <h3 className="font-serif font-bold text-xl text-white">
-              No Live Town Hall Right Now
-            </h3>
-          </div>
-          <p className="text-[11px] font-mono text-zinc-500">
+          <h3 className="font-semibold tracking-[-0.02em] text-lg text-white">
+            No Live Town Hall Right Now
+          </h3>
+          <p className="text-xs text-zinc-400">
             Submit or vote on questions below for the next session.
           </p>
         </div>
@@ -366,17 +361,15 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
       )}
 
       {/* Town Hall Submissions Section */}
-      <div className={`p-6 rounded-3xl ${theme.bgSurfaceClass} shadow-xs space-y-5`}>
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-serif font-bold text-lg text-zinc-950 dark:text-white">
-              Town Hall Question Board
-            </h3>
-          </div>
+      <div className={`p-5 sm:p-6 rounded-2xl ${theme.bgSurfaceClass} space-y-5`}>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-semibold tracking-[-0.015em] text-base text-zinc-950 dark:text-white">
+            Question Board
+          </h3>
 
           <button
             onClick={() => setShowQuestionInput(!showQuestionInput)}
-            className="px-3.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+            className="h-8 px-3 rounded-lg bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800/90 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Ask Question</span>

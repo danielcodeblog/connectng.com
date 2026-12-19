@@ -612,27 +612,27 @@ export const VentureConnections: React.FC<VentureConnectionsProps> = ({ theme: p
     return (
       <section
         aria-label="Founder Mind Gym"
-        className={`rounded-3xl border ${theme.bgSurfaceClass} shadow-[0_4px_24px_rgba(0,0,0,0.03)] overflow-hidden transition-colors duration-300`}
+        className={`rounded-2xl border ${theme.bgSurfaceClass} overflow-hidden transition-colors duration-300`}
       >
         {/* Clean Editorial Header */}
-        <div className="px-5 pt-5 pb-4 border-b border-zinc-100 dark:border-zinc-800/80 space-y-3">
+        <div className="px-5 pt-4 pb-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80 space-y-2.5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="font-serif font-bold text-lg text-zinc-950 dark:text-white leading-tight">
+              <h3 className="font-semibold tracking-[-0.015em] text-[15px] text-zinc-950 dark:text-white leading-tight">
                 Founder Mind Gym
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Daily logic and strategy warmups
               </p>
             </div>
-            <span className="text-xs font-mono font-semibold tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0 pt-0.5">
-              {totalSolved}/{totalPuzzles} solved
+            <span className="text-xs font-mono font-medium tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0 pt-0.5">
+              {totalSolved}/{totalPuzzles}
             </span>
           </div>
 
           {/* Hairline Overall Progress Bar */}
           <div
-            className="w-full h-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"
+            className="w-full h-1 rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden"
             role="progressbar"
             aria-valuenow={progressPercent}
             aria-valuemin={0}
@@ -640,11 +640,8 @@ export const VentureConnections: React.FC<VentureConnectionsProps> = ({ theme: p
             aria-label="Overall puzzle completion"
           >
             <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${progressPercent}%`,
-                background: `linear-gradient(90deg, ${theme.primaryHex}, ${theme.secondaryHex})`,
-              }}
+              className="h-full rounded-full transition-all duration-300 bg-[#EAB308]"
+              style={{ width: `${progressPercent}%` }}
             />
           </div>
         </div>
@@ -704,7 +701,7 @@ export const VentureConnections: React.FC<VentureConnectionsProps> = ({ theme: p
   return (
     <section
       aria-label={activeMeta?.title || 'Puzzle'}
-      className={`rounded-3xl border ${theme.bgSurfaceClass} shadow-[0_4px_24px_rgba(0,0,0,0.03)] p-5 flex flex-col max-h-[calc(100vh-32px)] overflow-y-auto custom-scrollbar transition-colors duration-300`}
+      className={`rounded-2xl border ${theme.bgSurfaceClass} p-5 flex flex-col max-h-[calc(100vh-32px)] overflow-y-auto custom-scrollbar transition-colors duration-300`}
     >
       {/* Top Back Navigation */}
       <div className="flex items-center justify-between gap-3 pb-3.5 mb-4 border-b border-zinc-100 dark:border-zinc-800/80">

@@ -255,174 +255,196 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     switch (activeTab) {
       case 'appearance':
         return (
-          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3 duration-300">
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
-                <Sun size={14} />
-                <span>Interface Theme</span>
-              </div>
-              <h3 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">Appearance Settings</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                Customize how ConnectUp looks on your display. Switch between light and dark themes anytime.
+          <div className="space-y-8">
+            <header className="border-b border-zinc-200/70 dark:border-zinc-800/80 pb-5">
+              <h3 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-[-0.025em]">Appearance</h3>
+              <p className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-1">
+                Choose how ConnectUp renders across your workspace.
               </p>
-            </div>
+            </header>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-              {/* Light Mode Card */}
-              <div 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Light Mode Card with Live Mini Preview */}
+              <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setActiveThemeLocal('light');
                   onSetTheme?.('light');
                 }}
-                className={`p-6 rounded-3xl border-2 cursor-pointer transition-all flex flex-col justify-between relative overflow-hidden ${
-                  activeThemeLocal === 'light' 
-                    ? 'border-amber-400 bg-amber-50/40 dark:bg-zinc-900 shadow-xl ring-2 ring-amber-400/20' 
-                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 hover:border-zinc-300'
+                className={`group text-left p-4 rounded-2xl border cursor-pointer transition-all flex flex-col gap-4 ${
+                  activeThemeLocal === 'light'
+                    ? 'border-[#EAB308] bg-white dark:bg-zinc-900/90 ring-1 ring-[#EAB308]/30'
+                    : 'border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-zinc-900/40 hover:border-zinc-300 dark:hover:border-zinc-700'
                 }`}
               >
-                {activeThemeLocal === 'light' && (
-                  <div className="absolute top-4 right-4 bg-amber-400 text-zinc-950 font-black text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full shadow-xs">
-                    Active
+                <div className="w-full h-28 rounded-xl border border-zinc-200/90 bg-[#F7F7F8] p-2.5 flex gap-2 overflow-hidden">
+                  <div className="w-10 rounded-lg bg-white border border-zinc-200/80 p-1.5 flex flex-col gap-1.5">
+                    <div className="h-1.5 w-5 rounded-full bg-zinc-300" />
+                    <div className="h-1.5 w-full rounded-full bg-[#EAB308]/70" />
+                    <div className="h-1.5 w-6 rounded-full bg-zinc-200" />
+                    <div className="h-1.5 w-5 rounded-full bg-zinc-200" />
                   </div>
-                )}
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
-                    <Sun size={24} />
-                  </div>
-                  <div>
-                    <h4 className="text-lg font-bold text-zinc-900 dark:text-white">Light Theme</h4>
-                    <p className="text-xs text-zinc-500 mt-1">Clean, crisp interface optimized for bright daylight and high readability.</p>
-                  </div>
-                </div>
-                <div className="pt-6 mt-6 border-t border-zinc-200/60 dark:border-zinc-800 flex items-center justify-between">
-                  <span 
-                    className={`text-xs font-bold ${activeThemeLocal === 'light' ? 'text-amber-600 dark:text-amber-400 font-black' : 'text-zinc-700 dark:text-zinc-300'}`}
-                  >
-                    {activeThemeLocal === 'light' ? 'Currently Active' : 'Select Light'}
-                  </span>
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center border shadow-xs ${activeThemeLocal === 'light' ? 'bg-amber-400 border-amber-500 text-zinc-950 scale-110' : 'border-zinc-300'}`}>
-                    {activeThemeLocal === 'light' && <Check size={14} strokeWidth={3} />}
+                  <div className="flex-1 rounded-lg bg-white border border-zinc-200/80 p-2 flex flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <div className="h-2 w-14 rounded-full bg-zinc-800/80" />
+                      <div className="h-2 w-5 rounded-full bg-amber-400" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="h-1.5 w-full rounded-full bg-zinc-100" />
+                      <div className="h-1.5 w-4/5 rounded-full bg-zinc-100" />
+                      <div className="h-1.5 w-2/3 rounded-full bg-zinc-100" />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Dark Mode Card */}
-              <div 
+                <div className="flex items-center justify-between px-0.5">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <Sun size={14} className={activeThemeLocal === 'light' ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400'} />
+                      <span className="text-sm font-semibold text-zinc-950 dark:text-white">Light</span>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Bright neutral surfaces for daylight.</p>
+                  </div>
+                  <span className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 transition-colors ${
+                    activeThemeLocal === 'light'
+                      ? 'bg-[#EAB308] border-[#EAB308] text-zinc-950'
+                      : 'border-zinc-300 dark:border-zinc-700'
+                  }`}>
+                    {activeThemeLocal === 'light' && <Check size={12} strokeWidth={2.75} />}
+                  </span>
+                </div>
+              </button>
+
+              {/* Dark Mode Card with Live Mini Preview */}
+              <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   setActiveThemeLocal('dark');
                   onSetTheme?.('dark');
                 }}
-                className={`p-6 rounded-3xl border-2 cursor-pointer transition-all flex flex-col justify-between relative overflow-hidden ${
-                  activeThemeLocal === 'dark' 
-                    ? 'border-amber-400 bg-zinc-900 shadow-xl ring-2 ring-amber-400/20' 
-                    : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/50 hover:border-zinc-300'
+                className={`group text-left p-4 rounded-2xl border cursor-pointer transition-all flex flex-col gap-4 ${
+                  activeThemeLocal === 'dark'
+                    ? 'border-[#EAB308] bg-white dark:bg-zinc-900/90 ring-1 ring-[#EAB308]/30'
+                    : 'border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-zinc-900/40 hover:border-zinc-300 dark:hover:border-zinc-700'
                 }`}
               >
-                {activeThemeLocal === 'dark' && (
-                  <div className="absolute top-4 right-4 bg-amber-400 text-zinc-950 font-black text-[10px] uppercase tracking-wider px-2.5 py-1 rounded-full shadow-xs">
-                    Active
+                <div className="w-full h-28 rounded-xl border border-zinc-800 bg-[#09090B] p-2.5 flex gap-2 overflow-hidden">
+                  <div className="w-10 rounded-lg bg-[#111114] border border-zinc-800/90 p-1.5 flex flex-col gap-1.5">
+                    <div className="h-1.5 w-5 rounded-full bg-zinc-700" />
+                    <div className="h-1.5 w-full rounded-full bg-[#EAB308]/80" />
+                    <div className="h-1.5 w-6 rounded-full bg-zinc-800" />
+                    <div className="h-1.5 w-5 rounded-full bg-zinc-800" />
                   </div>
-                )}
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-zinc-800 text-amber-400 flex items-center justify-center">
-                    <Moon size={24} />
+                  <div className="flex-1 rounded-lg bg-[#111114] border border-zinc-800/90 p-2 flex flex-col justify-between">
+                    <div className="flex items-center justify-between">
+                      <div className="h-2 w-14 rounded-full bg-zinc-200/85" />
+                      <div className="h-2 w-5 rounded-full bg-amber-400" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="h-1.5 w-full rounded-full bg-zinc-800" />
+                      <div className="h-1.5 w-4/5 rounded-full bg-zinc-800" />
+                      <div className="h-1.5 w-2/3 rounded-full bg-zinc-800" />
+                    </div>
                   </div>
+                </div>
+
+                <div className="flex items-center justify-between px-0.5">
                   <div>
-                    <h4 className="text-lg font-bold text-zinc-900 dark:text-white">Dark Theme</h4>
-                    <p className="text-xs text-zinc-500 mt-1">Sleek obsidian canvas designed to reduce eye strain in low-light environments.</p>
+                    <div className="flex items-center gap-1.5">
+                      <Moon size={14} className={activeThemeLocal === 'dark' ? 'text-amber-500 dark:text-[#EAB308]' : 'text-zinc-400'} />
+                      <span className="text-sm font-semibold text-zinc-950 dark:text-white">Dark</span>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Low-glare obsidian for focused sessions.</p>
                   </div>
-                </div>
-                <div className="pt-6 mt-6 border-t border-zinc-200/60 dark:border-zinc-800 flex items-center justify-between">
-                  <span className={`text-xs font-bold ${activeThemeLocal === 'dark' ? 'text-amber-400 font-black' : 'text-zinc-700 dark:text-zinc-300'}`}>
-                    {activeThemeLocal === 'dark' ? 'Currently Active' : 'Select Dark'}
+                  <span className={`w-5 h-5 rounded-full flex items-center justify-center border shrink-0 transition-colors ${
+                    activeThemeLocal === 'dark'
+                      ? 'bg-[#EAB308] border-[#EAB308] text-zinc-950'
+                      : 'border-zinc-300 dark:border-zinc-700'
+                  }`}>
+                    {activeThemeLocal === 'dark' && <Check size={12} strokeWidth={2.75} />}
                   </span>
-                  <div className={`w-6 h-6 rounded-full flex items-center justify-center border shadow-xs ${activeThemeLocal === 'dark' ? 'bg-amber-400 border-amber-500 text-zinc-950 scale-110' : 'border-zinc-300'}`}>
-                    {activeThemeLocal === 'dark' && <Check size={14} strokeWidth={3} />}
-                  </div>
                 </div>
-              </div>
+              </button>
             </div>
           </div>
         );
       case 'subscription':
         return (
-          <div className="space-y-12 animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <section className="space-y-10">
-              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-8">
-                <div className="space-y-2">
-                  <h3 className="text-3xl font-black tracking-tight text-zinc-900 dark:text-white">Subscription Plan</h3>
-                  <p className="text-zinc-500 dark:text-zinc-400 max-w-md">Choose the perfect tier to accelerate your networking and capital growth journey.</p>
+          <div className="space-y-8">
+            <section className="space-y-6">
+              <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-zinc-200/70 dark:border-zinc-800/80 pb-5">
+                <div className="space-y-1">
+                  <h3 className="text-xl sm:text-2xl font-semibold tracking-[-0.025em] text-zinc-950 dark:text-white">Subscription & Billing</h3>
+                  <p className="text-[13px] text-zinc-500 dark:text-zinc-400 max-w-md">Manage your plan tier, billing cycle, and payment receipts.</p>
                 </div>
-                <div className="bg-zinc-100 dark:bg-zinc-800/50 p-1.5 rounded-2xl flex w-full sm:w-auto sm:inline-flex shadow-inner border border-zinc-200/50 dark:border-zinc-800">
+                <div className="bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl flex w-full sm:w-auto sm:inline-flex border border-zinc-200/80 dark:border-zinc-800">
                   <button 
                     onClick={() => setBillingCycle('free')} 
-                    className={`flex-1 sm:flex-initial text-center px-3 sm:px-8 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all duration-300 ${billingCycle === 'free' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-md scale-[1.02]' : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'}`}
+                    className={`flex-1 sm:flex-initial text-center px-3.5 sm:px-5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${billingCycle === 'free' ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
                   >
                     Free
                   </button>
                   <button 
                     onClick={() => setBillingCycle('monthly')} 
-                    className={`flex-1 sm:flex-initial text-center px-3 sm:px-8 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all duration-300 ${billingCycle === 'monthly' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-md scale-[1.02]' : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'}`}
+                    className={`flex-1 sm:flex-initial text-center px-3.5 sm:px-5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${billingCycle === 'monthly' ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
                   >
                     Monthly
                   </button>
                   <button 
                     onClick={() => setBillingCycle('yearly')} 
-                    className={`flex-1 sm:flex-initial text-center px-3 sm:px-8 py-2.5 rounded-xl text-xs sm:text-sm font-black transition-all duration-300 ${billingCycle === 'yearly' ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-md scale-[1.02]' : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'}`}
+                    className={`flex-1 sm:flex-initial text-center px-3.5 sm:px-5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${billingCycle === 'yearly' ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold' : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`}
                   >
                     <span className="flex items-center justify-center gap-1.5">
-                      Annual
-                      <span className="bg-[#EAB308] text-black text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md shadow-sm">
-                        -50%
+                      <span>Annual</span>
+                      <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
+                        −50%
                       </span>
                     </span>
                   </button>
                 </div>
               </div>
 
-              {/* Current active plan status header box */}
-              <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-zinc-50 via-amber-50/20 to-zinc-50 dark:from-zinc-900/80 dark:via-amber-950/20 dark:to-zinc-900/80 border border-amber-300/40 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 shadow-sm">
+              {/* Current active plan summary */}
+              <div className="p-5 sm:p-6 rounded-2xl bg-[#FAFAFB] dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-widest">
-                      Your Current Plan
-                    </span>
+                  <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    <span>Current plan</span>
                     {userProfile?.plan === 'pro' && (
-                      <span className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                        Active & Verified
-                      </span>
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-medium">Active</span>
+                      </>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 mt-1.5">
-                    <span className="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-white">
+                  <div className="mt-1">
+                    <span className="text-xl sm:text-2xl font-semibold tracking-[-0.025em] text-zinc-950 dark:text-white">
                       {userProfile?.plan === 'pro' 
                         ? (userProfile?.billingCycle === 'trial' 
-                            ? 'Pro Connect (7-Day Free Trial)' 
+                            ? 'Pro Connect · 7-Day Trial' 
                             : userProfile?.billingCycle === 'yearly'
-                              ? 'Pro Connect (Annual Subscription)'
-                              : 'Pro Connect (Monthly Subscription)') 
-                        : 'Free Access Tier'}
+                              ? 'Pro Connect · Annual'
+                              : 'Pro Connect · Monthly') 
+                        : 'Free Access'}
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400 mt-2">
+                  <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-1.5">
                     {userProfile?.plan === 'pro' && userProfile?.subscriptionEndDate ? (
-                      <p className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
-                        Renews / Active until: <strong className="text-zinc-800 dark:text-zinc-200">{new Date(userProfile.subscriptionEndDate).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</strong>
+                      <p>
+                        Renews on <span className="font-mono tabular-nums text-zinc-800 dark:text-zinc-200 font-medium">{new Date(userProfile.subscriptionEndDate).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</span>
                       </p>
                     ) : (
-                      <p>Standard networking tier. Upgrade to unlock verified Pro features, unlimited direct messaging & 2 startup listings.</p>
+                      <p>Standard networking tier. Upgrade to unlock unlimited messaging and 2 startup listings.</p>
                     )}
                   </div>
                 </div>
                 {userProfile?.plan === 'pro' && (
                   <button 
                     onClick={onCancelSubscription}
-                    className="px-5 py-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 rounded-xl text-xs font-black transition-all cursor-pointer whitespace-nowrap"
+                    className="px-3.5 py-2 border border-red-200 dark:border-red-900/60 bg-white dark:bg-zinc-900 hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 dark:text-red-400 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Cancel Subscription
+                    Cancel Plan
                   </button>
                 )}
               </div>
@@ -721,17 +743,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {/* Action Button Section */}
-              <div className="mt-8 flex flex-col items-center justify-center gap-4">
+              <div className="mt-6 flex flex-col items-center justify-center gap-3">
                 {billingCycle === 'free' ? (
                   userProfile?.plan === 'pro' ? (
                     <button 
                       onClick={onCancelSubscription}
-                      className="px-10 py-4 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-xl font-black hover:scale-105 active:scale-95 transition-all shadow-xl cursor-pointer"
+                      className="px-6 py-2.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 rounded-lg font-semibold text-[13px] active:scale-[0.98] transition-colors cursor-pointer"
                     >
                       Downgrade to Free
                     </button>
                   ) : (
-                    <div className="py-3 px-6 bg-zinc-100 dark:bg-zinc-800 text-zinc-500 rounded-xl font-bold text-sm">
+                    <div className="py-2 px-4 text-zinc-500 dark:text-zinc-400 text-xs font-medium">
                       You are currently on the Free Access Plan
                     </div>
                   )
@@ -743,18 +765,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               {/* Billing History & Transactions Table */}
-              <div className="pt-8 border-t border-zinc-200/60 dark:border-zinc-800/80 space-y-4">
+              <div className="pt-6 border-t border-zinc-200/70 dark:border-zinc-800/80 space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-lg font-black text-zinc-900 dark:text-white flex items-center gap-2">
-                      <span>Billing History & Invoices</span>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-[15px] font-semibold tracking-[-0.015em] text-zinc-950 dark:text-white">
+                        Billing History
+                      </h4>
                       {((transactions && transactions.length > 0) || userProfile?.plan === 'pro') && (
-                        <span className="bg-amber-400/20 text-amber-700 dark:text-amber-400 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">
-                          {(transactions && transactions.length > 0 ? transactions.length : 1)} Record{((transactions && transactions.length > 0 ? transactions.length : 1) > 1 ? 's' : '')}
-                        </span>
+                        <>
+                          <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
+                          <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                            {(transactions && transactions.length > 0 ? transactions.length : 1)} record{((transactions && transactions.length > 0 ? transactions.length : 1) > 1 ? 's' : '')}
+                          </span>
+                        </>
                       )}
-                    </h4>
-                    <p className="text-xs text-zinc-500">Record of your subscription payments, upgrades, and receipts</p>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Receipts and past subscription payments.</p>
                   </div>
                 </div>
 
@@ -1069,21 +1096,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
       case 'profile':
         return (
-          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3 duration-300">
-            {/* Header */}
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
-                <User size={14} />
-                <span>Account Identity</span>
-              </div>
-              <h3 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">Public Profile</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                This information is displayed on your ConnectUp networking card, swipe deck, and founder community profile.
+          <div className="space-y-8">
+            <header className="border-b border-zinc-200/70 dark:border-zinc-800/80 pb-5">
+              <h3 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-[-0.025em]">Public Profile</h3>
+              <p className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-1">
+                Shown on your ConnectUp networking card, discovery deck, and community profile.
               </p>
-            </div>
+            </header>
 
             {/* Profile Avatar Zone */}
-            <div className="p-6 bg-zinc-50/70 dark:bg-zinc-800/40 rounded-2xl border border-zinc-200/70 dark:border-zinc-800 flex flex-col sm:flex-row items-center gap-6">
+            <div className="p-5 bg-[#FAFAFB] dark:bg-zinc-900/50 rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 flex flex-col sm:flex-row items-center gap-5">
               <div className="relative group shrink-0">
                 <input 
                   type="file" 
@@ -1094,7 +1116,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
                 <div 
                   onClick={() => document.getElementById('avatar-upload')?.click()}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-zinc-100 dark:bg-zinc-800 overflow-hidden border-2 border-zinc-200 dark:border-zinc-700 shadow-sm cursor-pointer relative"
+                  className="w-20 h-20 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden border border-zinc-200 dark:border-zinc-700 cursor-pointer relative"
                 >
                   {localProfile?.avatarUrl || localProfile?.avatar_url || localProfile?.avatar ? (
                     <img 
@@ -1103,46 +1125,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       alt={localProfile.name || 'User'} 
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-amber-400 to-yellow-500 text-zinc-950 font-black text-3xl">
+                    <div className="w-full h-full flex items-center justify-center bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold text-2xl">
                       {(localProfile?.name || localProfile?.email || 'U')[0].toUpperCase()}
                     </div>
                   )}
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                    <Camera size={22} className="text-amber-400" />
+                  <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                    <Camera size={18} className="text-[#EAB308]" />
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => document.getElementById('avatar-upload')?.click()}
-                  className="absolute -bottom-1 -right-1 p-2 bg-zinc-900 dark:bg-white text-white dark:text-zinc-950 rounded-xl shadow-md hover:scale-110 active:scale-95 transition-all cursor-pointer"
-                  title="Upload image"
-                >
-                  <Camera size={14} />
-                </button>
               </div>
 
-              <div className="space-y-1.5 text-center sm:text-left flex-1">
-                <h4 className="text-base font-bold text-zinc-900 dark:text-white">Profile Photo</h4>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm">
-                  Upload a high-resolution photo. Recommended square PNG, JPG, or WEBP under 5MB.
+              <div className="space-y-1 text-center sm:text-left flex-1">
+                <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">Profile Photo</h4>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Square PNG, JPG, or WEBP under 5 MB.
                 </p>
-                <div className="pt-2 flex items-center gap-3 justify-center sm:justify-start">
+                <div className="pt-1.5">
                   <button
                     type="button"
                     onClick={() => document.getElementById('avatar-upload')?.click()}
-                    className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+                    className="px-3.5 py-1.5 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white rounded-lg text-xs font-medium transition-colors cursor-pointer"
                   >
-                    Change Photo
+                    Upload photo
                   </button>
                 </div>
               </div>
             </div>
 
             {/* Profile Input Fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <User size={13} className="text-amber-500" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   Full Name
                 </label>
                 <input 
@@ -1150,13 +1163,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={localProfile.name || ''} 
                   onChange={(e) => setLocalProfile({...localProfile, name: e.target.value})}
                   placeholder="e.g. Alex Chen"
-                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <Briefcase size={13} className="text-amber-500" />
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   {role === 'founder' ? 'Founder Title / Role' : 'Professional Title'}
                 </label>
                 <input 
@@ -1164,13 +1176,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={localProfile.title || ''} 
                   onChange={(e) => setLocalProfile({...localProfile, title: e.target.value})}
                   placeholder={role === 'founder' ? 'e.g. Founder & CEO' : 'e.g. Partner, Venture Fund'}
-                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <MapPin size={13} className="text-amber-500" />
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   Location
                 </label>
                 <input 
@@ -1178,13 +1189,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={localProfile.location || ''} 
                   onChange={(e) => setLocalProfile({...localProfile, location: e.target.value})}
                   placeholder="e.g. San Francisco, CA"
-                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <CalendarDays size={13} className="text-amber-500" />
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   Age
                 </label>
                 <input 
@@ -1194,13 +1204,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={localProfile.age !== undefined && localProfile.age !== null ? localProfile.age : ''} 
                   onChange={(e) => setLocalProfile({...localProfile, age: e.target.value ? parseInt(e.target.value, 10) : ''})}
                   placeholder="e.g. 28"
-                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium font-mono tabular-nums text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                 />
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <Mail size={13} className="text-amber-500" />
+              <div className="space-y-1.5 sm:col-span-2">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   Email Address
                 </label>
                 <input 
@@ -1208,29 +1217,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   value={localProfile.email || ''} 
                   onChange={(e) => setLocalProfile({...localProfile, email: e.target.value})}
                   placeholder="e.g. alex@startup.com"
-                  className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                  className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                 />
               </div>
             </div>
 
             {/* Actions Bar */}
-            <div className="pt-4 pb-16 sm:pb-4 flex items-center gap-4">
+            <div className="pt-2 pb-16 sm:pb-2 flex items-center gap-3">
               <button 
                 onClick={handleSaveProfile}
-                className={`inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl text-sm font-black transition-all shadow-md active:scale-95 cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-lg text-[13px] font-semibold transition-colors active:scale-[0.98] cursor-pointer ${
                   saveSuccess 
                     ? 'bg-emerald-600 text-white' 
-                    : 'bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950'
+                    : 'bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-[#EAB308] dark:hover:bg-amber-400 dark:text-zinc-950'
                 }`}
               >
                 {saveSuccess ? (
                   <>
-                    <Check size={16} />
-                    <span>Saved Successfully!</span>
+                    <Check size={15} />
+                    <span>Saved</span>
                   </>
                 ) : (
                   <>
-                    <Check size={16} />
+                    <Check size={15} />
                     <span>Save Changes</span>
                   </>
                 )}
@@ -1242,20 +1251,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         return (
           <div className="max-w-lg space-y-8 animate-in fade-in slide-in-from-bottom-3 duration-300">
             {/* Header */}
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
-                <Lock size={14} />
-                <span>Account Protection</span>
-              </div>
-              <h3 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">Security & Credentials</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                Keep your account secure with a strong password.
+            <header className="border-b border-zinc-200/70 dark:border-zinc-800/80 pb-5">
+              <h3 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-[-0.025em]">Security</h3>
+              <p className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-1">
+                Update your password to keep your account protected.
               </p>
-            </div>
+            </header>
 
-            <form onSubmit={onUpdatePassword} className="space-y-6">
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
+            <form onSubmit={onUpdatePassword} className="space-y-5 max-w-lg">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   New Password
                 </label>
                 <div className="relative">
@@ -1263,21 +1268,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type={showNewPassword ? 'text' : 'password'} 
                     value={passwordState.new}
                     onChange={(e) => passwordState.setNew(e.target.value)}
-                    placeholder="Enter at least 8 characters"
-                    className="w-full pl-4 pr-11 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                    placeholder="Minimum 8 characters"
+                    className="w-full pl-3.5 pr-10 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                   />
                   <button
                     type="button"
                     onClick={() => setShowNewPassword(!showNewPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 cursor-pointer"
                   >
-                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {showNewPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
                   Confirm Password
                 </label>
                 <div className="relative">
@@ -1286,41 +1291,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     value={passwordState.confirm}
                     onChange={(e) => passwordState.setConfirm(e.target.value)}
                     placeholder="Re-enter your new password"
-                    className="w-full pl-4 pr-11 py-3 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all" 
+                    className="w-full pl-3.5 pr-10 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors" 
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 cursor-pointer"
                   >
-                    {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                 </div>
               </div>
 
-              {/* Requirements Checklist */}
-              <div className="p-4 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl border border-zinc-200/60 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400 space-y-1.5">
-                <p className="font-bold text-zinc-700 dark:text-zinc-300">Password requirements:</p>
-                <div className="flex items-center gap-2">
-                  <div className={`w-1.5 h-1.5 rounded-full ${passwordState.new.length >= 8 ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'}`} />
-                  <span>Minimum 8 characters length</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className={`w-1.5 h-1.5 rounded-full ${passwordState.new && passwordState.new === passwordState.confirm ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'}`} />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <Check size={13} className={passwordState.new.length >= 8 ? 'text-emerald-500' : 'text-zinc-300 dark:text-zinc-700'} />
+                  <span>At least 8 characters</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Check size={13} className={passwordState.new && passwordState.new === passwordState.confirm ? 'text-emerald-500' : 'text-zinc-300 dark:text-zinc-700'} />
                   <span>Passwords match</span>
-                </div>
+                </span>
               </div>
 
               <button 
                 type="submit"
                 disabled={passwordState.updating || !passwordState.new || passwordState.new !== passwordState.confirm}
-                className="w-full sm:w-auto px-8 py-3.5 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-md cursor-pointer active:scale-95"
+                className="w-full sm:w-auto px-5 py-2.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-[#EAB308] dark:hover:bg-amber-400 text-white dark:text-zinc-950 rounded-lg font-semibold text-[13px] transition-colors flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer active:scale-[0.98]"
               >
                 {passwordState.updating ? (
-                  <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
                 ) : (
                   <>
-                    <KeyRound size={16} />
+                    <KeyRound size={15} />
                     <span>Update Password</span>
                   </>
                 )}
@@ -1330,53 +1333,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         );
       case 'notifications':
         return (
-          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3 duration-300">
-            {/* Header */}
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
-                <Bell size={14} />
-                <span>Preferences</span>
-              </div>
-              <h3 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">Notification Settings</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                Control audio chimes, read receipts, and alert prompts.
+          <div className="space-y-8">
+            <header className="border-b border-zinc-200/70 dark:border-zinc-800/80 pb-5">
+              <h3 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-[-0.025em]">Notifications</h3>
+              <p className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-1">
+                Control sound alerts and read receipts across conversations.
               </p>
-            </div>
+            </header>
 
-            <div className="space-y-4 max-w-2xl">
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#111114] divide-y divide-zinc-200/70 dark:divide-zinc-800/70">
               {[
                 { 
                   label: 'Audio Sound Effects', 
-                  sub: 'Play an acoustic chime when receiving new direct messages or match alerts', 
+                  sub: 'Play a subtle chime when receiving new direct messages or match alerts.', 
                   active: notificationState.sounds, 
                   onToggle: notificationState.setSounds,
                   icon: Bell
                 },
                 { 
                   label: 'Read Receipts', 
-                  sub: 'Allow matched founders and investors to see when you have read their messages', 
+                  sub: 'Let matched founders and investors see when you have read their messages.', 
                   active: notificationState.readReceipts, 
                   onToggle: notificationState.setReadReceipts,
                   icon: Eye
                 },
               ].map((item, i) => (
-                <div key={i} className="flex items-center justify-between p-5 bg-zinc-50/70 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-800 rounded-2xl shadow-xs">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 flex items-center justify-center text-zinc-700 dark:text-zinc-300 shrink-0">
-                      <item.icon size={18} />
+                <div key={i} className="flex items-center justify-between gap-4 p-4 sm:p-5">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center text-zinc-600 dark:text-zinc-300 shrink-0">
+                      <item.icon size={16} />
                     </div>
-                    <div className="space-y-0.5">
-                      <span className="text-sm font-bold text-zinc-900 dark:text-white">{item.label}</span>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-md">{item.sub}</p>
+                    <div className="min-w-0">
+                      <span className="text-[13.5px] font-semibold text-zinc-950 dark:text-white block">{item.label}</span>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">{item.sub}</p>
                     </div>
                   </div>
                   <button 
+                    type="button"
+                    role="switch"
+                    aria-checked={item.active}
                     onClick={() => item.onToggle(!item.active)}
-                    className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 relative shrink-0 cursor-pointer ${
-                      item.active ? 'bg-amber-400' : 'bg-zinc-300 dark:bg-zinc-700'
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 relative shrink-0 cursor-pointer ${
+                      item.active ? 'bg-[#EAB308]' : 'bg-zinc-300 dark:bg-zinc-700'
                     }`}
                   >
-                    <div className={`w-5 h-5 bg-zinc-950 rounded-full shadow-sm transition-transform duration-200 ${
+                    <span className={`block w-5 h-5 bg-white dark:bg-zinc-950 rounded-full shadow-xs transition-transform duration-200 ${
                       item.active ? 'translate-x-5' : 'translate-x-0'
                     }`} />
                   </button>
@@ -1387,51 +1388,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         );
       case 'account':
         return (
-          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-3 duration-300">
-            {/* Header */}
-            <div className="border-b border-zinc-100 dark:border-zinc-800 pb-5">
-              <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1">
-                <UserMinus size={14} />
-                <span>Account Lifecycle & Privacy</span>
-              </div>
-              <h3 className="text-2xl font-black text-zinc-900 dark:text-white tracking-tight">Account Deactivation</h3>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-                Temporarily pause your presence and visibility on ConnectUp without losing any of your saved data, chats, or investor connections.
+          <div className="space-y-8">
+            <header className="border-b border-zinc-200/70 dark:border-zinc-800/80 pb-5">
+              <h3 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-[-0.025em]">Account & Privacy</h3>
+              <p className="text-[13px] text-zinc-500 dark:text-zinc-400 mt-1">
+                Pause visibility without losing saved chats, pitches, or connections.
               </p>
-            </div>
+            </header>
 
             {/* Current Status Box */}
-            <div className={`p-6 rounded-3xl border transition-all ${
+            <div className={`p-5 rounded-2xl border transition-colors ${
               isDeactivatedLocal
-                ? 'bg-amber-500/10 border-amber-400/40 dark:bg-amber-950/20 dark:border-amber-500/30'
-                : 'bg-emerald-500/10 border-emerald-400/40 dark:bg-emerald-950/20 dark:border-emerald-500/30'
+                ? 'bg-amber-500/8 border-amber-500/25'
+                : 'bg-[#FAFAFB] dark:bg-zinc-900/50 border-zinc-200/80 dark:border-zinc-800/80'
             }`}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                <div className="flex items-start gap-3.5">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                     isDeactivatedLocal 
-                      ? 'bg-amber-400/20 text-amber-600 dark:text-amber-400' 
-                      : 'bg-emerald-400/20 text-emerald-600 dark:text-emerald-400'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' 
+                      : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
                   }`}>
-                    {isDeactivatedLocal ? <PauseCircle size={24} /> : <CheckCircle2 size={24} />}
+                    {isDeactivatedLocal ? <PauseCircle size={19} /> : <CheckCircle2 size={19} />}
                   </div>
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-base font-extrabold text-zinc-900 dark:text-white">
-                        Account Status: {isDeactivatedLocal ? 'Deactivated (Paused)' : 'Active & Discoverable'}
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <h4 className="font-semibold text-zinc-950 dark:text-white">
+                        {isDeactivatedLocal ? 'Account paused' : 'Account active'}
                       </h4>
-                      <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
-                        isDeactivatedLocal 
-                          ? 'bg-amber-400 text-zinc-950' 
-                          : 'bg-emerald-500 text-white'
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className={`text-xs font-medium ${
+                        isDeactivatedLocal ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'
                       }`}>
-                        {isDeactivatedLocal ? 'Hidden' : 'Live'}
+                        {isDeactivatedLocal ? 'Hidden from discovery' : 'Visible to matches'}
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-400 max-w-xl leading-relaxed">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-xl leading-relaxed">
                       {isDeactivatedLocal 
-                        ? 'Your account is currently paused. Your profile and startup pitches are hidden from the discovery swipe deck, searches, and directories. You can reactivate anytime with one click.'
-                        : 'Your account is active. Founders and investors can view your profile, match on swipe cards, and message you directly.'}
+                        ? 'Your profile and startup pitches are paused and hidden from discovery. You can reactivate anytime in one click.'
+                        : 'Founders and investors can view your profile, match on discovery cards, and message you directly.'}
                     </p>
                   </div>
                 </div>
@@ -1441,14 +1436,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     type="button"
                     onClick={handleConfirmReactivate}
                     disabled={isSubmittingReactivation}
-                    className="self-start sm:self-center px-6 py-3 bg-amber-400 hover:bg-amber-300 text-zinc-950 rounded-xl text-xs font-black flex items-center gap-2 transition-all shadow-md active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
+                    className="self-start sm:self-center px-4 py-2 bg-[#EAB308] hover:bg-amber-400 text-zinc-950 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shrink-0 whitespace-nowrap"
                   >
                     {isSubmittingReactivation ? (
-                      <RefreshCw size={14} className="animate-spin" />
+                      <RefreshCw size={13} className="animate-spin" />
                     ) : (
-                      <PlayCircle size={15} />
+                      <PlayCircle size={14} />
                     )}
-                    <span>Reactivate Account Now</span>
+                    <span>Reactivate</span>
                   </button>
                 )}
               </div>
@@ -1456,25 +1451,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Interactive Deactivation Form */}
             {!isDeactivatedLocal ? (
-              <div className="p-6 sm:p-8 rounded-3xl bg-zinc-50/50 dark:bg-zinc-850/60 border border-zinc-200/80 dark:border-zinc-700/80 space-y-6">
+              <div className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-5">
                 <div className="space-y-1">
-                  <h4 className="text-base font-extrabold text-zinc-900 dark:text-white">
-                    Ready to take a break?
+                  <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                    Take a temporary break
                   </h4>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Select a reason to help us improve, then confirm your account deactivation below.
+                    Share a quick reason and pause your account whenever you need quiet time.
                   </p>
                 </div>
 
-                <div className="space-y-4 max-w-xl">
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
-                      Reason for Deactivation
+                <div className="space-y-4 max-w-lg">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
+                      Reason for leaving
                     </label>
                     <select
                       value={deactivationReason}
                       onChange={(e) => setDeactivationReason(e.target.value)}
-                      className="w-full px-4 py-3 bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-semibold text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all cursor-pointer"
+                      className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors cursor-pointer"
                     >
                       <option value="Taking a temporary break">Taking a temporary break from networking</option>
                       <option value="Already found co-founder / investor">Already closed round or found partner</option>
@@ -1485,48 +1480,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </select>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-xs font-bold text-zinc-700 dark:text-zinc-300 uppercase tracking-wider">
-                      Additional Notes (Optional)
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300 block">
+                      Additional notes (optional)
                     </label>
                     <textarea
                       value={deactivationFeedback}
                       onChange={(e) => setDeactivationFeedback(e.target.value)}
-                      placeholder="Tell us what we could do better, or any details regarding your pause..."
+                      placeholder="Anything we could improve..."
                       rows={3}
-                      className="w-full px-4 py-3 bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl text-sm font-medium text-zinc-900 dark:text-white focus:ring-2 focus:ring-amber-400/30 focus:border-amber-400 outline-none transition-all resize-none"
+                      className="w-full px-3.5 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg text-[13px] font-medium text-zinc-950 dark:text-white focus:border-zinc-400 dark:focus:border-zinc-600 outline-none transition-colors resize-none"
                     />
                   </div>
 
-                  <div className="pt-2">
+                  <div className="pt-1">
                     <button
                       type="button"
                       onClick={() => setIsDeactivateModalOpen(true)}
-                      className="px-6 py-3.5 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 rounded-xl text-xs font-black flex items-center gap-2 transition-all shadow-md active:scale-95 cursor-pointer"
+                      className="px-4 py-2.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors active:scale-[0.98] cursor-pointer"
                     >
-                      <PauseCircle size={16} />
+                      <PauseCircle size={15} />
                       <span>Deactivate My Account</span>
                     </button>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="p-6 sm:p-8 rounded-3xl bg-amber-500/10 border border-amber-400/30 flex flex-col sm:flex-row items-center justify-between gap-6">
-                <div className="space-y-1 text-center sm:text-left">
-                  <h4 className="text-base font-extrabold text-zinc-900 dark:text-white">
-                    Want to resume connecting?
+              <div className="p-5 sm:p-6 rounded-2xl bg-amber-500/8 border border-amber-500/25 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="space-y-0.5 text-center sm:text-left">
+                  <h4 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                    Ready to resume connecting?
                   </h4>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
-                    Your profile and startup cards will immediately reappear in the swipe deck.
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Your profile and startup cards will reappear immediately.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleConfirmReactivate}
                   disabled={isSubmittingReactivation}
-                  className="px-8 py-3.5 bg-amber-400 hover:bg-amber-300 text-zinc-950 rounded-xl text-xs font-black flex items-center gap-2 transition-all shadow-md active:scale-95 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2.5 bg-[#EAB308] hover:bg-amber-400 text-zinc-950 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  {isSubmittingReactivation ? <RefreshCw size={14} className="animate-spin" /> : <PlayCircle size={16} />}
+                  {isSubmittingReactivation ? <RefreshCw size={13} className="animate-spin" /> : <PlayCircle size={15} />}
                   <span>Reactivate Account</span>
                 </button>
               </div>

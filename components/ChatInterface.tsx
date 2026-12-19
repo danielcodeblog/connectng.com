@@ -14,7 +14,7 @@ import { EncryptionService } from '../services/encryptionService';
 import { StatusIndicator } from './StatusIndicator';
 import { safeMediaUrl } from '../lib/urlSafety';
 import gsap from 'gsap';
-import { glideIndicator, runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
+import { glideIndicator, prefersReducedMotion, runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
 
 const FALLBACK_GIFS = [
   {
@@ -214,6 +214,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const scrollTimeoutRef = useRef<any>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const chatsRef = useRef<ChatSession[]>(chats);
+  const prevMsgCountRef = useRef<number>(0);
+  const prevChatIdForAnimRef = useRef<string | null>(null);
 
   // Keep refs in sync
   useEffect(() => {
@@ -864,6 +866,27 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
     return () => ctx.revert();
   }, [selectedChatId]);
 
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container || !selectedChatId) return;
+    if (prevChatIdForAnimRef.current !== selectedChatId) {
+      prevChatIdForAnimRef.current = selectedChatId;
+      prevMsgCountRef.current = messages.length;
+      return;
+    }
+    const prevCount = prevMsgCountRef.current;
+    prevMsgCountRef.current = messages.length;
+    if (messages.length <= prevCount || prefersReducedMotion()) return;
+    const rows = container.querySelectorAll<HTMLElement>('[data-chat-msg]');
+    const last = rows[rows.length - 1];
+    if (!last) return;
+    gsap.fromTo(
+      last,
+      { opacity: 0, y: 10, scale: 0.985 },
+      { opacity: 1, y: 0, scale: 1, duration: 0.26, ease: 'power3.out', clearProps: 'transform,opacity' }
+    );
+  }, [messages.length, selectedChatId]);
+
   const activeChat = chats.find(c => c.id === selectedChatId);
   
   // Robust derivation of name/avatar for the header
@@ -1182,16 +1205,20 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                     return (
                       <React.Fragment key={msg.id}>
                         {isNewDay && (
-                          <div className="text-center text-[10px] text-zinc-400 dark:text-zinc-500 font-bold tracking-wider uppercase py-3 select-none">
-                            {new Date(msg.timestamp).toLocaleDateString(undefined, {month: 'long', day: 'numeric', year: 'numeric'})}
+                          <div className="flex items-center gap-3 py-4 select-none">
+                            <span className="flex-1 h-px bg-zinc-200/70 dark:bg-zinc-800/80" aria-hidden="true" />
+                            <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 tabular-nums whitespace-nowrap">
+                              {new Date(msg.timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                            </span>
+                            <span className="flex-1 h-px bg-zinc-200/70 dark:bg-zinc-800/80" aria-hidden="true" />
                           </div>
                         )}
 
-                        <div className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'} ${isConsecutiveSameDay ? 'mt-0.5' : 'mt-3'}`}>
+                        <div data-chat-msg className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'} ${isConsecutiveSameDay ? 'mt-0.5' : 'mt-3'}`}>
                           <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[85%] sm:max-w-[70%]`}>
                             
                             {showAvatar && !isMe && (
-                              <span className="text-[9px] font-bold tracking-wide text-zinc-400 dark:text-zinc-500 mb-0.5 ml-9 select-none">
+                              <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500 mb-0.5 ml-9 select-none">
                                   {headerName}
                               </span>
                             )}
@@ -1448,15 +1475,31 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
               <div className="max-w-4xl mx-auto flex items-center gap-2">
                 <button 
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-10 h-10 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-400 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white flex items-center justify-center transition-all shrink-0 active:scale-95 shadow-xs"
+                  className="w-10 h-10 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer"
                   title="Attach file"
+                  aria-label="Attach file"
                 >
-                  <Paperclip size={18} />
+                  <Paperclip size={17} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowGifPicker(prev => !prev)}
+                  className={`h-10 px-2.5 rounded-xl border text-[11px] font-semibold tracking-wide flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer whitespace-nowrap ${
+                    showGifPicker
+                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-[#EAB308] dark:text-zinc-950 dark:border-[#EAB308]'
+                      : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white'
+                  }`}
+                  title="Send a GIF"
+                  aria-label="Toggle GIF picker"
+                  aria-pressed={showGifPicker}
+                >
+                  GIF
                 </button>
                 <input type="file" ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
 
-                <div className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-2xl px-3.5 py-1.5 md:py-2 flex items-center gap-2 focus-within:ring-1 focus-within:ring-brand-primary/30 dark:focus-within:ring-amber-400/30 focus-within:bg-white dark:focus-within:bg-zinc-900 focus-within:border-zinc-300 dark:focus-within:border-amber-400/60 transition-all shadow-inner dark:shadow-none">
+                <div className="flex-1 bg-zinc-50/80 dark:bg-[#141418] border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-3.5 py-1.5 md:py-2 flex items-center gap-2 focus-within:bg-white dark:focus-within:bg-[#141418] focus-within:border-zinc-400 dark:focus-within:border-[#EAB308]/60 transition-colors">
                   <input 
                     type="text" 
                     value={input}
@@ -1475,18 +1518,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                       scrollToBottom();
                       setTimeout(() => { scrollToBottom(); }, 150);
                     }}
-                    placeholder="Type a message..."
-                    className="flex-1 bg-transparent text-[15px] text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 dark:placeholder-zinc-400 focus:outline-none py-1"
+                    placeholder="Write a message..."
+                    className="flex-1 bg-transparent text-[14.5px] text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none py-1"
                   />
                   {isSending && (
-                    <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-zinc-200 dark:border-zinc-700 border-t-zinc-400 dark:border-t-amber-400 shrink-0" />
+                    <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-zinc-200 dark:border-zinc-700 border-t-zinc-500 dark:border-t-[#EAB308] shrink-0" />
                   )}
                 </div>
 
                 <button 
+                  type="button"
                   onClick={() => handleSendMessage()}
                   disabled={!input.trim()}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 active:scale-95 cursor-pointer
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer
                     ${input.trim() 
                       ? 'bg-[#EAB308] text-zinc-950 hover:bg-amber-400' 
                       : 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-400 dark:text-zinc-600 cursor-not-allowed'}`}
@@ -1524,14 +1568,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                     setNotification(null);
                 }
             }}
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 bg-zinc-900/95 backdrop-blur-md text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 max-w-[90%] sm:max-w-sm border border-zinc-800 cursor-grab active:cursor-grabbing"
+            className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#111114]/95 backdrop-blur-md text-white px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-3 max-w-[90%] sm:max-w-sm border border-zinc-800/90 cursor-grab active:cursor-grabbing"
         >
-           <div className="w-8 h-8 rounded-full bg-[#EAB308]/20 flex items-center justify-center shrink-0">
-             <MessageCircle size={16} className="text-[#EAB308]" />
+           <div className="w-8 h-8 rounded-lg bg-[#EAB308]/15 flex items-center justify-center shrink-0">
+             <MessageCircle size={15} className="text-[#EAB308]" />
            </div>
            <div className="flex flex-col min-w-0">
-             <span className="text-xs font-bold text-white truncate">{notification.name}</span>
-             <span className="text-sm text-zinc-300 truncate">{notification.message}</span>
+             <span className="text-xs font-semibold text-white truncate">{notification.name}</span>
+             <span className="text-xs text-zinc-300 truncate">{notification.message}</span>
            </div>
         </motion.div>
       )}

@@ -18,6 +18,20 @@ import { PitchEditor } from './PitchEditor';
 import { PitchSimulator } from './PitchSimulator';
 import { getCompanyLogo } from './CompanyLogos';
 import { safeHttpUrl } from '../lib/urlSafety';
+import {
+  addDaysToDayKey,
+  formatClockWithZone,
+  formatDayKeyHeader,
+  formatShortTimeInZone,
+  getDayKeyInTimeZone,
+  getSavedTimeZone,
+  getTimeZoneOptions,
+  getWeekdayOfDayKey,
+  getZonedDateParts,
+  parseDayKey,
+  saveTimeZone,
+  zonedWallTimeToDate,
+} from '../lib/timezone';
 
 interface FounderDashboardProps {
   userProfile?: {
@@ -102,8 +116,16 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   // Calendar State
   const [meetings, setMeetings] = useState<Meeting[]>(() => (hasCachedDashboard && founderDashboardCache ? founderDashboardCache.meetings : []));
   const [calendarView, setCalendarView] = useState<'Weekly' | 'Monthly'>('Weekly');
-  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const [timeZone, setTimeZone] = useState<string>(() => getSavedTimeZone());
   const [now, setNow] = useState<Date>(() => new Date());
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(() => getDayKeyInTimeZone(new Date(), getSavedTimeZone()));
+
+  const timeZoneOptions = useMemo(() => getTimeZoneOptions(timeZone, now), [timeZone, now]);
+
+  const handleTimeZoneChange = (nextTz: string) => {
+    setTimeZone(nextTz);
+    saveTimeZone(nextTz);
+  };
 
   useEffect(() => {
     const syncClock = () => setNow(new Date());
@@ -216,22 +238,22 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   };
 
   // --- Calendar Logic ---
-  const isSameCalendarDay = (a: Date, b: Date) =>
-    a.getDate() === b.getDate() &&
-    a.getMonth() === b.getMonth() &&
-    a.getFullYear() === b.getFullYear();
+  const todayDayKey = useMemo(() => getDayKeyInTimeZone(now, timeZone), [now, timeZone]);
+  const isSelectedToday = selectedDayKey === todayDayKey;
+  const selectedDayParts = useMemo(() => parseDayKey(selectedDayKey), [selectedDayKey]);
 
-  const isSelectedToday = isSameCalendarDay(selectedDate, now);
+  const makeDayKey = (year: number, month: number, day: number) =>
+    `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
-  const hasEventOnDay = (day: number, month: number, year: number) => {
+  const hasEventOnDay = (day: number, monthIndex0: number, year: number) => {
+    const targetKey = makeDayKey(year, monthIndex0 + 1, day);
     return meetings.some(m => {
       const d = new Date(m.date);
-      return !Number.isNaN(d.getTime()) && d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
+      return !Number.isNaN(d.getTime()) && getDayKeyInTimeZone(d, timeZone) === targetKey;
     });
   };
 
-  const formatShortTime = (date: Date) =>
-    date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const formatShortTime = (date: Date) => formatShortTimeInZone(date, timeZone);
 
   const formatTimeUntil = (targetMs: number, currentMs: number) => {
     const diffMins = Math.max(1, Math.round((targetMs - currentMs) / 60000));
@@ -245,65 +267,70 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
     return meetings
       .filter(m => {
         const mDate = new Date(m.date);
-        return !Number.isNaN(mDate.getTime()) && isSameCalendarDay(mDate, selectedDate);
+        return !Number.isNaN(mDate.getTime()) && getDayKeyInTimeZone(mDate, timeZone) === selectedDayKey;
       })
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [meetings, selectedDate]);
+  }, [meetings, selectedDayKey, timeZone]);
 
   const calendarDates = useMemo(() => {
     const dates = [];
-    const start = new Date(selectedDate);
-    start.setDate(selectedDate.getDate() - selectedDate.getDay());
+    const weekday = getWeekdayOfDayKey(selectedDayKey);
+    const weekStartKey = addDaysToDayKey(selectedDayKey, -weekday);
     for (let i = 0; i < 7; i++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      const dayNum = d.getDate();
-      const monthNum = d.getMonth();
-      const yearNum = d.getFullYear();
+      const dayKey = addDaysToDayKey(weekStartKey, i);
+      const { year, month, day } = parseDayKey(dayKey);
       const eventCount = meetings.filter(m => {
         const md = new Date(m.date);
-        return !Number.isNaN(md.getTime()) && md.getDate() === dayNum && md.getMonth() === monthNum && md.getFullYear() === yearNum;
+        return !Number.isNaN(md.getTime()) && getDayKeyInTimeZone(md, timeZone) === dayKey;
       }).length;
 
       dates.push({
-        day: d.toLocaleDateString('en-US', { weekday: 'short' }),
-        date: dayNum,
-        fullDate: d,
+        day: formatDayKeyHeader(dayKey, { weekday: 'short' }),
+        date: day,
+        dayKey,
+        ariaLabelDate: formatDayKeyHeader(dayKey, { weekday: 'long', month: 'short', day: 'numeric' }),
         eventCount,
-        isToday: isSameCalendarDay(d, now),
-        active: isSameCalendarDay(d, selectedDate)
+        isToday: dayKey === todayDayKey,
+        active: dayKey === selectedDayKey,
+        year,
+        month,
       });
     }
     return dates;
-  }, [selectedDate, meetings, now]);
+  }, [selectedDayKey, meetings, todayDayKey, timeZone]);
 
   const monthData = useMemo(() => {
-    const year = selectedDate.getFullYear();
-    const month = selectedDate.getMonth();
-    const firstDayOfMonth = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const year = selectedDayParts.year;
+    const month = selectedDayParts.month - 1;
+    const firstDayOfMonth = new Date(Date.UTC(year, month, 1, 12, 0, 0)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0, 12, 0, 0)).getUTCDate();
     
     const emptySlots = Array(firstDayOfMonth).fill(null);
     const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
     
     return { year, month, emptySlots, days };
-  }, [selectedDate]);
+  }, [selectedDayParts]);
 
   // --- Modal Handlers ---
   const handleOpenAddMeeting = () => {
     const currentNow = new Date();
-    const defaultTime = new Date(selectedDate);
-    if (isSameCalendarDay(selectedDate, currentNow)) {
-      const nextHalfHour = new Date(currentNow);
-      const roundedMins = currentNow.getMinutes() < 30 ? 30 : 60;
-      nextHalfHour.setMinutes(roundedMins, 0, 0);
-      if (!isSameCalendarDay(nextHalfHour, currentNow)) {
-        defaultTime.setHours(23, 30, 0, 0);
-      } else {
-        defaultTime.setHours(nextHalfHour.getHours(), nextHalfHour.getMinutes(), 0, 0);
+    const nowParts = getZonedDateParts(currentNow, timeZone);
+    const { year, month, day } = selectedDayParts;
+    let defaultDate: Date;
+
+    if (selectedDayKey === getDayKeyInTimeZone(currentNow, timeZone)) {
+      let targetHour = nowParts.hour;
+      let targetMinute = nowParts.minute < 30 ? 30 : 0;
+      if (nowParts.minute >= 30) {
+        targetHour += 1;
       }
+      if (targetHour >= 24) {
+        targetHour = 23;
+        targetMinute = 30;
+      }
+      defaultDate = zonedWallTimeToDate(year, month, day, targetHour, targetMinute, timeZone);
     } else {
-      defaultTime.setHours(9, 0, 0, 0);
+      defaultDate = zonedWallTimeToDate(year, month, day, 9, 0, timeZone);
     }
 
     setMeetingError(null);
@@ -311,7 +338,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
       title: '',
       guestName: '',
       guestEmail: '',
-      date: defaultTime.toISOString(),
+      date: defaultDate.toISOString(),
       duration: 30,
       type: 'Video',
       status: 'confirmed',
@@ -350,13 +377,14 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
       const payload = {
         ...meetingForm,
         title: meetingForm.title.trim(),
-        guestName: meetingForm.guestName?.trim() || 'Guest'
+        guestName: meetingForm.guestName?.trim() || 'Guest',
+        timeZone
       };
       const result = meetingForm.id
         ? await StorageService.updateMeeting(meetingForm.id, payload)
         : await StorageService.createMeeting(payload);
       await loadMeetings();
-      setSelectedDate(savedDate);
+      setSelectedDayKey(getDayKeyInTimeZone(savedDate, timeZone));
       setIsMeetingModalOpen(false);
       if (result?.emailWarning) {
         setMeetingNotice({
@@ -671,26 +699,43 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
 
             <div className="w-full">
               <div className="bg-white dark:bg-zinc-900 rounded-3xl p-5 sm:p-7 shadow-xs border border-zinc-200/70 dark:border-zinc-800 backdrop-blur-xl">
-                <div className="flex items-center justify-between mb-5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-amber-400/10 text-amber-500 flex items-center justify-center">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-amber-400/10 text-amber-500 flex items-center justify-center shrink-0">
                       <IconWrapper icon={Calendar01Icon} size={18} />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <h3 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white leading-tight">
                         Schedule
                       </h3>
-                      <p className="text-[11px] font-medium text-zinc-400 tabular-nums leading-tight mt-0.5">
-                        {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 tabular-nums leading-tight">
+                          {formatClockWithZone(now, timeZone)}
+                        </span>
+                        <span className="text-zinc-300 dark:text-zinc-700 text-[10px]">·</span>
+                        <label htmlFor="schedule-timezone-select" className="sr-only">Schedule Timezone</label>
+                        <select
+                          id="schedule-timezone-select"
+                          value={timeZone}
+                          onChange={(e) => handleTimeZoneChange(e.target.value)}
+                          aria-label="Schedule Timezone"
+                          className="max-w-[180px] sm:max-w-[230px] bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 border border-zinc-200/70 dark:border-zinc-700/70 rounded-lg px-2 py-0.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none focus:border-amber-400 cursor-pointer truncate"
+                        >
+                          {timeZoneOptions.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                   </div>
                   
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {!isSelectedToday && (
                       <button
                         type="button"
-                        onClick={() => setSelectedDate(new Date())}
+                        onClick={() => setSelectedDayKey(getDayKeyInTimeZone(new Date(), timeZone))}
                         className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors cursor-pointer"
                       >
                         Today
@@ -725,22 +770,22 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       <button 
                         type="button" 
                         aria-label="Previous week"
-                        onClick={() => { const d = new Date(selectedDate); d.setDate(d.getDate() - 7); setSelectedDate(d); }} 
+                        onClick={() => setSelectedDayKey(prev => addDaysToDayKey(prev, -7))} 
                         className="w-8 sm:w-9 h-14 sm:h-16 flex items-center justify-center bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200/70 dark:border-zinc-700/60 rounded-2xl text-zinc-600 dark:text-zinc-300 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.97]"
                       >
                         <IconWrapper icon={ArrowLeft01Icon} size={15} />
                       </button>
                       <div className="grid grid-cols-7 gap-1 sm:gap-2 flex-1 min-w-0">
-                        {calendarDates.map((d, i) => {
+                        {calendarDates.map((d) => {
                           const hasEvent = d.eventCount > 0;
                           return (
                             <button
-                              key={i}
+                              key={d.dayKey}
                               type="button"
                               aria-pressed={d.active}
-                              aria-label={`${d.fullDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}${hasEvent ? `, ${d.eventCount} call${d.eventCount > 1 ? 's' : ''}` : ''}`}
+                              aria-label={`${d.ariaLabelDate}${hasEvent ? `, ${d.eventCount} call${d.eventCount > 1 ? 's' : ''}` : ''}`}
                               title={hasEvent ? `${d.eventCount} call${d.eventCount > 1 ? 's' : ''} scheduled` : undefined}
-                              onClick={() => setSelectedDate(d.fullDate)}
+                              onClick={() => setSelectedDayKey(d.dayKey)}
                               className={`group flex flex-col items-center justify-center h-14 sm:h-16 rounded-2xl border transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.98] relative ${
                                 d.active
                                   ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-zinc-950 dark:border-white shadow-sm'
@@ -779,7 +824,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                       <button 
                         type="button" 
                         aria-label="Next week"
-                        onClick={() => { const d = new Date(selectedDate); d.setDate(d.getDate() + 7); setSelectedDate(d); }} 
+                        onClick={() => setSelectedDayKey(prev => addDaysToDayKey(prev, 7))} 
                         className="w-8 sm:w-9 h-14 sm:h-16 flex items-center justify-center bg-zinc-100/90 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 border border-zinc-200/70 dark:border-zinc-700/60 rounded-2xl text-zinc-600 dark:text-zinc-300 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 active:scale-[0.97]"
                       >
                         <IconWrapper icon={ArrowRight01Icon} size={15} />
@@ -789,11 +834,29 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                     <div className="animate-in fade-in duration-300">
                       <div className="flex items-center justify-between mb-3 px-1">
                         <h4 className="text-xs font-bold text-zinc-900 dark:text-white">
-                          {selectedDate.toLocaleString('default', { month: 'long', year: 'numeric' })}
+                          {formatDayKeyHeader(selectedDayKey, { month: 'long', year: 'numeric' })}
                         </h4>
                         <div className="flex gap-1.5">
-                          <button type="button" onClick={() => { const d = new Date(selectedDate); d.setDate(1); d.setMonth(d.getMonth() - 1); setSelectedDate(d); }} className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"><IconWrapper icon={ArrowLeft01Icon} size={13} /></button>
-                          <button type="button" onClick={() => { const d = new Date(selectedDate); d.setDate(1); d.setMonth(d.getMonth() + 1); setSelectedDate(d); }} className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"><IconWrapper icon={ArrowRight01Icon} size={13} /></button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const d = new Date(Date.UTC(monthData.year, monthData.month - 1, 1, 12, 0, 0));
+                              setSelectedDayKey(makeDayKey(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+                            }}
+                            className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                          >
+                            <IconWrapper icon={ArrowLeft01Icon} size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const d = new Date(Date.UTC(monthData.year, monthData.month + 1, 1, 12, 0, 0));
+                              setSelectedDayKey(makeDayKey(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+                            }}
+                            className="p-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-zinc-500 hover:text-zinc-950 dark:hover:text-white cursor-pointer"
+                          >
+                            <IconWrapper icon={ArrowRight01Icon} size={13} />
+                          </button>
                         </div>
                       </div>
                       <div className="grid grid-cols-7 gap-y-1.5 text-center">
@@ -802,17 +865,14 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                         ))}
                         {monthData.emptySlots.map((_, i) => <div key={`empty-${i}`} className="h-7" />)}
                         {monthData.days.map((day) => {
-                          const isSelected = day === selectedDate.getDate() && 
-                                           monthData.month === selectedDate.getMonth() && 
-                                           monthData.year === selectedDate.getFullYear();
-                          const isDayToday = day === now.getDate() &&
-                                             monthData.month === now.getMonth() &&
-                                             monthData.year === now.getFullYear();
+                          const cellKey = makeDayKey(monthData.year, monthData.month + 1, day);
+                          const isSelected = cellKey === selectedDayKey;
+                          const isDayToday = cellKey === todayDayKey;
                           const hasEvent = hasEventOnDay(day, monthData.month, monthData.year);
                           return (
                             <div 
                               key={day} 
-                              onClick={() => { setSelectedDate(new Date(monthData.year, monthData.month, day)); }} 
+                              onClick={() => setSelectedDayKey(cellKey)} 
                               className="flex flex-col items-center justify-center cursor-pointer h-7 relative"
                             >
                               <div className={`w-6 h-6 flex items-center justify-center rounded-lg text-xs font-semibold transition-all ${
@@ -836,7 +896,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                 <div className="space-y-2.5 pt-3 border-t border-zinc-100 dark:border-zinc-800">
                   <div className="flex items-center justify-between px-1 mb-2">
                     <span className="text-xs font-bold text-zinc-600 dark:text-zinc-400">
-                      Calls for {selectedDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                      Calls for {formatDayKeyHeader(selectedDayKey, { month: 'short', day: 'numeric' })}
                     </span>
                     <button 
                       onClick={handleOpenAddMeeting}
@@ -1069,6 +1129,21 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                   </div>
                 </div>
 
+                <div className="space-y-1.5">
+                  <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider ml-1">Timezone</label>
+                  <select
+                    value={timeZone}
+                    onChange={(e) => handleTimeZoneChange(e.target.value)}
+                    className="w-full h-10 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl px-3 text-xs font-semibold text-zinc-950 dark:text-white focus:outline-none focus:border-amber-400 transition-all shadow-2xs cursor-pointer"
+                  >
+                    {timeZoneOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider ml-1">Date</label>
@@ -1078,18 +1153,16 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                         if (!meetingForm.date) return '';
                         const d = new Date(meetingForm.date);
                         if (isNaN(d.getTime())) return '';
-                        const year = d.getFullYear();
-                        const month = String(d.getMonth() + 1).padStart(2, '0');
-                        const dateVal = String(d.getDate()).padStart(2, '0');
-                        return `${year}-${month}-${dateVal}`;
+                        return getDayKeyInTimeZone(d, timeZone);
                       })()} 
                       onChange={(e) => {
                         const val = e.target.value;
                         if (val) {
                           const parsedCurrent = meetingForm.date ? new Date(meetingForm.date) : new Date();
                           const currentD = Number.isNaN(parsedCurrent.getTime()) ? new Date() : parsedCurrent;
+                          const curParts = getZonedDateParts(currentD, timeZone);
                           const [yr, mn, dy] = val.split('-').map(Number);
-                          const newD = new Date(yr, mn - 1, dy, currentD.getHours(), currentD.getMinutes());
+                          const newD = zonedWallTimeToDate(yr, mn, dy, curParts.hour, curParts.minute, timeZone);
                           setMeetingForm(prev => ({ ...prev, date: newD.toISOString() }));
                         }
                       }} 
@@ -1105,8 +1178,9 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                         if (!meetingForm.date) return '';
                         const d = new Date(meetingForm.date);
                         if (isNaN(d.getTime())) return '';
-                        const hours = String(d.getHours()).padStart(2, '0');
-                        const minutes = String(d.getMinutes()).padStart(2, '0');
+                        const p = getZonedDateParts(d, timeZone);
+                        const hours = String(p.hour).padStart(2, '0');
+                        const minutes = String(p.minute).padStart(2, '0');
                         return `${hours}:${minutes}`;
                       })()} 
                       onChange={(e) => {
@@ -1114,8 +1188,9 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                         if (val) {
                           const parsedCurrent = meetingForm.date ? new Date(meetingForm.date) : new Date();
                           const currentD = Number.isNaN(parsedCurrent.getTime()) ? new Date() : parsedCurrent;
+                          const curParts = getZonedDateParts(currentD, timeZone);
                           const [hours, minutes] = val.split(':').map(Number);
-                          const newD = new Date(currentD.getFullYear(), currentD.getMonth(), currentD.getDate(), hours, minutes);
+                          const newD = zonedWallTimeToDate(curParts.year, curParts.month, curParts.day, hours, minutes, timeZone);
                           setMeetingForm(prev => ({ ...prev, date: newD.toISOString() }));
                         }
                       }} 

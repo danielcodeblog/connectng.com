@@ -2,6 +2,7 @@ import { Startup, ChatSession, Message, UserRole, CommunityPost, CommunityCommen
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { EncryptionService } from './encryptionService';
 import { safeHttpUrl } from '../lib/urlSafety';
+import { getBrowserTimeZone, getSavedTimeZone, isValidTimeZone } from '../lib/timezone';
 
 // Helper for UUIDs
 const generateUUID = () => {
@@ -2357,7 +2358,7 @@ export const StorageService = {
       } catch (e) { return []; }
   },
 
-  createMeeting: async (meeting: Partial<Meeting>): Promise<{ emailWarning?: string }> => {
+  createMeeting: async (meeting: Partial<Meeting> & { timeZone?: string }): Promise<{ emailWarning?: string }> => {
       await StorageService.init();
       if (_isMock) return {};
       const user = await getAuthenticatedUser();
@@ -2442,7 +2443,8 @@ export const StorageService = {
           }
           const profile = await StorageService.getUserProfile(user.id).catch(() => null);
           const userName = profile?.name || "User";
-          const formattedDate = startTime.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+          const targetTz = isValidTimeZone(meeting.timeZone) ? meeting.timeZone : getSavedTimeZone() || getBrowserTimeZone();
+          const formattedDate = startTime.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: targetTz, timeZoneName: 'short' });
 
           const emailRes = await StorageService.sendNotificationEmail({
               type: 'meeting_scheduled',
@@ -2463,7 +2465,7 @@ export const StorageService = {
       return {};
   },
 
-  updateMeeting: async (id: string, meeting: Partial<Meeting>): Promise<{ emailWarning?: string }> => {
+  updateMeeting: async (id: string, meeting: Partial<Meeting> & { timeZone?: string }): Promise<{ emailWarning?: string }> => {
       await StorageService.init();
       if (_isMock) return {};
       if (!meeting.date) throw new Error("Please select a date and time for this call.");
@@ -2529,7 +2531,8 @@ export const StorageService = {
           if (uid) {
               const profile = await StorageService.getUserProfile(uid).catch(() => null);
               const userName = profile?.name || "User";
-              const formattedDate = startTime.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+              const targetTz = isValidTimeZone(meeting.timeZone) ? meeting.timeZone : getSavedTimeZone() || getBrowserTimeZone();
+              const formattedDate = startTime.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: targetTz, timeZoneName: 'short' });
 
               const emailRes = await StorageService.sendNotificationEmail({
                   type: 'meeting_updated',

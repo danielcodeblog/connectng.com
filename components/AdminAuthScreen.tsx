@@ -180,35 +180,7 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
     const cleanEmail = inputEmail.toLowerCase();
 
     try {
-      // 1. Try server-side admin login first (which validates credentials and verifies profiles.role === 'ADMIN' in DB)
-      try {
-        const loginRes = await fetch('/api/admin/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: cleanEmail, password })
-        });
-        const loginData = await loginRes.json().catch(() => ({}));
-        if (loginRes.ok && loginData?.token) {
-          if (loginData.session?.access_token && loginData.session?.refresh_token) {
-            await supabase.auth.setSession({
-              access_token: loginData.session.access_token,
-              refresh_token: loginData.session.refresh_token
-            }).catch(() => {});
-          }
-          localStorage.setItem('connectup_logged_in', 'true');
-          onComplete(UserRole.ADMIN, cleanEmail);
-          setIsLoading(false);
-          return;
-        } else if (loginRes.status === 403) {
-          setErrorMsg(loginData.error || 'Access Denied: Your account does not have an ADMIN role in the database.');
-          setIsLoading(false);
-          return;
-        }
-      } catch (srvErr) {
-        console.warn("Direct server admin login check:", srvErr);
-      }
-
-      // 2. Direct Supabase authentication
+      // Authenticate directly with Supabase
       const { data, error } = await supabase.auth.signInWithPassword({
         email: inputEmail,
         password

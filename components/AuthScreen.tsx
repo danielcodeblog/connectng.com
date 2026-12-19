@@ -482,11 +482,10 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       }
   };
 
-  const handleVerifyCodeSubmit = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!pendingChallenge) return;
+  const submitVerifyCode = async (rawCode: string) => {
+      if (!pendingChallenge || isLoading) return;
 
-      const cleanCode = verificationCode.replace(/\D/g, '').trim();
+      const cleanCode = rawCode.replace(/\D/g, '').trim();
       if (cleanCode.length !== 6) {
           setErrorMsg("Please enter the 6-digit verification code sent to your email.");
           return;
@@ -554,6 +553,11 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       } finally {
           setIsLoading(false);
       }
+  };
+
+  const handleVerifyCodeSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      await submitVerifyCode(verificationCode);
   };
 
   const handleResendCode = async () => {
@@ -1042,7 +1046,13 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                         maxLength={6}
                         autoFocus
                         value={verificationCode}
-                        onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        onChange={(e) => {
+                          const next = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          setVerificationCode(next);
+                          if (next.length === 6 && !isLoading) {
+                            submitVerifyCode(next);
+                          }
+                        }}
                         placeholder="000000"
                         required
                         className="auth-input w-full h-16 px-6 bg-zinc-50 border border-zinc-300 hover:border-amber-400 rounded-sm text-zinc-900 placeholder-zinc-300 focus:bg-white focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10 transition-all duration-200 font-mono font-bold text-2xl tracking-[0.4em] text-center shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)]"

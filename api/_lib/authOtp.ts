@@ -20,6 +20,8 @@ async function getNodemailer(): Promise<typeof import('nodemailer')> {
   return cachedNodemailer;
 }
 
+const cachedSmtpTransporters = new Map<string, any>();
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isValidUuid = (value: unknown): value is string =>
   typeof value === 'string' && UUID_REGEX.test(value.trim());
@@ -278,20 +280,37 @@ export const getSupabaseConfig = () => {
   return { supabaseUrl, anonKey, serviceRoleKey };
 };
 
+let cachedEphemeralClient: { key: string; client: any } | null = null;
+let cachedAdminClient: { key: string; client: any } | null = null;
+
 export const createEphemeralSupabase = () => {
   const { supabaseUrl, anonKey } = getSupabaseConfig();
   if (!supabaseUrl || !anonKey) return null;
-  return createClient(supabaseUrl, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const key = `${supabaseUrl}:${anonKey}`;
+  if (!cachedEphemeralClient || cachedEphemeralClient.key !== key) {
+    cachedEphemeralClient = {
+      key,
+      client: createClient(supabaseUrl, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }),
+    };
+  }
+  return cachedEphemeralClient.client;
 };
 
 export const createAdminSupabase = () => {
   const { supabaseUrl, serviceRoleKey } = getSupabaseConfig();
   if (!supabaseUrl || !serviceRoleKey) return null;
-  return createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const key = `${supabaseUrl}:${serviceRoleKey}`;
+  if (!cachedAdminClient || cachedAdminClient.key !== key) {
+    cachedAdminClient = {
+      key,
+      client: createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }),
+    };
+  }
+  return cachedAdminClient.client;
 };
 
 export const createUserScopedSupabase = (token?: string) => {
@@ -485,26 +504,40 @@ export const sendAuthCodeEmail = async (
 
   const nodemailer = await getNodemailer();
   const attemptSend = async (port: number) => {
-    const transporter = nodemailer.createTransport({
-      host: cfg.smtpHost,
-      port,
-      secure: port === 465,
-      requireTLS: port === 587,
-      connectionTimeout: 6000,
-      greetingTimeout: 6000,
-      socketTimeout: 10000,
-      auth: {
-        user: cfg.smtpUser,
-        pass: cfg.smtpPassword,
-      },
-    });
-    await transporter.sendMail({
-      from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
-      to: targetEmail,
-      subject,
-      text,
-      html,
-    });
+    const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
+    let transporter = cachedSmtpTransporters.get(poolKey);
+    if (!transporter) {
+      transporter = nodemailer.createTransport({
+        pool: true,
+        maxConnections: 3,
+        maxMessages: 100,
+        host: cfg.smtpHost,
+        port,
+        secure: port === 465,
+        requireTLS: port === 587,
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 9000,
+        auth: {
+          user: cfg.smtpUser,
+          pass: cfg.smtpPassword,
+        },
+      });
+      cachedSmtpTransporters.set(poolKey, transporter);
+    }
+    try {
+      await transporter.sendMail({
+        from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
+        to: targetEmail,
+        subject,
+        text,
+        html,
+      });
+    } catch (sendErr) {
+      cachedSmtpTransporters.delete(poolKey);
+      try { transporter.close?.(); } catch { /* ignore */ }
+      throw sendErr;
+    }
   };
 
   try {

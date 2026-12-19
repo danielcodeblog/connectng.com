@@ -69,8 +69,26 @@ export default async function handler(req: any, res: any) {
     if (challenge.mode === 'signin') {
       let session: any = null;
       let user: any = null;
+      let role: string | null = null;
 
-      if (adminSupabase) {
+      // Fast path: reuse the valid session already created during step 1 and fetch user + role in parallel
+      if (challenge.payload?.access_token && challenge.payload?.refresh_token) {
+        const dbClient = adminSupabase || createUserScopedSupabase(challenge.payload.access_token);
+        const [userOutcome, roleOutcome] = await Promise.all([
+          ephemeralClient.auth.getUser(challenge.payload.access_token),
+          dbClient && challenge.userId
+            ? dbClient.from('profiles').select('role').eq('id', challenge.userId).maybeSingle()
+            : Promise.resolve({ data: null } as any),
+        ]);
+        if (userOutcome?.data?.user) {
+          session = challenge.payload;
+          user = userOutcome.data.user;
+          role = roleOutcome?.data?.role ? String(roleOutcome.data.role).toUpperCase() : null;
+        }
+      }
+
+      // Fallback if stored access token expired or was invalidated
+      if ((!session || !user) && adminSupabase) {
         const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
           type: 'magiclink',
           email: challenge.email,
@@ -88,25 +106,20 @@ export default async function handler(req: any, res: any) {
         }
       }
 
-      if (!session && challenge.payload?.access_token && challenge.payload?.refresh_token) {
-        const { data: userRes } = await ephemeralClient.auth.getUser(challenge.payload.access_token);
-        session = challenge.payload;
-        user = userRes?.user || { id: challenge.userId, email: challenge.email };
-      }
-
       if (!session || !user) {
         return res.status(500).json({ error: 'Failed to establish authenticated session.' });
       }
 
-      const dbClient = adminSupabase || createUserScopedSupabase(session.access_token);
-      let role: string | null = null;
-      if (dbClient && user?.id) {
-        const { data: prof } = await dbClient
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .maybeSingle();
-        role = prof?.role ? String(prof.role).toUpperCase() : null;
+      if (!role && user?.id) {
+        const dbClient = adminSupabase || createUserScopedSupabase(session.access_token);
+        if (dbClient) {
+          const { data: prof } = await dbClient
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle();
+          role = prof?.role ? String(prof.role).toUpperCase() : null;
+        }
       }
 
       return res.status(200).json({
@@ -144,25 +157,26 @@ export default async function handler(req: any, res: any) {
         }
 
         createdUser = created.user;
-        const { data: signInData } = await ephemeralClient.auth.signInWithPassword({
-          email: challenge.email,
-          password: signupPassword,
-        });
-        activeSession = signInData?.session || null;
-
-        await adminSupabase.from('profiles').upsert(
-          {
-            id: createdUser.id,
+        const [{ data: signInData }] = await Promise.all([
+          ephemeralClient.auth.signInWithPassword({
             email: challenge.email,
-            full_name: metadata.full_name || challenge.email.split('@')[0],
-            role: safeRole,
-            title: metadata.title || '',
-            location: metadata.location || '',
-            age: metadata.age || null,
-            plan: 'free',
-          },
-          { onConflict: 'id' }
-        );
+            password: signupPassword,
+          }),
+          adminSupabase.from('profiles').upsert(
+            {
+              id: createdUser.id,
+              email: challenge.email,
+              full_name: metadata.full_name || challenge.email.split('@')[0],
+              role: safeRole,
+              title: metadata.title || '',
+              location: metadata.location || '',
+              age: metadata.age || null,
+              plan: 'free',
+            },
+            { onConflict: 'id' }
+          ),
+        ]);
+        activeSession = signInData?.session || null;
       } else {
         const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
           email: challenge.email,

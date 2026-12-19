@@ -9,7 +9,8 @@ import {
   UserPlus, Check, Eye, ChevronRight, X, AlertCircle, Clock, Send, FileSpreadsheet,
   Settings, HelpCircle, Bell, LogOut, LayoutGrid, Mic, Play, Copy, ExternalLink,
   ChevronDown, Sun, Moon, Database, Laptop, Layers,
-  CheckCircle2, Info, BellRing, Receipt, Printer, Radio, MessageSquare
+  CheckCircle2, Info, BellRing, Receipt, Printer, Radio, MessageSquare,
+  PauseCircle, PlayCircle, MapPin, Globe, Calendar, Flag, UserCheck, UserX, Briefcase
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -36,13 +37,25 @@ export interface AdminUser {
   role: 'FOUNDER' | 'INVESTOR' | 'ADMIN';
   plan: 'free' | 'pro';
   billingCycle?: 'monthly' | 'yearly' | 'trial' | null;
-  status: 'active' | 'suspended' | 'flagged';
+  subscriptionTier?: string | null;
+  subscriptionStatus?: string | null;
+  subscriptionEndDate?: string | null;
+  status: 'active' | 'deactivated' | 'suspended' | 'flagged';
+  isActive: boolean;
+  deactivatedAt?: string | null;
+  deactivationReason?: string | null;
   avatarUrl?: string;
+  title?: string;
+  bio?: string;
+  website?: string;
   location?: string;
   age?: number;
+  readReceiptsEnabled?: boolean;
   joinedDate: string;
   joinedAt?: string;
+  updatedAt?: string;
   lastActive: string;
+  lastSeenRaw?: string;
   assets?: string;
   followingCount?: number;
   followersCount?: number;
@@ -304,6 +317,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'FOUNDER' | 'INVESTOR' | 'ADMIN'>('all');
   const [planFilter, setPlanFilter] = useState<'all' | 'pro' | 'free'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'deactivated'>('all');
   const [reportSearch, setReportSearch] = useState('');
   const [subscriptionSearch, setSubscriptionSearch] = useState('');
   const [subscriptionFilter, setSubscriptionFilter] = useState<'all' | 'completed' | 'cancelled' | 'refunded' | 'trial'>('all');
@@ -351,7 +365,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   const [selectedUserStartup, setSelectedUserStartup] = useState<any>(null);
   const [selectedUserPitches, setSelectedUserPitches] = useState<any[]>([]);
   const [selectedUserTransactions, setSelectedUserTransactions] = useState<any[]>([]);
+  const [selectedUserReports, setSelectedUserReports] = useState<any[]>([]);
+  const [selectedUserStats, setSelectedUserStats] = useState<{
+    followers: number;
+    following: number;
+    posts: number;
+    comments: number;
+    pitches: number;
+    meetings: number;
+    swipes: number;
+    reportsAgainst: number;
+    reportsFiled: number;
+    totalSpent: number;
+  }>({
+    followers: 0,
+    following: 0,
+    posts: 0,
+    comments: 0,
+    pitches: 0,
+    meetings: 0,
+    swipes: 0,
+    reportsAgainst: 0,
+    reportsFiled: 0,
+    totalSpent: 0,
+  });
   const [isFetchingProfileDetails, setIsFetchingProfileDetails] = useState(false);
+  const [copiedUserField, setCopiedUserField] = useState<string | null>(null);
+  const [statusActionUser, setStatusActionUser] = useState<AdminUser | null>(null);
+  const [statusActionMode, setStatusActionMode] = useState<'deactivate' | 'reactivate'>('deactivate');
+  const [statusReasonPreset, setStatusReasonPreset] = useState('Policy violation');
+  const [statusReasonNote, setStatusReasonNote] = useState('');
+  const [isUpdatingUserStatus, setIsUpdatingUserStatus] = useState(false);
   const [selectedReport, setSelectedReport] = useState<AdminReport | null>(null);
   const [selectedTransactionDetail, setSelectedTransactionDetail] = useState<AdminSubscription | null>(null);
 
@@ -549,21 +593,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
       }
 
       if (data && Array.isArray(data)) {
-        const mappedUsers: AdminUser[] = data.map((u: any) => ({
-          id: u.id,
-          name: u.full_name || u.name || u.email?.split('@')[0] || 'User',
-          email: u.email || '',
-          role: (u.role || 'FOUNDER').toUpperCase() as any,
-          plan: u.plan === 'pro' ? 'pro' : 'free',
-          billingCycle: u.billing_cycle || null,
-          status: 'active',
-          avatarUrl: u.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(u.full_name || u.email || 'User')}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
-          location: u.location || 'Remote',
-          age: u.age !== undefined && u.age !== null && u.age !== '' ? Number(u.age) : undefined,
-          joinedDate: (u.created_at || u.updated_at) ? new Date(u.created_at || u.updated_at).toLocaleDateString() : 'Recently',
-          joinedAt: u.created_at || u.updated_at || undefined,
-          lastActive: u.last_seen ? new Date(u.last_seen).toLocaleDateString() : 'Just now'
-        }));
+        const mappedUsers: AdminUser[] = data.map((u: any) => {
+          const isActive = !(u.is_active === false || u.deactivated === true);
+          return {
+            id: u.id,
+            name: u.full_name || u.name || u.email?.split('@')[0] || 'User',
+            email: u.email || '',
+            role: (u.role || 'FOUNDER').toUpperCase() as any,
+            plan: u.plan === 'pro' ? 'pro' : 'free',
+            billingCycle: u.billing_cycle || null,
+            subscriptionTier: u.subscription_tier || (u.plan === 'pro' ? 'pro' : 'free'),
+            subscriptionStatus: u.subscription_status || (u.plan === 'pro' ? 'active' : 'inactive'),
+            subscriptionEndDate: u.subscription_end_date || null,
+            status: isActive ? 'active' : 'deactivated',
+            isActive,
+            deactivatedAt: u.deactivated_at || null,
+            deactivationReason: u.deactivation_reason || null,
+            avatarUrl: u.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(u.full_name || u.email || 'User')}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
+            title: u.title || '',
+            bio: u.bio || '',
+            website: u.website || '',
+            location: u.location || 'Not set',
+            age: u.age !== undefined && u.age !== null && u.age !== '' ? Number(u.age) : undefined,
+            readReceiptsEnabled: u.read_receipts_enabled !== false,
+            joinedDate: (u.created_at || u.updated_at) ? new Date(u.created_at || u.updated_at).toLocaleDateString() : 'Recently',
+            joinedAt: u.created_at || u.updated_at || undefined,
+            updatedAt: u.updated_at || undefined,
+            lastActive: u.last_seen ? new Date(u.last_seen).toLocaleDateString() : 'Unknown',
+            lastSeenRaw: u.last_seen || undefined
+          };
+        });
         setUsers(mappedUsers);
         return mappedUsers;
       }
@@ -607,7 +666,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               role: (u.role || 'FOUNDER').toUpperCase() as any,
               plan: u.plan === 'pro' ? 'pro' : 'free',
               billingCycle: u.billing_cycle || null,
-              status: 'active',
+              status: u.is_active === false || u.deactivated === true ? 'deactivated' : 'active',
+              isActive: !(u.is_active === false || u.deactivated === true),
               joinedDate: u.created_at ? new Date(u.created_at).toLocaleDateString() : 'Recently',
               joinedAt: u.created_at || undefined,
               lastActive: u.last_seen ? new Date(u.last_seen).toLocaleDateString() : 'Just now'
@@ -1082,56 +1142,258 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     }
   }, [activeTab]);
 
+  const copyUserField = (key: string, value: string) => {
+    try {
+      navigator.clipboard.writeText(value);
+      setCopiedUserField(key);
+      setTimeout(() => setCopiedUserField(null), 1800);
+    } catch {}
+  };
+
+  const openStatusActionModal = (u: AdminUser, mode: 'deactivate' | 'reactivate') => {
+    if (mode === 'deactivate' && userProfile?.id && u.id === userProfile.id) {
+      showToast('You cannot deactivate your own administrator account.', 'warning', 'Action Blocked');
+      return;
+    }
+    setStatusActionUser(u);
+    setStatusActionMode(mode);
+    setStatusReasonPreset('Policy violation');
+    setStatusReasonNote('');
+  };
+
+  const handleConfirmUserStatusChange = async () => {
+    if (!statusActionUser) return;
+    const target = statusActionUser;
+    const shouldActivate = statusActionMode === 'reactivate';
+    const finalReason = shouldActivate
+      ? null
+      : `${statusReasonPreset}${statusReasonNote.trim() ? ` — ${statusReasonNote.trim()}` : ''}`;
+
+    setIsUpdatingUserStatus(true);
+    try {
+      const nowIso = new Date().toISOString();
+      let updated = false;
+
+      // Primary path: atomic admin-authorized Postgres RPC (checks caller role = ADMIN)
+      const { error: rpcError } = await supabase.rpc('admin_set_user_active', {
+        target_user_id: target.id,
+        set_active: shouldActivate,
+        reason: finalReason,
+      });
+
+      if (!rpcError) {
+        updated = true;
+      } else {
+        const rpcCode = (rpcError as any)?.code || '';
+        const rpcMissing =
+          rpcCode === '42883' ||
+          rpcCode === 'PGRST202' ||
+          String(rpcError.message || '').toLowerCase().includes('could not find the function');
+
+        if (!rpcMissing) {
+          throw new Error(rpcError.message || 'Failed to update account status');
+        }
+
+        // Fallback if RPC migration hasn't been executed yet: direct RLS-protected update
+        const { data: updatedRows, error: profileErr } = await supabase
+          .from('profiles')
+          .update({
+            is_active: shouldActivate,
+            deactivated_at: shouldActivate ? null : nowIso,
+            deactivation_reason: finalReason,
+          })
+          .eq('id', target.id)
+          .select('id, is_active');
+
+        if (profileErr) {
+          throw new Error(
+            'Database permission required. Run admin_user_lifecycle.sql in the Supabase SQL Editor to enable admin deactivation.'
+          );
+        }
+        if (!updatedRows || updatedRows.length === 0) {
+          throw new Error(
+            'No profile row was updated. Run admin_user_lifecycle.sql in the Supabase SQL Editor to grant admin update access.'
+          );
+        }
+
+        await supabase
+          .from('pitches')
+          .update({ is_active: shouldActivate })
+          .eq('user_id', target.id);
+
+        updated = true;
+      }
+
+      if (updated) {
+        const patch: Partial<AdminUser> = {
+          isActive: shouldActivate,
+          status: shouldActivate ? 'active' : 'deactivated',
+          deactivatedAt: shouldActivate ? null : nowIso,
+          deactivationReason: finalReason,
+        };
+        setUsers(prev => prev.map(item => (item.id === target.id ? { ...item, ...patch } : item)));
+        setSelectedUserProfile(prev => (prev && prev.id === target.id ? { ...prev, ...patch } : prev));
+        if (selectedUserProfile && selectedUserProfile.id === target.id) {
+          setSelectedUserPitches(prev => prev.map(p => ({ ...p, is_active: shouldActivate })));
+        }
+
+        await recordLog(
+          shouldActivate ? 'USER_REACTIVATED' : 'USER_DEACTIVATED',
+          shouldActivate
+            ? `Reactivated ${target.name} (${target.email})`
+            : `Deactivated ${target.name} (${target.email}) — ${finalReason}`
+        );
+
+        showToast(
+          shouldActivate
+            ? `${target.name} is now active and visible again.`
+            : `${target.name} has been deactivated and hidden from discovery.`,
+          shouldActivate ? 'success' : 'warning',
+          shouldActivate ? 'Account Reactivated' : 'Account Deactivated'
+        );
+        setStatusActionUser(null);
+      }
+    } catch (err: any) {
+      showToast(err?.message || `Could not update status for ${target.name}`, 'error', 'Action Failed');
+    } finally {
+      setIsUpdatingUserStatus(false);
+    }
+  };
+
   const handleViewProfile = async (u: AdminUser) => {
     setSelectedUserProfile(u);
     setSelectedUserStartup(null);
     setSelectedUserPitches([]);
     setSelectedUserTransactions([]);
+    setSelectedUserReports([]);
+    setSelectedUserStats({
+      followers: 0,
+      following: 0,
+      posts: 0,
+      comments: 0,
+      pitches: 0,
+      meetings: 0,
+      swipes: 0,
+      reportsAgainst: 0,
+      reportsFiled: 0,
+      totalSpent: 0,
+    });
     setIsFetchingProfileDetails(true);
-    
+
     try {
+      const [
+        profileRes,
+        txRes,
+        startupRes,
+        pitchesRes,
+        followersRes,
+        followingRes,
+        postsRes,
+        commentsRes,
+        swipesRes,
+        meetingsRes,
+        reportsAgainstRes,
+        reportsFiledRes,
+      ] = await Promise.allSettled([
+        supabase.from('profiles').select('*').eq('id', u.id).maybeSingle(),
+        supabase.from('subscription_transactions').select('*').eq('user_id', u.id).order('created_at', { ascending: false }),
+        supabase.from('startups').select('*').eq('id', u.id).maybeSingle(),
+        supabase.from('pitches').select('*').eq('user_id', u.id).order('created_at', { ascending: false }),
+        supabase.from('follows').select('id', { count: 'exact', head: true }).eq('following_id', u.id),
+        supabase.from('follows').select('id', { count: 'exact', head: true }).eq('follower_id', u.id),
+        supabase.from('community_posts').select('id', { count: 'exact', head: true }).eq('author_id', u.id),
+        supabase.from('community_comments').select('id', { count: 'exact', head: true }).eq('user_id', u.id),
+        supabase.from('swipes').select('id', { count: 'exact', head: true }).eq('user_id', u.id),
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(u.id)
+          ? supabase.from('meetings').select('id', { count: 'exact', head: true }).or(`user_id.eq.${u.id},startup_id.eq.${u.id},investor_id.eq.${u.id}`)
+          : Promise.resolve({ count: 0, error: null }),
+        supabase.from('reports').select('*').eq('reported_profile_id', u.id).order('created_at', { ascending: false }),
+        supabase.from('reports').select('id', { count: 'exact', head: true }).eq('reporter_id', u.id),
+      ]);
+
+      // Merge fresh profile record so deactivation status & fields are always up to date
+      if (profileRes.status === 'fulfilled' && profileRes.value.data) {
+        const fresh = profileRes.value.data as any;
+        const freshActive = !(fresh.is_active === false || fresh.deactivated === true);
+        const merged: AdminUser = {
+          ...u,
+          name: fresh.full_name || fresh.name || u.name,
+          email: fresh.email || u.email,
+          role: (fresh.role || u.role).toUpperCase() as any,
+          plan: fresh.plan === 'pro' ? 'pro' : 'free',
+          billingCycle: fresh.billing_cycle || null,
+          subscriptionTier: fresh.subscription_tier || (fresh.plan === 'pro' ? 'pro' : 'free'),
+          subscriptionStatus: fresh.subscription_status || (fresh.plan === 'pro' ? 'active' : 'inactive'),
+          subscriptionEndDate: fresh.subscription_end_date || null,
+          status: freshActive ? 'active' : 'deactivated',
+          isActive: freshActive,
+          deactivatedAt: fresh.deactivated_at || null,
+          deactivationReason: fresh.deactivation_reason || null,
+          title: fresh.title || '',
+          bio: fresh.bio || '',
+          website: fresh.website || '',
+          location: fresh.location || u.location,
+          age: fresh.age !== undefined && fresh.age !== null && fresh.age !== '' ? Number(fresh.age) : undefined,
+          readReceiptsEnabled: fresh.read_receipts_enabled !== false,
+          joinedDate: (fresh.created_at || fresh.updated_at) ? new Date(fresh.created_at || fresh.updated_at).toLocaleDateString() : u.joinedDate,
+          joinedAt: fresh.created_at || u.joinedAt,
+          updatedAt: fresh.updated_at || u.updatedAt,
+          lastActive: fresh.last_seen ? new Date(fresh.last_seen).toLocaleDateString() : u.lastActive,
+          lastSeenRaw: fresh.last_seen || u.lastSeenRaw,
+          avatarUrl: fresh.avatar_url || u.avatarUrl,
+        };
+        setSelectedUserProfile(merged);
+        setUsers(prev => prev.map(item => (item.id === u.id ? merged : item)));
+      }
+
       let transData: any[] = [];
-      try {
-        const res = await adminApiCall(`/api/admin/subscriptions?userId=${u.id}`);
-        if (Array.isArray(res)) transData = res;
-      } catch (e) {
-        console.warn("Could not fetch user subscriptions from API:", e);
+      if (txRes.status === 'fulfilled' && Array.isArray(txRes.value.data) && txRes.value.data.length > 0) {
+        transData = txRes.value.data;
+      } else {
+        transData = subscriptions
+          .filter(s => s.userId === u.id)
+          .map(s => ({
+            id: s.id,
+            amount: s.amount,
+            billing_cycle: s.billingCycle,
+            status: s.status,
+            created_at: s.createdAtRaw || s.createdAt,
+          }));
       }
-
-      if (transData.length === 0) {
-        // Fallback to local subscriptions state
-        const localMatches = subscriptions.filter(s => s.userId === u.id).map(s => ({
-          id: s.id,
-          amount: s.amount,
-          billing_cycle: s.billingCycle,
-          status: s.status,
-          created_at: s.createdAt
-        }));
-        transData = localMatches;
-      }
-
       setSelectedUserTransactions(transData);
 
-      if (u.role === 'FOUNDER') {
-        const { data: startupData } = await supabase
-          .from('startups')
-          .select('*')
-          .eq('id', u.id)
-          .maybeSingle();
-        
-        if (startupData) {
-          setSelectedUserStartup(startupData);
-        }
+      const totalSpent = transData
+        .filter((tx: any) => !['refunded', 'cancelled', 'failed'].includes(String(tx.status || '').toLowerCase()))
+        .reduce((sum: number, tx: any) => sum + (Number(tx.amount) || 0), 0);
 
-        const { data: pitchesData } = await supabase
-          .from('pitches')
-          .select('*')
-          .eq('user_id', u.id);
-        
-        if (pitchesData) {
-          setSelectedUserPitches(pitchesData);
-        }
+      if (startupRes.status === 'fulfilled' && startupRes.value.data) {
+        setSelectedUserStartup(startupRes.value.data);
       }
+
+      const pitchesData =
+        pitchesRes.status === 'fulfilled' && Array.isArray(pitchesRes.value.data)
+          ? pitchesRes.value.data
+          : [];
+      setSelectedUserPitches(pitchesData);
+
+      const reportsAgainstData =
+        reportsAgainstRes.status === 'fulfilled' && Array.isArray(reportsAgainstRes.value.data)
+          ? reportsAgainstRes.value.data
+          : [];
+      setSelectedUserReports(reportsAgainstData);
+
+      setSelectedUserStats({
+        followers: followersRes.status === 'fulfilled' ? followersRes.value.count || 0 : 0,
+        following: followingRes.status === 'fulfilled' ? followingRes.value.count || 0 : 0,
+        posts: postsRes.status === 'fulfilled' ? postsRes.value.count || 0 : 0,
+        comments: commentsRes.status === 'fulfilled' ? commentsRes.value.count || 0 : 0,
+        pitches: pitchesData.length,
+        meetings: meetingsRes.status === 'fulfilled' ? meetingsRes.value.count || 0 : 0,
+        swipes: swipesRes.status === 'fulfilled' ? swipesRes.value.count || 0 : 0,
+        reportsAgainst: reportsAgainstData.length,
+        reportsFiled: reportsFiledRes.status === 'fulfilled' ? reportsFiledRes.value.count || 0 : 0,
+        totalSpent: Math.round(totalSpent * 100) / 100,
+      });
     } catch (err) {
       console.error("Error fetching dossier:", err);
     } finally {
@@ -1143,6 +1405,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   const foundersCount = useMemo(() => users.filter(u => u.role === 'FOUNDER').length, [users]);
   const investorsCount = useMemo(() => users.filter(u => u.role === 'INVESTOR').length, [users]);
   const adminsCount = useMemo(() => users.filter(u => u.role === 'ADMIN').length, [users]);
+  const activeUsersCount = useMemo(() => users.filter(u => u.isActive).length, [users]);
+  const deactivatedUsersCount = useMemo(() => users.filter(u => !u.isActive).length, [users]);
   const proSubscribersCount = useMemo(() => users.filter(u => u.plan === 'pro').length, [users]);
 
   const subMetrics = useMemo(() => {
@@ -1305,15 +1569,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
   // Filtering
   const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
     return users.filter(u => {
-      const matchesSearch = !userSearch || 
-        u.name.toLowerCase().includes(userSearch.toLowerCase()) || 
-        u.email.toLowerCase().includes(userSearch.toLowerCase());
+      const matchesSearch =
+        !q ||
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.location || '').toLowerCase().includes(q) ||
+        (u.title || '').toLowerCase().includes(q) ||
+        u.id.toLowerCase().includes(q);
       const matchesRole = roleFilter === 'all' || u.role === roleFilter;
       const matchesPlan = planFilter === 'all' || u.plan === planFilter;
-      return matchesSearch && matchesRole && matchesPlan;
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'active' ? u.isActive : !u.isActive);
+      return matchesSearch && matchesRole && matchesPlan && matchesStatus;
     });
-  }, [users, userSearch, roleFilter, planFilter]);
+  }, [users, userSearch, roleFilter, planFilter, statusFilter]);
 
   const filteredSubscriptions = useMemo(() => {
     return subscriptions.filter(s => {
@@ -2717,16 +2989,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             {/* TAB 2: USER DIRECTORY (HIGH DENSITY ENTERPRISE GRID) */}
             {activeTab === 'users' && (
               <div className="space-y-3.5 sm:space-y-4">
-                
+                {/* Live Directory Summary Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Total Accounts', value: users.length, icon: Users, accent: 'text-zinc-950 dark:text-white' },
+                    { label: 'Active', value: activeUsersCount, icon: UserCheck, accent: 'text-emerald-600 dark:text-emerald-400' },
+                    { label: 'Deactivated', value: deactivatedUsersCount, icon: UserX, accent: deactivatedUsersCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400' },
+                    { label: 'Pro Members', value: proSubscribersCount, icon: ShieldCheck, accent: 'text-amber-600 dark:text-[#EAB308]' },
+                  ].map((stat) => {
+                    const StatIcon = stat.icon;
+                    return (
+                      <div key={stat.label} className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{stat.label}</div>
+                          <div className={`text-xl font-bold tabular-nums tracking-tight mt-0.5 ${stat.accent}`}>
+                            {stat.value}
+                          </div>
+                        </div>
+                        <StatIcon size={18} className="text-zinc-400 dark:text-zinc-600 shrink-0" />
+                      </div>
+                    );
+                  })}
+                </div>
+
                 {/* Control bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-[#111114] p-3 sm:p-4 border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl">
-                  
                   {/* Mobile Search Input */}
                   <div className="relative sm:hidden">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
                     <input
                       type="text"
-                      placeholder="Search users, emails, startups..."
+                      placeholder="Search name, email, location, ID..."
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
                       className="w-full h-9 pl-9 pr-8 text-xs bg-zinc-100/90 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-amber-400"
@@ -2759,6 +3052,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       ))}
                     </div>
 
+                    {/* Status Filter */}
+                    <div className="flex items-center p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg overflow-x-auto no-scrollbar">
+                      {(['all', 'active', 'deactivated'] as const).map(st => (
+                        <button
+                          key={st}
+                          onClick={() => setStatusFilter(st)}
+                          className={`px-2.5 sm:px-3 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                            statusFilter === st
+                              ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                              : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {st === 'all' ? 'All Status' : st === 'active' ? 'Active' : `Deactivated${deactivatedUsersCount > 0 ? ` (${deactivatedUsersCount})` : ''}`}
+                        </button>
+                      ))}
+                    </div>
+
                     {/* Plan Filter */}
                     <div className="flex items-center p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-lg overflow-x-auto no-scrollbar">
                       {(['all', 'pro', 'free'] as const).map(p => (
@@ -2778,8 +3088,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2.5">
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-                      Showing {filteredUsers.length} of {users.length}
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums whitespace-nowrap">
+                      {filteredUsers.length} / {users.length}
                     </span>
                     <button
                       onClick={() => {
@@ -2797,7 +3107,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 {/* Mobile User Cards (md:hidden) */}
                 <div className="md:hidden bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/70">
                   {filteredUsers.map(u => (
-                    <div key={u.id} className="p-3.5 space-y-2.5">
+                    <div key={u.id} className={`p-3.5 space-y-2.5 ${!u.isActive ? 'bg-amber-500/[0.03]' : ''}`}>
                       <div className="flex items-start justify-between gap-2.5">
                         <div
                           onClick={() => handleViewProfile(u)}
@@ -2806,13 +3116,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           <img
                             src={u.avatarUrl}
                             alt={u.name}
-                            className="w-9 h-9 rounded-full object-cover bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0"
+                            className={`w-9 h-9 rounded-full object-cover bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0 ${!u.isActive ? 'opacity-60 grayscale' : ''}`}
                           />
                           <div className="min-w-0">
                             <div className="font-semibold text-sm text-zinc-950 dark:text-white flex items-center gap-1.5 leading-tight">
                               <span className="truncate">{u.name}</span>
                               {u.plan === 'pro' && (
-                                <span className="text-[9px] font-mono text-amber-600 dark:text-amber-400 font-bold px-1.5 py-0.5 rounded bg-amber-500/10 shrink-0">PRO</span>
+                                <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold shrink-0">PRO</span>
                               )}
                             </div>
                             <div className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">{u.email}</div>
@@ -2822,10 +3132,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             onClick={() => handleViewProfile(u)}
-                            title="View User"
+                            title="Inspect User"
                             className="p-2 rounded-lg bg-zinc-100/80 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
                           >
                             <Eye size={15} />
+                          </button>
+                          <button
+                            onClick={() => openStatusActionModal(u, u.isActive ? 'deactivate' : 'reactivate')}
+                            title={u.isActive ? 'Deactivate Account' : 'Reactivate Account'}
+                            className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                              u.isActive
+                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {u.isActive ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
                           </button>
                           <button
                             onClick={async () => {
@@ -2848,81 +3169,95 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className={`text-[10px] font-mono px-2 py-0.5 rounded ${
-                          u.role === 'FOUNDER' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20' :
-                          u.role === 'INVESTOR' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20' :
-                          'bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20'
-                        }`}>
-                          {u.role}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        <span className={`font-mono font-semibold ${u.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                          {u.isActive ? 'Active' : 'Deactivated'}
                         </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 capitalize font-medium">
-                          <span className={`w-1.5 h-1.5 rounded-full ${u.plan === 'pro' ? 'bg-amber-400' : 'bg-zinc-400'}`} />
-                          {u.plan}
-                          {u.billingCycle ? ` (${u.billingCycle})` : ''}
-                        </span>
-                        <span className="text-zinc-400 font-mono">
-                          {u.age ? `${u.age} yrs` : 'Age N/A'} · {u.location} · Joined {u.joinedDate}
-                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-zinc-700 dark:text-zinc-300">{u.role}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="capitalize">{u.plan}{u.billingCycle ? ` (${u.billingCycle})` : ''}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{u.location}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">Joined {u.joinedDate}</span>
                       </div>
                     </div>
                   ))}
 
                   {filteredUsers.length === 0 && (
                     <div className="py-10 text-center text-xs text-zinc-400 font-medium">
-                      No users found.
+                      No users match the current filters.
                     </div>
                   )}
                 </div>
 
                 {/* Desktop Users Table (hidden md:block) */}
                 <div className="hidden md:block bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden">
-                  <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
+                  <div className="overflow-x-auto max-h-[540px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
                     <table className="w-full text-left text-xs whitespace-nowrap">
                       <thead className="sticky top-0 z-20 bg-[#FAFAFB] dark:bg-[#0D0D10] border-b border-zinc-200/80 dark:border-zinc-800/80">
                         <tr className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                           <th className="py-3 px-4 font-medium">User</th>
-                          <th className="py-3 px-4 font-medium">Role</th>
-                          <th className="py-3 px-4 font-medium">Plan</th>
-                          <th className="py-3 px-4 font-medium">Age</th>
-                          <th className="py-3 px-4 font-medium">Location</th>
-                          <th className="py-3 px-4 font-medium">Joined</th>
+                          <th className="py-3 px-3.5 font-medium">Status</th>
+                          <th className="py-3 px-3.5 font-medium">Role</th>
+                          <th className="py-3 px-3.5 font-medium">Plan</th>
+                          <th className="py-3 px-3.5 font-medium">Location / Age</th>
+                          <th className="py-3 px-3.5 font-medium">Last Active</th>
+                          <th className="py-3 px-3.5 font-medium">Joined</th>
                           <th className="py-3 px-4 font-medium text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 font-medium">
                         {filteredUsers.map(u => (
-                          <tr key={u.id} className="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors">
-                            <td className="py-2 px-3.5">
-                              <div className="flex items-center gap-2.5">
+                          <tr
+                            key={u.id}
+                            className={`hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30 transition-colors ${!u.isActive ? 'bg-amber-500/[0.025]' : ''}`}
+                          >
+                            <td className="py-2.5 px-4">
+                              <button
+                                type="button"
+                                onClick={() => handleViewProfile(u)}
+                                className="flex items-center gap-2.5 text-left cursor-pointer group"
+                              >
                                 <img
                                   src={u.avatarUrl}
                                   alt={u.name}
-                                  className="w-7 h-7 rounded-full object-cover bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0"
+                                  className={`w-8 h-8 rounded-lg object-cover bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shrink-0 ${!u.isActive ? 'opacity-60 grayscale' : ''}`}
                                 />
                                 <div>
-                                  <div className="font-semibold text-zinc-950 dark:text-white flex items-center gap-1.5 leading-tight">
+                                  <div className="font-semibold text-zinc-950 dark:text-white flex items-center gap-1.5 leading-tight group-hover:text-amber-600 dark:group-hover:text-[#EAB308] transition-colors">
                                     <span>{u.name}</span>
                                     {u.plan === 'pro' && (
                                       <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold">PRO</span>
                                     )}
                                   </div>
-                                  <div className="font-mono text-[11px] text-zinc-400 leading-tight">{u.email}</div>
+                                  <div className="font-mono text-[11px] text-zinc-400 leading-tight mt-0.5">
+                                    {u.email}
+                                    {u.title ? ` · ${u.title}` : ''}
+                                  </div>
                                 </div>
-                              </div>
+                              </button>
                             </td>
 
-                            <td className="py-2 px-3.5">
-                              <span className={`text-[10px] sm:text-[11px] font-mono px-2 py-0.5 rounded ${
-                                u.role === 'FOUNDER' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20' :
-                                u.role === 'INVESTOR' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20' :
-                                'bg-purple-500/10 text-purple-700 dark:text-purple-400 border border-purple-500/20'
+                            <td className="py-2.5 px-3.5" title={!u.isActive && u.deactivationReason ? `Reason: ${u.deactivationReason}` : undefined}>
+                              <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${u.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${u.isActive ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                                {u.isActive ? 'Active' : 'Deactivated'}
+                              </span>
+                            </td>
+
+                            <td className="py-2.5 px-3.5">
+                              <span className={`text-[11px] font-mono ${
+                                u.role === 'FOUNDER' ? 'text-amber-700 dark:text-amber-400' :
+                                u.role === 'INVESTOR' ? 'text-emerald-700 dark:text-emerald-400' :
+                                'text-purple-700 dark:text-purple-400'
                               }`}>
                                 {u.role}
                               </span>
                             </td>
 
-                            <td className="py-2 px-3.5">
+                            <td className="py-2.5 px-3.5">
                               <div className="flex items-center gap-1.5">
                                 <span className={`w-1.5 h-1.5 rounded-full ${u.plan === 'pro' ? 'bg-amber-400' : 'bg-zinc-400'}`} />
                                 <span className="capitalize">{u.plan}</span>
@@ -2932,28 +3267,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                               </div>
                             </td>
 
-                            <td className="py-2 px-3.5 text-zinc-500 dark:text-zinc-400 font-mono text-[11px]">
-                              {u.age ? `${u.age} yrs` : 'N/A'}
+                            <td className="py-2.5 px-3.5 text-zinc-500 dark:text-zinc-400">
+                              <span>{u.location}</span>
+                              {u.age ? (
+                                <>
+                                  <span aria-hidden="true" className="mx-1 text-zinc-300 dark:text-zinc-700">·</span>
+                                  <span className="font-mono tabular-nums text-[11px]">{u.age}</span>
+                                </>
+                              ) : null}
                             </td>
 
-                            <td className="py-2 px-3.5 text-zinc-500 dark:text-zinc-400">
-                              {u.location}
+                            <td className="py-2.5 px-3.5 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-[11px]">
+                              {u.lastActive}
                             </td>
 
-                            <td className="py-2 px-3.5 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-[11px]">
+                            <td className="py-2.5 px-3.5 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-[11px]">
                               {u.joinedDate}
                             </td>
 
-                            <td className="py-2 px-3.5 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
+                            <td className="py-2.5 px-4 text-right">
+                              <div className="flex items-center justify-end gap-1">
                                 <button
                                   onClick={() => handleViewProfile(u)}
-                                  title="View User"
-                                  className="p-1 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
+                                  title="Inspect User Dossier"
+                                  className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
                                 >
                                   <Eye size={14} />
                                 </button>
-                                
+                                <button
+                                  onClick={() => openStatusActionModal(u, u.isActive ? 'deactivate' : 'reactivate')}
+                                  title={u.isActive ? 'Deactivate Account' : 'Reactivate Account'}
+                                  className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                    u.isActive
+                                      ? 'text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10'
+                                      : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'
+                                  }`}
+                                >
+                                  {u.isActive ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
+                                </button>
                                 <button
                                   onClick={async () => {
                                     if (!confirm(`Are you sure you want to delete ${u.name} (${u.email})?`)) return;
@@ -2968,9 +3319,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                     }
                                   }}
                                   title="Delete User"
-                                  className="p-1.5 rounded-md hover:bg-rose-500/10 text-zinc-400 hover:text-rose-600 transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-lg hover:bg-rose-500/10 text-zinc-400 hover:text-rose-600 transition-colors cursor-pointer"
                                 >
-                                  <Trash2 size={15} />
+                                  <Trash2 size={14} />
                                 </button>
                               </div>
                             </td>
@@ -2979,8 +3330,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
                         {filteredUsers.length === 0 && (
                           <tr>
-                            <td colSpan={7} className="py-12 text-center text-zinc-400 font-medium">
-                              No users found.
+                            <td colSpan={8} className="py-12 text-center text-zinc-400 font-medium">
+                              No users match the current filters.
                             </td>
                           </tr>
                         )}
@@ -3108,6 +3459,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                   plan: s.plan,
                                   billingCycle: s.billingCycle,
                                   status: 'active',
+                                  isActive: true,
                                   avatarUrl: s.userAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(s.userName)}`,
                                   location: 'Remote',
                                   joinedDate: s.createdAt,
@@ -3258,6 +3610,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                         plan: s.plan,
                                         billingCycle: s.billingCycle,
                                         status: 'active',
+                                        isActive: true,
                                         avatarUrl: s.userAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(s.userName)}`,
                                         location: 'Remote',
                                         joinedDate: s.createdAt,
@@ -4032,6 +4385,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       plan,
                       billingCycle: plan === 'pro' ? 'yearly' : null,
                       status: 'active',
+                      isActive: true,
                       avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
                       location: 'Remote',
                       joinedDate: new Date().toLocaleDateString(),
@@ -4071,6 +4425,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     plan: serverUser?.plan === 'pro' ? 'pro' : 'free',
                     billingCycle: serverUser?.billing_cycle || null,
                     status: 'active',
+                    isActive: true,
                     avatarUrl: serverUser?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
                     location: serverUser?.location || 'Remote',
                     joinedDate: new Date(serverUser?.created_at || Date.now()).toLocaleDateString(),
@@ -4286,43 +4641,194 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
         )}
       </AnimatePresence>
 
-      {/* MODAL 3: USER PROFILE */}
+      {/* MODAL 3: USER DOSSIER */}
       <AnimatePresence>
         {selectedUserProfile && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setSelectedUserProfile(null)} />
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative w-full max-w-2xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-8 shadow-xl z-10 max-h-[90dvh] overflow-y-auto space-y-5 sm:space-y-6"
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="relative w-full max-w-3xl bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 sm:p-7 shadow-xl z-10 max-h-[90dvh] overflow-y-auto space-y-5 custom-scrollbar"
             >
-              <div className="flex items-start justify-between gap-3 pb-4 border-b border-zinc-150 dark:border-zinc-800">
-                <div className="flex items-center gap-3 min-w-0">
+              {/* Header */}
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-zinc-200/80 dark:border-zinc-800">
+                <div className="flex items-start gap-3.5 min-w-0">
                   <img
                     src={selectedUserProfile.avatarUrl}
                     alt={selectedUserProfile.name}
-                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
+                    className={`w-14 h-14 rounded-2xl object-cover border border-zinc-200 dark:border-zinc-700 shrink-0 ${!selectedUserProfile.isActive ? 'opacity-65 grayscale' : ''}`}
                   />
-                  <div className="min-w-0">
-                    <h3 className="text-sm sm:text-base font-bold text-zinc-950 dark:text-white flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="truncate">{selectedUserProfile.name}</span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 uppercase shrink-0">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white tracking-tight truncate">
+                        {selectedUserProfile.name}
+                      </h3>
+                      <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${selectedUserProfile.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${selectedUserProfile.isActive ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                        {selectedUserProfile.isActive ? 'Active' : 'Deactivated'}
+                      </span>
+                      <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
+                      <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
                         {selectedUserProfile.role}
                       </span>
-                    </h3>
-                    <div className="text-xs font-mono text-zinc-400 truncate">{selectedUserProfile.email}</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                      <button
+                        type="button"
+                        onClick={() => copyUserField('email', selectedUserProfile.email)}
+                        className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                        title="Copy email"
+                      >
+                        <span className="truncate">{selectedUserProfile.email}</span>
+                        {copiedUserField === 'email' ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+                      </button>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <button
+                        type="button"
+                        onClick={() => copyUserField('id', selectedUserProfile.id)}
+                        className="inline-flex items-center gap-1 hover:text-zinc-900 dark:hover:text-white cursor-pointer text-[11px]"
+                        title="Copy user ID"
+                      >
+                        <span>ID {selectedUserProfile.id.slice(0, 8)}</span>
+                        {copiedUserField === 'id' ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <button onClick={() => setSelectedUserProfile(null)} className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1 shrink-0">
-                  <X size={20} />
-                </button>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openStatusActionModal(
+                        selectedUserProfile,
+                        selectedUserProfile.isActive ? 'deactivate' : 'reactivate'
+                      )
+                    }
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      selectedUserProfile.isActive
+                        ? 'bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/25'
+                        : 'bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25'
+                    }`}
+                  >
+                    {selectedUserProfile.isActive ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
+                    <span>{selectedUserProfile.isActive ? 'Deactivate' : 'Reactivate'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUserProfile(null)}
+                    className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                    aria-label="Close dossier"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Deactivation Notice Banner */}
+              {!selectedUserProfile.isActive && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <div className="font-semibold text-amber-800 dark:text-amber-300">
+                      Account is currently deactivated and hidden from discovery
+                    </div>
+                    <div className="text-amber-700/80 dark:text-amber-400/80">
+                      {selectedUserProfile.deactivationReason || 'No reason recorded'}
+                      {selectedUserProfile.deactivatedAt
+                        ? ` · ${new Date(selectedUserProfile.deactivatedAt).toLocaleString()}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Activity & Network Telemetry Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[
+                  { label: 'Followers', value: selectedUserStats.followers },
+                  { label: 'Following', value: selectedUserStats.following },
+                  { label: 'Posts', value: selectedUserStats.posts },
+                  { label: 'Comments', value: selectedUserStats.comments },
+                  { label: 'Pitches', value: selectedUserStats.pitches },
+                  { label: 'Meetings', value: selectedUserStats.meetings },
+                  { label: 'Reports', value: selectedUserStats.reportsAgainst, warn: selectedUserStats.reportsAgainst > 0 },
+                  { label: 'Total Paid', value: `$${selectedUserStats.totalSpent.toFixed(2)}` },
+                ].map((metric) => (
+                  <div key={metric.label} className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/70 dark:border-zinc-800/80">
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{metric.label}</div>
+                    <div className={`text-base font-bold font-mono tabular-nums mt-0.5 ${metric.warn ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-950 dark:text-white'}`}>
+                      {isFetchingProfileDetails ? '—' : metric.value}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Full Profile Information Grid */}
+              <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 space-y-3 text-xs">
+                <div className="text-[11px] font-medium text-zinc-400">Profile Details</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1"><Briefcase size={11} /> Title</span>
+                    <div className="font-medium text-zinc-900 dark:text-zinc-100">{selectedUserProfile.title || 'Not provided'}</div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1"><MapPin size={11} /> Location</span>
+                    <div className="font-medium text-zinc-900 dark:text-zinc-100">{selectedUserProfile.location || 'Not set'}</div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1"><Globe size={11} /> Website</span>
+                    <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                      {safeHttpUrl(selectedUserProfile.website) ? (
+                        <a
+                          href={safeHttpUrl(selectedUserProfile.website)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-amber-600 dark:text-[#EAB308] hover:underline inline-flex items-center gap-1"
+                        >
+                          <span className="truncate">{selectedUserProfile.website}</span>
+                          <ExternalLink size={11} className="shrink-0" />
+                        </a>
+                      ) : (
+                        'Not provided'
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1"><Calendar size={11} /> Joined / Last Active</span>
+                    <div className="font-mono tabular-nums text-zinc-900 dark:text-zinc-100">
+                      {selectedUserProfile.joinedDate} · {selectedUserProfile.lastActive}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-zinc-400">Subscription</span>
+                    <div className="font-medium text-zinc-900 dark:text-zinc-100 capitalize">
+                      {selectedUserProfile.plan}
+                      {selectedUserProfile.billingCycle ? ` (${selectedUserProfile.billingCycle})` : ''}
+                      {selectedUserProfile.subscriptionEndDate
+                        ? ` · Ends ${new Date(selectedUserProfile.subscriptionEndDate).toLocaleDateString()}`
+                        : ''}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-[11px] text-zinc-400">Read Receipts / Swipes</span>
+                    <div className="font-medium text-zinc-900 dark:text-zinc-100 font-mono tabular-nums">
+                      {selectedUserProfile.readReceiptsEnabled === false ? 'Off' : 'On'} · {selectedUserStats.swipes} swipes
+                    </div>
+                  </div>
+                  {selectedUserProfile.bio && (
+                    <div className="sm:col-span-2 space-y-0.5 pt-1 border-t border-zinc-200/60 dark:border-zinc-800/80">
+                      <span className="text-[11px] text-zinc-400">Bio</span>
+                      <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">{selectedUserProfile.bio}</p>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Account Controls */}
               <div className="p-4 bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-xl space-y-3">
-                <div className="text-xs font-mono uppercase text-zinc-400">Account Settings</div>
+                <div className="text-[11px] font-medium text-zinc-400">Account Settings</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
                     <label className="block text-zinc-500 mb-1">Role</label>
@@ -4407,16 +4913,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
               </div>
 
-              {/* Startup details if Founder */}
-              {selectedUserStartup && (
-                <div className="p-4 bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-xl space-y-2 text-xs">
-                  <div className="text-xs font-mono uppercase text-zinc-400">Associated Startup Venture</div>
-                  <div className="font-bold text-sm text-zinc-950 dark:text-white">{selectedUserStartup.name}</div>
-                  <p className="text-zinc-600 dark:text-zinc-300">{selectedUserStartup.one_liner || selectedUserStartup.description}</p>
-                  <div className="flex gap-4 font-mono text-[11px] text-zinc-500">
-                    <span>Ask: ${selectedUserStartup.ask_amount?.toLocaleString() || 'N/A'}</span>
-                    <span>·</span>
-                    <span>Stage: {selectedUserStartup.funding_stage || 'Early'}</span>
+              {/* Startup Venture & Pitches */}
+              {(selectedUserStartup || selectedUserPitches.length > 0) && (
+                <div className="p-4 bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-xl space-y-3 text-xs">
+                  <div className="text-[11px] font-medium text-zinc-400">Startup &amp; Pitches</div>
+                  {selectedUserStartup && (
+                    <div className="space-y-1 pb-2 border-b border-zinc-200/70 dark:border-zinc-800">
+                      <div className="font-bold text-sm text-zinc-950 dark:text-white">{selectedUserStartup.name}</div>
+                      <p className="text-zinc-600 dark:text-zinc-300">{selectedUserStartup.one_liner || selectedUserStartup.description}</p>
+                      <div className="flex flex-wrap gap-3 font-mono text-[11px] text-zinc-500">
+                        <span>Ask: ${selectedUserStartup.ask_amount?.toLocaleString() || 'N/A'}</span>
+                        <span>·</span>
+                        <span>Stage: {selectedUserStartup.funding_stage || 'Early'}</span>
+                      </div>
+                    </div>
+                  )}
+                  {selectedUserPitches.length > 0 && (
+                    <div className="space-y-1.5">
+                      {selectedUserPitches.map((p: any) => (
+                        <div key={p.id} className="p-2.5 rounded-lg bg-white dark:bg-zinc-800/70 border border-zinc-200/60 dark:border-zinc-700/60 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-zinc-900 dark:text-white truncate">{p.name}</div>
+                            <div className="text-[11px] text-zinc-500 truncate">{p.industry || 'General'} · {p.funding_stage || 'Early'}</div>
+                          </div>
+                          <span className={`text-[10px] font-mono shrink-0 ${p.is_active === false ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                            {p.is_active === false ? 'Paused' : 'Live'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Reports Filed Against User */}
+              {selectedUserReports.length > 0 && (
+                <div className="p-4 bg-rose-50/40 dark:bg-rose-950/15 border border-rose-200/70 dark:border-rose-900/40 rounded-xl space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="inline-flex items-center gap-1.5 font-semibold text-rose-700 dark:text-rose-400">
+                      <Flag size={13} />
+                      <span>Moderation Reports Against User</span>
+                    </div>
+                    <span className="font-mono text-[11px] text-rose-600 dark:text-rose-400">{selectedUserReports.length}</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {selectedUserReports.map((r: any) => (
+                      <div key={r.id} className="p-2.5 rounded-lg bg-white dark:bg-[#111114] border border-rose-200/60 dark:border-rose-900/30 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-medium text-zinc-900 dark:text-zinc-100 truncate capitalize">{r.reason || 'Report'}</div>
+                          <div className="text-[11px] font-mono text-zinc-400">
+                            {r.severity || 'medium'} · {r.status || 'pending'} · {r.created_at ? new Date(r.created_at).toLocaleDateString() : 'Recent'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -4424,9 +4974,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               {/* Billing History & Transactions */}
               <div className="p-4 bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-xl space-y-3 text-xs">
                 <div className="flex items-center justify-between">
-                  <div className="text-xs font-mono uppercase text-zinc-400 flex items-center gap-1.5">
+                  <div className="text-[11px] font-medium text-zinc-400 flex items-center gap-1.5">
                     <DollarSign size={13} className="text-emerald-500" />
-                    <span>Billing History & Transactions</span>
+                    <span>Billing History &amp; Transactions</span>
                   </div>
                   <span className="text-[11px] font-mono text-zinc-400">
                     {selectedUserTransactions.length} {selectedUserTransactions.length === 1 ? 'record' : 'records'}
@@ -4436,27 +4986,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 {isFetchingProfileDetails ? (
                   <div className="py-4 text-center text-zinc-400 flex items-center justify-center gap-2">
                     <RefreshCw size={13} className="animate-spin text-amber-500" />
-                    <span>Fetching user billing records...</span>
+                    <span>Fetching user records...</span>
                   </div>
                 ) : selectedUserTransactions.length > 0 ? (
                   <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                     {selectedUserTransactions.map((tx: any) => (
                       <div key={tx.id} className="p-2.5 rounded-lg bg-white dark:bg-zinc-800/80 border border-zinc-200/60 dark:border-zinc-700/60 flex items-center justify-between text-xs">
                         <div className="space-y-0.5">
-                          <div className="font-semibold text-zinc-950 dark:text-white flex items-center gap-2">
+                          <div className="font-semibold text-zinc-950 dark:text-white flex items-center gap-2 font-mono tabular-nums">
                             <span>${(Number(tx.amount) || 0).toFixed(2)}</span>
-                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-zinc-100 dark:bg-zinc-700 uppercase font-mono text-zinc-500">
+                            <span className="text-[10px] uppercase text-zinc-500">
                               {tx.billing_cycle || tx.billingCycle || 'monthly'}
                             </span>
                           </div>
                           <div className="font-mono text-[10px] text-zinc-400">
-                            {tx.id.substring(0, 14)}... · {tx.created_at ? new Date(tx.created_at).toLocaleDateString() : 'Recent'}
+                            {String(tx.id).substring(0, 14)}... · {tx.created_at ? new Date(tx.created_at).toLocaleDateString() : 'Recent'}
                           </div>
                         </div>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase font-semibold ${
-                          tx.status === 'completed' ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' :
-                          tx.status === 'refunded' ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20' :
-                          'bg-zinc-500/10 text-zinc-500'
+                        <span className={`text-[11px] font-mono capitalize font-semibold ${
+                          tx.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
+                          tx.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
+                          'text-zinc-500'
                         }`}>
                           {tx.status || 'completed'}
                         </span>
@@ -4465,8 +5015,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
                 ) : (
                   <div className="py-3 text-center text-zinc-400 font-sans text-xs">
-                    {selectedUserProfile.plan === 'pro' 
-                      ? 'Active Pro member (Granted via administrative override / trial).' 
+                    {selectedUserProfile.plan === 'pro'
+                      ? 'Active Pro member (Granted via administrative override / trial).'
                       : 'No billing records found for this account (Free Tier).'}
                   </div>
                 )}
@@ -4476,9 +5026,125 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               <div className="flex justify-end">
                 <button
                   onClick={() => setSelectedUserProfile(null)}
-                  className="px-4 py-2 rounded-lg bg-zinc-950 dark:bg-zinc-800 text-white text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-zinc-950 dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-white text-xs font-semibold cursor-pointer transition-colors"
                 >
                   Close Dossier
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: DEACTIVATE / REACTIVATE USER CONFIRMATION */}
+      <AnimatePresence>
+        {statusActionUser && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+              onClick={() => !isUpdatingUserStatus && setStatusActionUser(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              className="relative w-full max-w-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xl z-10 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    statusActionMode === 'deactivate'
+                      ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
+                      : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                  }`}>
+                    {statusActionMode === 'deactivate' ? <PauseCircle size={20} /> : <PlayCircle size={20} />}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-zinc-950 dark:text-white tracking-tight">
+                      {statusActionMode === 'deactivate' ? 'Deactivate Account?' : 'Reactivate Account?'}
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono truncate max-w-[260px]">
+                      {statusActionUser.name} · {statusActionUser.email}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isUpdatingUserStatus}
+                  onClick={() => setStatusActionUser(null)}
+                  className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-1 cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                {statusActionMode === 'deactivate'
+                  ? 'This immediately hides the user profile and pauses all of their startup pitches from discovery. Chats and account data stay preserved and you can reactivate anytime.'
+                  : 'This restores the user profile and resumes visibility for their startup pitches across discovery.'}
+              </p>
+
+              {statusActionMode === 'deactivate' && (
+                <div className="space-y-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">
+                      Reason
+                    </label>
+                    <select
+                      value={statusReasonPreset}
+                      onChange={(e) => setStatusReasonPreset(e.target.value)}
+                      className="w-full h-9 px-3 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#EAB308] cursor-pointer"
+                    >
+                      <option value="Policy violation">Policy violation</option>
+                      <option value="Spam or fake profile">Spam or fake profile</option>
+                      <option value="Suspicious activity">Suspicious activity</option>
+                      <option value="User requested deactivation">User requested deactivation</option>
+                      <option value="Billing or chargeback issue">Billing or chargeback issue</option>
+                      <option value="Other administrative reason">Other administrative reason</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">
+                      Admin note (optional)
+                    </label>
+                    <textarea
+                      value={statusReasonNote}
+                      onChange={(e) => setStatusReasonNote(e.target.value)}
+                      rows={2}
+                      placeholder="Add internal context..."
+                      className="w-full px-3 py-2 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-zinc-100 outline-none focus:border-[#EAB308] resize-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-1 flex gap-2">
+                <button
+                  type="button"
+                  disabled={isUpdatingUserStatus}
+                  onClick={() => setStatusActionUser(null)}
+                  className="flex-1 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200/80 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingUserStatus}
+                  onClick={handleConfirmUserStatusChange}
+                  className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                    statusActionMode === 'deactivate'
+                      ? 'bg-zinc-950 hover:bg-zinc-800 dark:bg-[#EAB308] dark:hover:bg-amber-400 text-white dark:text-zinc-950'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
+                >
+                  {isUpdatingUserStatus ? (
+                    <RefreshCw size={13} className="animate-spin" />
+                  ) : statusActionMode === 'deactivate' ? (
+                    <PauseCircle size={14} />
+                  ) : (
+                    <PlayCircle size={14} />
+                  )}
+                  <span>{statusActionMode === 'deactivate' ? 'Deactivate' : 'Reactivate'}</span>
                 </button>
               </div>
             </motion.div>

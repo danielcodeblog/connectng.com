@@ -1116,6 +1116,18 @@ async function startServer() {
     return { status: 502, message: fallback };
   };
 
+  const smtpTransporterPool = new Map<string, any>();
+  let cachedEphemeralAuthClient: any = null;
+  const getEphemeralAuthClient = () => {
+    if (!supabaseUrl || !anonKey) return null;
+    if (!cachedEphemeralAuthClient) {
+      cachedEphemeralAuthClient = createClient(supabaseUrl, anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+    }
+    return cachedEphemeralAuthClient;
+  };
+
   const sendViaSmtp = async (opts: { to: string; subject: string; text: string; html: string }) => {
     const cfg = resolveSmtpConfig();
 
@@ -1127,26 +1139,40 @@ async function startServer() {
 
     const nodemailer = await getNodemailer();
     const attemptSend = async (port: number) => {
-      const transporter = nodemailer.createTransport({
-        host: cfg.smtpHost,
-        port,
-        secure: port === 465,
-        requireTLS: port === 587,
-        connectionTimeout: 6000,
-        greetingTimeout: 6000,
-        socketTimeout: 10000,
-        auth: {
-          user: cfg.smtpUser,
-          pass: cfg.smtpPassword,
-        },
-      });
-      await transporter.sendMail({
-        from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
-        to: opts.to,
-        subject: opts.subject,
-        text: opts.text,
-        html: opts.html,
-      });
+      const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
+      let transporter = smtpTransporterPool.get(poolKey);
+      if (!transporter) {
+        transporter = nodemailer.createTransport({
+          pool: true,
+          maxConnections: 3,
+          maxMessages: 100,
+          host: cfg.smtpHost,
+          port,
+          secure: port === 465,
+          requireTLS: port === 587,
+          connectionTimeout: 5000,
+          greetingTimeout: 5000,
+          socketTimeout: 9000,
+          auth: {
+            user: cfg.smtpUser,
+            pass: cfg.smtpPassword,
+          },
+        });
+        smtpTransporterPool.set(poolKey, transporter);
+      }
+      try {
+        await transporter.sendMail({
+          from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
+          to: opts.to,
+          subject: opts.subject,
+          text: opts.text,
+          html: opts.html,
+        });
+      } catch (sendErr) {
+        smtpTransporterPool.delete(poolKey);
+        try { transporter.close?.(); } catch { /* ignore */ }
+        throw sendErr;
+      }
     };
 
     try {
@@ -1393,9 +1419,7 @@ async function startServer() {
         }
       }
 
-      const ephemeralClient = createClient(supabaseUrl, anonKey, {
-        auth: { persistSession: false, autoRefreshToken: false }
-      });
+      const ephemeralClient = getEphemeralAuthClient()!;
       const adminSupabase = getAdminSupabase();
 
       const challengeId = crypto.randomUUID();
@@ -1607,15 +1631,36 @@ async function startServer() {
       }
 
       const adminSupabase = getAdminSupabase();
-      const ephemeralClient = createClient(supabaseUrl, anonKey, {
-        auth: { persistSession: false, autoRefreshToken: false }
-      });
+      const ephemeralClient = getEphemeralAuthClient()!;
 
       if (challenge.mode === 'signin') {
         let session: any = null;
         let user: any = null;
+        let role: string | null = null;
 
-        if (adminSupabase) {
+        // Fast path: reuse the valid session already created during step 1 and fetch user + role in parallel
+        try {
+          const parsed = JSON.parse(decryptAuthPayload(challenge.sealedPayload));
+          if (parsed?.access_token && parsed?.refresh_token) {
+            const dbClient = adminSupabase || getUserScopedSupabase(parsed.access_token);
+            const [userOutcome, roleOutcome] = await Promise.all([
+              ephemeralClient.auth.getUser(parsed.access_token),
+              dbClient && challenge.userId
+                ? dbClient.from('profiles').select('role').eq('id', challenge.userId).maybeSingle()
+                : Promise.resolve({ data: null } as any),
+            ]);
+            if (userOutcome?.data?.user) {
+              session = parsed;
+              user = userOutcome.data.user;
+              role = roleOutcome?.data?.role ? String(roleOutcome.data.role).toUpperCase() : null;
+            }
+          }
+        } catch {
+          // Fall through to magiclink issuance below
+        }
+
+        // Fallback if stored access token expired or was invalidated
+        if ((!session || !user) && adminSupabase) {
           const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
             type: 'magiclink',
             email: challenge.email,
@@ -1633,28 +1678,20 @@ async function startServer() {
           }
         }
 
-        if (!session) {
-          const parsed = JSON.parse(decryptAuthPayload(challenge.sealedPayload));
-          if (parsed?.access_token && parsed?.refresh_token) {
-            const { data: userRes } = await ephemeralClient.auth.getUser(parsed.access_token);
-            session = parsed;
-            user = userRes?.user || { id: challenge.userId, email: challenge.email };
-          }
-        }
-
         if (!session || !user) {
           return res.status(500).json({ error: 'Failed to establish authenticated session.' });
         }
 
-        const dbClient = adminSupabase || getUserScopedSupabase(session.access_token);
-        let role: string | null = null;
-        if (dbClient && user?.id) {
-          const { data: prof } = await dbClient
-            .from('profiles')
-            .select('role')
-            .eq('id', user.id)
-            .maybeSingle();
-          role = prof?.role ? String(prof.role).toUpperCase() : null;
+        if (!role && user?.id) {
+          const dbClient = adminSupabase || getUserScopedSupabase(session.access_token);
+          if (dbClient) {
+            const { data: prof } = await dbClient
+              .from('profiles')
+              .select('role')
+              .eq('id', user.id)
+              .maybeSingle();
+            role = prof?.role ? String(prof.role).toUpperCase() : null;
+          }
         }
 
         return res.json({
@@ -1694,23 +1731,24 @@ async function startServer() {
 
           createdUser = created.user;
 
-          const { data: signInData } = await ephemeralClient.auth.signInWithPassword({
-            email: challenge.email,
-            password: signupPassword,
-          });
+          const [{ data: signInData }] = await Promise.all([
+            ephemeralClient.auth.signInWithPassword({
+              email: challenge.email,
+              password: signupPassword,
+            }),
+            // Ensure initial profile exists with safe role and details
+            adminSupabase.from('profiles').upsert({
+              id: createdUser.id,
+              email: challenge.email,
+              full_name: metadata.full_name || challenge.email.split('@')[0],
+              role: safeRole,
+              title: metadata.title || '',
+              location: metadata.location || '',
+              age: metadata.age || null,
+              plan: 'free',
+            }, { onConflict: 'id' }),
+          ]);
           activeSession = signInData?.session || null;
-
-          // Ensure initial profile exists with safe role and details
-          await adminSupabase.from('profiles').upsert({
-            id: createdUser.id,
-            email: challenge.email,
-            full_name: metadata.full_name || challenge.email.split('@')[0],
-            role: safeRole,
-            title: metadata.title || '',
-            location: metadata.location || '',
-            age: metadata.age || null,
-            plan: 'free',
-          }, { onConflict: 'id' });
         } else {
           const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
             email: challenge.email,

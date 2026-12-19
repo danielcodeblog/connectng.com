@@ -13,6 +13,8 @@ import { supabase } from '../services/supabaseClient';
 import { EncryptionService } from '../services/encryptionService';
 import { StatusIndicator } from './StatusIndicator';
 import { safeMediaUrl } from '../lib/urlSafety';
+import gsap from 'gsap';
+import { glideIndicator, runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
 
 const FALLBACK_GIFS = [
   {
@@ -166,7 +168,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [chatFilter, setChatFilter] = useState<'all' | 'unread'>('all');
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const chatListRef = useRef<HTMLDivElement>(null);
+  const conversationPaneRef = useRef<HTMLDivElement>(null);
+  const filterTrackRef = useRef<HTMLDivElement>(null);
+  const filterIndicatorRef = useRef<HTMLSpanElement>(null);
+  const filterBtnRefs = useRef<Record<'all' | 'unread', HTMLButtonElement | null>>({ all: null, unread: null });
+  const filterMountedRef = useRef(false);
   
   // Notification Toast State
   const [notification, setNotification] = useState<{ id: string, name: string, message: string } | null>(null);
@@ -822,9 +831,38 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
   // --- Render Components ---
 
-  const filteredChats = chats.filter(c => 
-    c.startupName.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const unreadChatsCount = chats.filter(c => c.unread > 0).length;
+
+  const filteredChats = chats.filter(c => {
+    const matchesSearch = c.startupName.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesFilter = chatFilter === 'all' || c.unread > 0;
+    return matchesSearch && matchesFilter;
+  });
+
+  useEffect(() => {
+    const btn = filterBtnRefs.current[chatFilter];
+    glideIndicator(filterIndicatorRef.current, btn, 'x', !filterMountedRef.current);
+    filterMountedRef.current = true;
+  }, [chatFilter, chats.length]);
+
+  useEffect(() => {
+    const listEl = chatListRef.current;
+    if (!listEl || isLoadingChats || filteredChats.length === 0) return;
+    const ctx = gsap.context(() => {
+      runStaggerEntrance(listEl, '[data-chat-row]', { y: 8, duration: 0.3, stagger: 0.025 });
+    }, listEl);
+    return () => ctx.revert();
+  }, [isLoadingChats, chatFilter]);
+
+  useEffect(() => {
+    if (!selectedChatId) return;
+    const pane = conversationPaneRef.current;
+    if (!pane) return;
+    const ctx = gsap.context(() => {
+      runPanelSwap(pane, { y: 8, duration: 0.24 });
+    }, pane);
+    return () => ctx.revert();
+  }, [selectedChatId]);
 
   const activeChat = chats.find(c => c.id === selectedChatId);
   
@@ -855,115 +893,184 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
   return (
     <div 
-      className="flex font-sans text-zinc-900 dark:text-zinc-100 bg-white dark:bg-zinc-950 fixed md:relative inset-0 md:inset-auto h-[var(--vh,100dvh)] md:h-screen w-full overflow-hidden select-none select-text-for-messages touch-pan-y transition-colors"
+      className="flex font-sans text-zinc-900 dark:text-zinc-100 bg-[#FFFFFF] dark:bg-[#0E0E11] fixed md:relative inset-0 md:inset-auto h-[var(--vh,100dvh)] md:h-screen w-full overflow-hidden select-none select-text-for-messages touch-pan-y transition-colors"
       style={{ overscrollBehaviorY: 'none' }}
     >
       
       {/* --- LEFT SIDEBAR (CHAT LIST) --- */}
       <div className={`
-        absolute inset-0 md:relative md:inset-auto md:w-[400px] lg:w-[420px] bg-white dark:bg-zinc-950 border-r border-zinc-200 dark:border-zinc-800 flex flex-col z-20 transition-all duration-300 md:h-[100dvh] overscroll-contain
+        absolute inset-0 md:relative md:inset-auto md:w-[360px] lg:w-[380px] bg-[#FAFAFB] dark:bg-[#0B0B0E] border-r border-zinc-200/80 dark:border-zinc-800/80 flex flex-col z-20 transition-transform duration-300 md:h-[100dvh] overscroll-contain shrink-0
         ${selectedChatId ? '-translate-x-full md:translate-x-0' : 'translate-x-0'}
       `}>
         {/* Header */}
         <div 
-          className="px-4 py-3 border-b border-transparent dark:border-zinc-800/60 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md sticky top-0 z-30 shrink-0 transition-colors"
-          style={{ paddingTop: 'calc(12px + env(safe-area-inset-top, 0px))' }}
+          className="px-4 py-3.5 border-b border-zinc-200/70 dark:border-zinc-800/80 bg-[#FAFAFB]/95 dark:bg-[#0B0B0E]/95 backdrop-blur-md sticky top-0 z-30 shrink-0 space-y-3"
+          style={{ paddingTop: 'calc(14px + env(safe-area-inset-top, 0px))' }}
         >
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1">
-              <h1 className="text-lg font-display font-bold tracking-tight text-zinc-900 dark:text-white" id="chat-messages-header">Messages</h1>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-[19px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white" id="chat-messages-header">Messages</h1>
+              {chats.length > 0 && (
+                <span className="text-[11px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500">
+                  {chats.length}
+                </span>
+              )}
+            </div>
+
+            {/* GSAP Gliding Filter Switch */}
+            <div
+              ref={filterTrackRef}
+              className="relative inline-flex items-center p-0.5 rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shrink-0"
+              role="tablist"
+              aria-label="Filter conversations"
+            >
+              <span
+                ref={filterIndicatorRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0.5 bottom-0.5 left-0 rounded-md bg-white dark:bg-zinc-800 shadow-xs opacity-0"
+              />
+              {(['all', 'unread'] as const).map((key) => {
+                const isActive = chatFilter === key;
+                return (
+                  <button
+                    key={key}
+                    ref={(el) => { filterBtnRefs.current[key] = el; }}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setChatFilter(key)}
+                    className={`relative z-10 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+                      isActive ? 'text-zinc-950 dark:text-white' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{key === 'all' ? 'All' : 'Unread'}</span>
+                    {key === 'unread' && unreadChatsCount > 0 && (
+                      <span className="font-mono tabular-nums text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
+                        {unreadChatsCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
           
           <div className="relative group">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500 group-focus-within:text-brand-primary transition-colors" size={14} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 dark:text-zinc-500 group-focus-within:text-zinc-700 dark:group-focus-within:text-zinc-300 transition-colors" size={14} />
             <input 
               type="text" 
-              placeholder="Search messages..." 
+              placeholder="Search conversations..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl py-2 pl-9 pr-3 text-sm font-medium text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-brand-primary/20 focus:border-brand-primary focus:bg-white dark:focus:bg-zinc-900 transition-all font-sans"
+              className="w-full bg-white dark:bg-zinc-900/90 border border-zinc-200/80 dark:border-zinc-800 rounded-lg py-2 pl-9 pr-3 text-[13px] font-medium text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors font-sans"
             />
           </div>
         </div>
 
         {/* List */}
-        <div className="flex-1 overflow-y-auto bg-white dark:bg-zinc-950 transition-colors">
+        <div ref={chatListRef} className="flex-1 overflow-y-auto bg-[#FAFAFB] dark:bg-[#0B0B0E] transition-colors px-2 py-2">
           {isLoadingChats ? (
-            <div className="p-8 flex justify-center">
-              <p className="text-xs text-zinc-400 dark:text-zinc-500">Loading chats...</p>
+            <div className="space-y-2 p-2">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl animate-pulse">
+                  <div className="w-10 h-10 rounded-full bg-zinc-200/70 dark:bg-zinc-800 shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-2/5 rounded bg-zinc-200/70 dark:bg-zinc-800" />
+                    <div className="h-2.5 w-3/4 rounded bg-zinc-200/50 dark:bg-zinc-800/70" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : filteredChats.length === 0 ? (
-            <div className="p-6 text-center text-zinc-500 dark:text-zinc-400 text-xs">No messages yet.</div>
+            <div className="py-16 px-6 text-center space-y-1.5">
+              <p className="text-[13px] font-medium text-zinc-700 dark:text-zinc-300">
+                {chatFilter === 'unread' ? 'All caught up' : searchQuery ? 'No matching chats' : 'No messages yet'}
+              </p>
+              <p className="text-xs text-zinc-400 dark:text-zinc-500">
+                {chatFilter === 'unread' ? 'Every conversation has been read.' : 'Matches and new threads will appear here.'}
+              </p>
+            </div>
           ) : (
-            <div className="divide-y divide-transparent pb-20 sm:pb-2">
-              {filteredChats.map(chat => (
-                <button
-                  key={chat.id}
-                  onClick={() => setSelectedChatId(chat.id)}
-                  className={`w-full p-3.5 sm:p-4 flex items-center gap-3 sm:gap-4 hover:bg-zinc-100/60 dark:hover:bg-zinc-900/70 transition-colors text-left group active:bg-zinc-100 dark:active:bg-zinc-900 ${selectedChatId === chat.id ? 'bg-zinc-100 dark:bg-zinc-900' : ''}`}
-                >
-                  <div className="relative shrink-0">
-                    {chat.avatarUrl ? <img 
-                      src={chat.avatarUrl} 
-                      alt={chat.startupName} 
-                      className="w-11 h-11 sm:w-12 sm:h-12 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shadow-sm transition-transform duration-200 group-hover:scale-102"
-                    /> : (
-                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 shadow-sm flex items-center justify-center text-zinc-400 dark:text-zinc-500 transition-transform duration-200 group-hover:scale-102">
-                        <User size={20} />
-                      </div>
-                    )}
-                    {/* Online Indicator */}
-                    <div className="absolute bottom-0 right-0 z-10 border border-white dark:border-zinc-950 rounded-full bg-white dark:bg-zinc-950 scale-110">
-                       <StatusIndicator lastSeen={chat.lastSeen || ''} size="sm" variant="dot" />
-                    </div>
-                  </div>
-                  
-                  <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-baseline mb-0.5">
-                      <h3 className="font-bold text-sm sm:text-[15px] text-zinc-900 dark:text-zinc-100 truncate pr-2 tracking-tight transition-colors group-hover:text-brand-primary">{chat.startupName}</h3>
-                      <span className="text-[10px] sm:text-xs text-zinc-400 dark:text-zinc-500 font-semibold whitespace-nowrap">
-                        {new Date(chat.timestamp).toLocaleDateString() === new Date().toLocaleDateString() 
-                           ? formatTime(chat.timestamp)
-                           : new Date(chat.timestamp).toLocaleDateString(undefined, {month:'short', day:'numeric'})}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 mt-0.5 min-w-0">
-                      {chat.lastMessageSenderId === currentUserId && readReceiptsEnabled && (
-                        <span className="shrink-0 flex items-center" title={chat.lastMessageStatus === 'read' ? 'Read' : chat.lastMessageStatus === 'delivered' ? 'Delivered' : 'Sent'}>
-                          {chat.lastMessageStatus === 'read' ? (
-                            <CheckCheck size={13} className="text-sky-500" />
-                          ) : chat.lastMessageStatus === 'delivered' ? (
-                            <CheckCheck size={13} className="text-zinc-400 dark:text-zinc-500" />
-                          ) : (
-                            <Check size={13} className="text-zinc-400 dark:text-zinc-500" />
-                          )}
-                        </span>
+            <div className="space-y-0.5 pb-20 sm:pb-4">
+              {filteredChats.map(chat => {
+                const isSelected = selectedChatId === chat.id;
+                return (
+                  <button
+                    key={chat.id}
+                    data-chat-row
+                    onClick={() => setSelectedChatId(chat.id)}
+                    className={`relative w-full p-2.5 rounded-xl flex items-center gap-3 transition-colors text-left group cursor-pointer ${
+                      isSelected
+                        ? 'bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800'
+                        : 'border border-transparent hover:bg-zinc-200/45 dark:hover:bg-zinc-900/60'
+                    }`}
+                  >
+                    <div className="relative shrink-0">
+                      {chat.avatarUrl ? <img 
+                        src={chat.avatarUrl} 
+                        alt={chat.startupName} 
+                        className="w-10 h-10 rounded-full object-cover border border-zinc-200/80 dark:border-zinc-700/80"
+                      /> : (
+                        <div className="w-10 h-10 rounded-full bg-zinc-200/70 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 flex items-center justify-center text-zinc-500 dark:text-zinc-400">
+                          <User size={17} />
+                        </div>
                       )}
-                      <p className={`text-xs sm:text-[13px] leading-relaxed truncate ${chat.unread > 0 ? 'font-semibold text-zinc-900 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}`}>
-                        {(() => {
-                           if (!chat.lastMessage) return '';
-                           if (chat.lastMessage.startsWith('http') && (chat.lastMessage.includes('giphy') || chat.lastMessage.includes('gif'))) {
-                             return '🖼️ GIF';
-                           }
-                           if (chat.lastMessage.startsWith('http://') || chat.lastMessage.startsWith('https://') || chat.lastMessage.startsWith('blob:') || chat.lastMessage.startsWith('data:')) {
-                             const details = getFileDetails(chat.lastMessage);
-                             const iconStr = details.iconName === 'image' ? '🖼️' : details.iconName === 'video' ? '🎥' : details.iconName === 'audio' ? '🎵' : details.iconName === 'spreadsheet' ? '📊' : details.iconName === 'archive' ? '📦' : '📄';
-                             return `${iconStr} File`;
-                           }
-                           return chat.lastMessage;
-                         })()}
-                      </p>
+                      <div className="absolute -bottom-0.5 -right-0.5 z-10 border-2 border-[#FAFAFB] dark:border-[#0B0B0E] rounded-full bg-white dark:bg-zinc-950">
+                         <StatusIndicator lastSeen={chat.lastSeen || ''} size="sm" variant="dot" />
+                      </div>
                     </div>
-                  </div>
-                  
-                  {chat.unread > 0 && (
-                    <div className="shrink-0 w-5 h-5 bg-[#EAB308] text-white dark:text-zinc-950 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs">
-                      {chat.unread}
+                    
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between items-baseline gap-2 mb-0.5">
+                        <h3 className={`text-[13.5px] truncate tracking-[-0.01em] transition-colors ${
+                          isSelected || chat.unread > 0
+                            ? 'font-semibold text-zinc-950 dark:text-white'
+                            : 'font-medium text-zinc-800 dark:text-zinc-200 group-hover:text-zinc-950 dark:group-hover:text-white'
+                        }`}>{chat.startupName}</h3>
+                        <span className="text-[11px] text-zinc-400 dark:text-zinc-500 font-mono tabular-nums whitespace-nowrap shrink-0">
+                          {new Date(chat.timestamp).toLocaleDateString() === new Date().toLocaleDateString() 
+                             ? formatTime(chat.timestamp)
+                             : new Date(chat.timestamp).toLocaleDateString(undefined, {month:'short', day:'numeric'})}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 min-w-0">
+                        <div className="flex items-center gap-1 min-w-0">
+                          {chat.lastMessageSenderId === currentUserId && readReceiptsEnabled && (
+                            <span className="shrink-0 flex items-center" title={chat.lastMessageStatus === 'read' ? 'Read' : chat.lastMessageStatus === 'delivered' ? 'Delivered' : 'Sent'}>
+                              {chat.lastMessageStatus === 'read' ? (
+                                <CheckCheck size={13} className="text-sky-500" />
+                              ) : chat.lastMessageStatus === 'delivered' ? (
+                                <CheckCheck size={13} className="text-zinc-400 dark:text-zinc-500" />
+                              ) : (
+                                <Check size={13} className="text-zinc-400 dark:text-zinc-500" />
+                              )}
+                            </span>
+                          )}
+                          <p className={`text-[12.5px] leading-snug truncate ${chat.unread > 0 ? 'font-medium text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400'}`}>
+                            {(() => {
+                               if (!chat.lastMessage) return '';
+                               if (chat.lastMessage.startsWith('http') && (chat.lastMessage.includes('giphy') || chat.lastMessage.includes('gif'))) {
+                                 return 'GIF';
+                               }
+                               if (chat.lastMessage.startsWith('http://') || chat.lastMessage.startsWith('https://') || chat.lastMessage.startsWith('blob:') || chat.lastMessage.startsWith('data:')) {
+                                 const details = getFileDetails(chat.lastMessage);
+                                 return `${details.typeLabel} attachment`;
+                               }
+                               return chat.lastMessage;
+                             })()}
+                          </p>
+                        </div>
+
+                        {chat.unread > 0 && (
+                          <span className="shrink-0 min-w-[18px] h-[18px] px-1 bg-[#EAB308] text-zinc-950 rounded-full flex items-center justify-center text-[10px] font-bold font-mono tabular-nums">
+                            {chat.unread}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -971,66 +1078,71 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
       {/* --- RIGHT SIDE (CONVERSATION) --- */}
       <div className={`
-        absolute inset-0 md:relative md:inset-auto flex flex-col bg-white dark:bg-zinc-950 z-30 transition-all duration-300 md:h-[100dvh] md:flex-1 overflow-hidden
+        absolute inset-0 md:relative md:inset-auto flex flex-col bg-white dark:bg-[#0E0E11] z-30 transition-transform duration-300 md:h-[100dvh] md:flex-1 overflow-hidden
         ${selectedChatId ? 'translate-x-0' : 'translate-x-full md:translate-x-0'}
       `}>
         {selectedChatId ? (
-          <>
+          <div ref={conversationPaneRef} className="flex flex-col flex-1 min-h-0 h-full">
             {/* Chat Header */}
             <div 
-              className="bg-white/80 dark:bg-zinc-950/90 backdrop-blur-xl border-b border-zinc-200/60 dark:border-zinc-800 px-3.5 py-2.5 sm:px-6 sm:py-4 flex items-center justify-between shrink-0 z-40 transition-colors"
+              className="bg-white/95 dark:bg-[#0E0E11]/95 backdrop-blur-md border-b border-zinc-200/70 dark:border-zinc-800/80 px-3.5 py-2.5 sm:px-6 sm:py-3.5 flex items-center justify-between shrink-0 z-40"
               style={{ paddingTop: 'calc(10px + env(safe-area-inset-top, 0px))' }}
             >
-              <div className="flex items-center gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button 
                   onClick={() => setSelectedChatId(null)}
-                  className="p-1.5 -ml-1 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 active:scale-95 transition-all w-9 h-9 flex items-center justify-center"
+                  className="p-1.5 -ml-1 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 active:scale-95 transition-colors w-9 h-9 flex items-center justify-center cursor-pointer md:hidden"
                   aria-label="Back to chat list"
                 >
-                  <ChevronLeft size={22} className="text-zinc-600 dark:text-zinc-300" />
+                  <ChevronLeft size={20} className="text-zinc-700 dark:text-zinc-300" />
                 </button>
                 
                 <div 
-                  className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group"
+                  className="flex items-center gap-3 cursor-pointer group min-w-0"
                   onClick={() => activeChat?.startupId && onViewProfile?.(activeChat.startupId)}
                   title="View Profile"
                 >
-                  <div className="relative">
+                  <div className="relative shrink-0">
                     {headerAvatar ? (
-                      <img src={headerAvatar} className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shadow-sm transition-transform group-hover:scale-105" alt={headerName} />
+                      <img src={headerAvatar} className="w-9 h-9 rounded-full object-cover border border-zinc-200/80 dark:border-zinc-700/80" alt={headerName} />
                     ) : (
-                      <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center text-zinc-400 dark:text-zinc-500 border border-zinc-200 dark:border-zinc-700 shadow-sm transition-transform group-hover:scale-105">
-                        <User className="w-5 h-5" />
+                      <div className="w-9 h-9 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 dark:text-zinc-400 border border-zinc-200/80 dark:border-zinc-700/80">
+                        <User className="w-4 h-4" />
                       </div>
                     )}
-                    <div className="absolute bottom-0 right-0 z-10 border border-white dark:border-zinc-950 rounded-full bg-white dark:bg-zinc-950 scale-105">
+                    <div className="absolute -bottom-0.5 -right-0.5 z-10 border-2 border-white dark:border-[#0E0E11] rounded-full bg-white dark:bg-zinc-950">
                       <StatusIndicator lastSeen={headerLastSeen || ''} size="sm" variant="dot" />
                     </div>
                   </div>
                   
-                  <div className="flex flex-col">
+                  <div className="flex flex-col min-w-0">
                     {activeChat ? (
                       <>
-                        <h2 className="font-bold text-sm sm:text-base text-zinc-900 dark:text-white tracking-tight leading-snug group-hover:text-brand-primary transition-colors">{headerName}</h2>
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 select-none">
-                          <span className={`w-1.5 h-1.5 rounded-full ${isPeerTyping || isPeerOnline ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-600 dark:bg-emerald-400'}`} />
+                        <h2 className="font-semibold text-[14px] text-zinc-950 dark:text-white tracking-[-0.015em] leading-snug truncate group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors">{headerName}</h2>
+                        <span className={`text-[11px] font-medium flex items-center gap-1.5 select-none truncate ${
+                          isPeerTyping || isPeerOnline ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'
+                        }`}>
+                          {(isPeerTyping || isPeerOnline) && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                          )}
                           {isPeerTyping ? 'Typing...' : isPeerOnline ? 'Online now' : headerSubtitle}
                         </span>
                       </>
                     ) : (
-                      <div className="h-4 w-20 bg-zinc-100 dark:bg-zinc-800 rounded animate-pulse" />
+                      <div className="h-4 w-24 bg-zinc-100 dark:bg-zinc-800 rounded animate-pulse" />
                     )}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1 text-zinc-400">
+              <div className="flex items-center gap-2 shrink-0">
                 <button 
                     onClick={handleVideoCall}
-                    className="p-2.5 sm:p-3 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full text-zinc-500 dark:text-zinc-300 hover:text-brand-primary dark:hover:text-amber-400 transition-all w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center active:scale-90 shadow-sm border border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:shadow-md cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 hover:bg-zinc-100 dark:hover:bg-zinc-800/90 rounded-lg text-zinc-700 dark:text-zinc-200 transition-colors active:scale-[0.98] border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 cursor-pointer shrink-0 whitespace-nowrap text-xs font-medium"
                     title="Start Google Meet"
                 >
-                    <Video size={22} className="sm:size-[24px]" />
+                    <Video size={15} className="shrink-0" />
+                    <span className="hidden sm:inline">Meet</span>
                 </button>
               </div>
             </div>
@@ -1038,17 +1150,17 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
             {/* Messages Area */}
             <div 
               ref={messagesContainerRef}
-              className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-6 space-y-1.5 scroll-smooth bg-zinc-50/40 dark:bg-zinc-950 overscroll-contain transition-colors"
+              className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-8 space-y-1 scroll-smooth bg-[#FCFCFD] dark:bg-[#0E0E11] overscroll-contain transition-colors"
               style={{ WebkitOverflowScrolling: 'touch' }}
             >
                {isLoadingMessages ? (
                   <div className="h-full flex flex-col items-center justify-center p-8 text-center select-none">
-                      <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-2">Loading messages...</p>
+                      <p className="text-xs text-zinc-400 dark:text-zinc-500">Loading messages...</p>
                   </div>
                ) : messages.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-zinc-500 dark:text-zinc-400 p-8 text-center select-none">
-                      <p className="text-sm font-semibold text-zinc-400 dark:text-zinc-500">No messages yet</p>
-                      <p className="text-xs text-zinc-400 dark:text-zinc-600 mt-0.5">Start the conversation with an investor or colleague!</p>
+                  <div className="h-full flex flex-col items-center justify-center text-zinc-500 dark:text-zinc-400 p-8 text-center select-none space-y-1">
+                      <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">No messages yet</p>
+                      <p className="text-xs text-zinc-400 dark:text-zinc-500">Send a quick intro or share your deck to get started.</p>
                   </div>
                ) : (
                   messages.map((msg, idx) => {
@@ -1101,13 +1213,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                               )}
 
                               {/* Bubble */}
-                              <div className={`relative px-3.5 py-2 ${bubbleCorners} shadow-sm text-[14px] sm:text-[15px] leading-relaxed break-words group transition-all select-text ${isMe ? 'bg-[#EAB308] text-white shadow-[#EAB308]/10' : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-800'}`}>
+                              <div className={`relative px-3.5 py-2.5 ${bubbleCorners} text-[14px] leading-relaxed break-words group transition-colors select-text ${isMe ? 'bg-[#EAB308] text-zinc-950 font-medium' : 'bg-zinc-100/90 dark:bg-[#17171B] text-zinc-900 dark:text-zinc-100 border border-zinc-200/70 dark:border-zinc-800/80'}`}>
                                 {/* Text Content */}
                                 {msg.type === 'text' && (
                                    msg.text?.startsWith('http') && (msg.text.includes('giphy') || msg.text.includes('gif')) ? (
                                        <div className="relative">
-                                           <div className="absolute top-1 left-1 bg-black/30 text-white text-[10px] px-1 rounded flex items-center gap-0.5">
-                                               <GifIcon size={12} /> GIF
+                                           <div className="absolute top-1.5 left-1.5 bg-black/50 text-white text-[10px] px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                                               <GifIcon size={11} /> GIF
                                            </div>
                                            <img src={msg.text} alt="GIF" className="rounded-lg max-w-full h-auto" />
                                        </div>
@@ -1119,12 +1231,12 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                               {/* Audio Content */}
                               {msg.type === 'audio' && (
                                   <div className="flex items-center gap-3 min-w-[150px]">
-                                      <div className={`w-10 h-10 rounded-full flex items-center justify-center ${isMe ? 'bg-black/10 text-white' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'}`}>
-                                          <MessageCircle size={20} />
+                                      <div className={`w-9 h-9 rounded-full flex items-center justify-center ${isMe ? 'bg-zinc-950/10 text-zinc-950' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'}`}>
+                                          <MessageCircle size={17} />
                                       </div>
                                       <div className="flex flex-col">
-                                          <span className="text-xs font-bold">Audio</span>
-                                          <span className={`text-[11px] ${isMe ? 'text-white/80' : 'text-zinc-500 dark:text-zinc-400'}`}>{msg.duration ? `${msg.duration}s` : '0s'}</span>
+                                          <span className="text-xs font-semibold">Audio</span>
+                                          <span className={`text-[11px] font-mono tabular-nums ${isMe ? 'text-zinc-900/70' : 'text-zinc-500 dark:text-zinc-400'}`}>{msg.duration ? `${msg.duration}s` : '0s'}</span>
                                       </div>
                                   </div>
                               )}
@@ -1133,7 +1245,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                               {msg.type === 'document' && (() => {
                                 const details = getFileDetails(msg.text, msg.fileName);
                                 
-                                // Select icon dynamically
                                 let FileIcon = FileText;
                                 if (details.iconName === 'image') FileIcon = FileImage;
                                 else if (details.iconName === 'spreadsheet') FileIcon = FileSpreadsheet;
@@ -1143,13 +1254,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                                 else if (details.iconName === 'generic') FileIcon = File;
 
                                 const iconContainerBg = isMe 
-                                  ? 'bg-black/10 text-white' 
-                                  : (details.iconName === 'image' ? 'bg-emerald-600/10 text-emerald-600 dark:text-emerald-400' :
-                                     details.iconName === 'spreadsheet' ? 'bg-teal-600/10 text-teal-600 dark:text-teal-400' :
-                                     details.iconName === 'video' ? 'bg-amber-600/10 text-amber-600 dark:text-amber-400' :
-                                     details.iconName === 'audio' ? 'bg-amber-600/10 text-amber-600 dark:text-amber-400' :
-                                     details.iconName === 'pdf' ? 'bg-red-600/10 text-red-600 dark:text-red-400' :
-                                     details.iconName === 'archive' ? 'bg-amber-600/10 text-amber-600 dark:text-amber-400' : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300');
+                                  ? 'bg-zinc-950/10 text-zinc-950' 
+                                  : (details.iconName === 'image' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' :
+                                     details.iconName === 'spreadsheet' ? 'bg-teal-500/10 text-teal-600 dark:text-teal-400' :
+                                     details.iconName === 'pdf' ? 'bg-red-500/10 text-red-600 dark:text-red-400' :
+                                     'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300');
 
                                 const safeDocHref = safeMediaUrl(msg.text);
                                 return (
@@ -1158,38 +1267,33 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                                     download={safeDocHref ? details.name : undefined} 
                                     target={safeDocHref ? '_blank' : undefined} 
                                     rel="noopener noreferrer"
-                                    className={`flex items-center gap-3 pr-2 cursor-pointer no-underline focus:outline-none rounded-xl p-1.5 -m-1.5 transition-all ${isMe ? 'hover:bg-black/5' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/70'}`}
+                                    className={`flex items-center gap-3 pr-1.5 cursor-pointer no-underline focus:outline-none rounded-xl p-1 -m-1 transition-colors ${isMe ? 'hover:bg-zinc-950/5' : 'hover:bg-zinc-200/40 dark:hover:bg-zinc-800/70'}`}
                                     onClick={(e) => {
                                       if (!safeDocHref) {
                                         e.preventDefault();
                                       }
                                     }}
                                   >
-                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconContainerBg}`}>
-                                      <FileIcon size={20} />
+                                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${iconContainerBg}`}>
+                                      <FileIcon size={18} />
                                     </div>
                                     <div className="flex flex-col overflow-hidden flex-1 text-left min-w-0 pr-1">
-                                      <span className={`font-bold text-sm truncate max-w-[200px] block transition-colors ${isMe ? 'text-white' : 'text-zinc-900 dark:text-zinc-100'}`}>{details.name}</span>
-                                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px]">
-                                        <span className={`font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md text-[9px] border shrink-0 ${
-                                          isMe 
-                                            ? 'bg-black/5 border-black/10 text-white/80' 
-                                            : 'bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-300'
-                                        }`}>
-                                          {details.typeLabel}
-                                        </span>
-                                        <span className={`truncate text-[11.5px] ${isMe ? 'text-white/70' : 'text-zinc-500 dark:text-zinc-400'}`}>{msg.fileSize || 'Unknown size'}</span>
+                                      <span className={`font-semibold text-[13px] truncate max-w-[200px] block ${isMe ? 'text-zinc-950' : 'text-zinc-900 dark:text-zinc-100'}`}>{details.name}</span>
+                                      <div className={`flex items-center gap-1.5 mt-0.5 text-[11px] font-mono tabular-nums ${isMe ? 'text-zinc-900/70' : 'text-zinc-500 dark:text-zinc-400'}`}>
+                                        <span className="uppercase">{details.typeLabel}</span>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="truncate">{msg.fileSize || 'Unknown size'}</span>
                                       </div>
                                     </div>
-                                    <div className={`p-2 rounded-full ml-1 shrink-0 ${isMe ? 'hover:bg-black/10 text-white' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400'}`}>
-                                      <Download size={16} />
+                                    <div className={`p-1.5 rounded-lg shrink-0 ${isMe ? 'text-zinc-900/80' : 'text-zinc-400'}`}>
+                                      <Download size={15} />
                                     </div>
                                   </a>
                                 );
                               })()}
                               
-                                <div className={`flex items-center justify-end gap-1 mt-0.5 select-none ${isMe ? 'text-white/80' : 'text-zinc-400 dark:text-zinc-500'}`}>
-                                  <span className="text-[9px] font-normal leading-none">{formatTime(msg.timestamp)}</span>
+                                <div className={`flex items-center justify-end gap-1 mt-1 select-none font-mono tabular-nums ${isMe ? 'text-zinc-900/65' : 'text-zinc-400 dark:text-zinc-500'}`}>
+                                  <span className="text-[10px] leading-none">{formatTime(msg.timestamp)}</span>
                                   {isMe && readReceiptsEnabled && (
                                     <div
                                       className="flex items-center leading-none"
@@ -1202,13 +1306,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                                       }
                                     >
                                       {msg.id.startsWith('temp-') ? (
-                                        <Clock size={11} className="text-white/60" />
+                                        <Clock size={11} className="text-zinc-900/50" />
                                       ) : msg.status === 'read' ? (
-                                        <CheckCheck size={14} className="text-sky-100 drop-shadow-xs" />
+                                        <CheckCheck size={13} className="text-zinc-950" />
                                       ) : msg.status === 'delivered' ? (
-                                        <CheckCheck size={13} className="text-white/70" />
+                                        <CheckCheck size={12} className="text-zinc-900/60" />
                                       ) : (
-                                        <Check size={13} className="text-white/65" />
+                                        <Check size={12} className="text-zinc-900/55" />
                                       )}
                                     </div>
                                   )}
@@ -1258,8 +1362,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
             {/* Input Area */}
             <div 
-              className="px-3 pt-3 pb-4 sm:px-5 sm:py-4 bg-white dark:bg-zinc-950 border-t border-zinc-100 dark:border-zinc-800 shrink-0 w-full z-40 animate-slide-up relative transition-colors"
-              style={{ paddingBottom: 'calc(18px + env(safe-area-inset-bottom, 0px))' }}
+              className="px-3 pt-3 pb-4 sm:px-6 sm:py-3.5 bg-white dark:bg-[#0E0E11] border-t border-zinc-200/70 dark:border-zinc-800/80 shrink-0 w-full z-40 relative transition-colors"
+              style={{ paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}
             >
               {/* GIF Picker Overlay */}
               {showGifPicker && (
@@ -1382,27 +1486,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                 <button 
                   onClick={() => handleSendMessage()}
                   disabled={!input.trim()}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center transition-all shrink-0 shadow-xs active:scale-95
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 active:scale-95 cursor-pointer
                     ${input.trim() 
-                      ? 'bg-[#EAB308] text-white hover:scale-105 hover:shadow-xs' 
-                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-300 dark:text-zinc-500 cursor-not-allowed'}`}
+                      ? 'bg-[#EAB308] text-zinc-950 hover:bg-amber-400' 
+                      : 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-400 dark:text-zinc-600 cursor-not-allowed'}`}
+                  aria-label="Send message"
                 >
-                  <SendHorizontal size={18} strokeWidth={2.5} className={input.trim() ? "translate-x-[1px]" : ""} />
+                  <SendHorizontal size={17} strokeWidth={2.2} className={input.trim() ? "translate-x-[0.5px]" : ""} />
                 </button>
               </div>
             </div>
-          </>
+          </div>
         ) : (
           /* Empty State (Desktop) */
-          <div className="hidden md:flex flex-1 items-center justify-center flex-col text-center p-8 bg-zinc-50/50 dark:bg-zinc-950 transition-colors">
-             <div className="w-24 h-24 bg-white dark:bg-zinc-900 rounded-full shadow-2xl flex items-center justify-center mb-6 border border-zinc-100 dark:border-zinc-800">
-                <div className="w-16 h-16 bg-[#EAB308] rounded-full flex items-center justify-center text-white shadow-[0_10px_30px_rgba(234,179,8,0.2)]">
-                   <SendHorizontal size={32} className="ml-1" />
-                </div>
+          <div className="hidden md:flex flex-1 items-center justify-center flex-col text-center p-8 bg-[#FCFCFD] dark:bg-[#0E0E11] transition-colors">
+             <div className="w-14 h-14 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-center mb-5 text-zinc-900 dark:text-[#EAB308]">
+                <MessageCircle size={24} strokeWidth={1.75} />
              </div>
-             <h2 className="text-2xl font-display font-bold text-zinc-900 dark:text-white mb-2">Your Conversations</h2>
-             <p className="text-zinc-500 dark:text-zinc-400 max-w-xs leading-relaxed text-sm">
-               Select a chat from the sidebar to view messages, schedule meetings, or share documents.
+             <h2 className="text-lg font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white mb-1.5">Your Conversations</h2>
+             <p className="text-zinc-500 dark:text-zinc-400 max-w-xs leading-relaxed text-[13px]">
+               Select a thread on the left to review messages, start a Google Meet, or exchange pitch files.
              </p>
           </div>
         )}

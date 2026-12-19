@@ -14,6 +14,9 @@ import {
   Pencil, Camera, Palette, Maximize2, ExternalLink, ZoomIn
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { glideIndicator, runPanelSwap, runScrollBatch } from '../lib/gsapMotion';
 import { VentureConnections } from './VentureConnections';
 import { CreatePostModal } from './CreatePostModal';
 import { CommunityCharterModal } from './community/CommunityCharterModal';
@@ -60,6 +63,17 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
   const [feedSubTab, setFeedSubTab] = useState<'for-you' | 'following' | 'bookmarks'>('for-you');
   const [isExchangeModalOpen, setIsExchangeModalOpen] = useState(false);
   const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
+
+  const modeIndicatorRef = useRef<HTMLSpanElement>(null);
+  const modeBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const modeMountedRef = useRef(false);
+
+  const subTabIndicatorRef = useRef<HTMLSpanElement>(null);
+  const subTabBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const subTabMountedRef = useRef(false);
+
+  const feedListRef = useRef<HTMLDivElement>(null);
+  const modeContentRef = useRef<HTMLDivElement>(null);
 
   // User Customizable Banner State
   const DEFAULT_BANNER: BannerConfig = {
@@ -513,101 +527,103 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
     });
   }, [posts, feedSubTab, selectedTag, bookmarked]);
 
+  useEffect(() => {
+    const btn = modeBtnRefs.current[communityMode];
+    glideIndicator(modeIndicatorRef.current, btn, 'x', !modeMountedRef.current);
+    modeMountedRef.current = true;
+    if (modeContentRef.current) {
+      const ctx = gsap.context(() => {
+        runPanelSwap(modeContentRef.current, { y: 8, duration: 0.25 });
+      }, modeContentRef);
+      return () => ctx.revert();
+    }
+  }, [communityMode]);
+
+  useEffect(() => {
+    if (communityMode !== 'dispatches') return;
+    const btn = subTabBtnRefs.current[feedSubTab];
+    glideIndicator(subTabIndicatorRef.current, btn, 'x', !subTabMountedRef.current);
+    subTabMountedRef.current = true;
+  }, [feedSubTab, communityMode]);
+
+  useEffect(() => {
+    if (communityMode !== 'dispatches' || loading || filteredPosts.length === 0) return;
+    const listEl = feedListRef.current;
+    if (!listEl) return;
+    let triggers: ScrollTrigger[] = [];
+    const ctx = gsap.context(() => {
+      triggers = runScrollBatch(listEl, '[data-community-post]');
+    }, listEl);
+    return () => {
+      triggers.forEach((t) => t.kill());
+      ctx.revert();
+    };
+  }, [communityMode, feedSubTab, selectedTag, loading, filteredPosts.length]);
+
   return (
-    <div className={`flex justify-start items-start w-full max-w-full min-h-screen gap-x-5 lg:gap-x-7 ${currentTheme.bgPageClass} font-sans text-zinc-950 dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 pl-2 sm:pl-4 pr-2 sm:pr-4 relative transition-colors duration-300`}>
-      
-      {/* Dynamic Ambient Background Atmosphere Glow (Theme-driven, strictly non-purple) */}
-      <div 
-        className="fixed inset-0 pointer-events-none z-0 transition-opacity duration-700 opacity-80" 
-        style={{ background: currentTheme.ambientGradientDark }}
-        aria-hidden="true"
-      />
+    <div className="flex justify-center items-start w-full max-w-full min-h-screen gap-x-6 lg:gap-x-8 bg-[#F7F7F8] dark:bg-[#09090B] font-sans text-zinc-950 dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 px-0 sm:px-4 relative transition-colors duration-300">
 
       {/* ========================================================
           LEFT SIDEBAR: Curated Topics & Fellowship Directory
          ======================================================== */}
-      <div className="hidden lg:flex flex-col w-[280px] xl:w-[310px] shrink-0 sticky top-4 self-start h-fit max-h-[calc(100vh-32px)] py-4 px-1 overflow-y-auto no-scrollbar order-1 space-y-4 z-30">
+      <div className="hidden lg:flex flex-col w-[264px] xl:w-[280px] shrink-0 sticky top-5 self-start h-fit max-h-[calc(100vh-40px)] overflow-y-auto no-scrollbar order-1 space-y-4 z-30">
         
-        {/* Collective Identity Badge */}
-        <div className={`p-5 rounded-3xl ${currentTheme.bgSurfaceClass} shadow-[0_4px_24px_rgba(0,0,0,0.03)] space-y-3 transition-colors duration-300`}>
+        {/* Collective Identity */}
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-3 transition-colors duration-300">
           <div className="flex items-center justify-between">
-            <span 
-              className="text-[11px] font-mono uppercase tracking-wider font-bold"
-              style={{ color: currentTheme.primaryHex }}
-            >
+            <span className="text-[11px] font-mono uppercase tracking-[0.06em] font-medium text-zinc-500 dark:text-zinc-400">
               The Collective
             </span>
             {isPledged && (
-              <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                 <span>Pledged</span>
               </span>
             )}
           </div>
-          <h3 className="font-serif font-bold text-lg text-zinc-950 dark:text-white leading-tight">
+          <h3 className="font-semibold text-[16px] tracking-[-0.02em] text-zinc-950 dark:text-white leading-snug">
             ConnectUp Fellowship
           </h3>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed font-sans">
+          <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             A high-conviction alliance of 4,280+ founders, angels, and operators building together.
           </p>
 
           <button
             onClick={() => setIsCharterOpen(true)}
-            className="w-full py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800/80 dark:hover:bg-zinc-700/80 text-zinc-800 dark:text-zinc-200 text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full py-2 px-3 rounded-lg bg-zinc-100 hover:bg-zinc-200/80 dark:bg-zinc-800/80 dark:hover:bg-zinc-700/80 text-zinc-900 dark:text-zinc-100 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <ShieldCheck className="w-3.5 h-3.5" style={{ color: currentTheme.primaryHex }} />
+            <ShieldCheck className="w-3.5 h-3.5 text-[#EAB308]" />
             <span>{isPledged ? 'Review Covenant' : 'Sign Founder Covenant'}</span>
           </button>
         </div>
 
-        {/* Discussion Topics */}
-        <div className={`p-5 rounded-3xl ${currentTheme.bgSurfaceClass} shadow-[0_4px_24px_rgba(0,0,0,0.03)] space-y-4 transition-colors duration-300`}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Hash className="w-4 h-4" style={{ color: currentTheme.primaryHex }} />
-              <h4 className="font-display font-bold text-sm text-zinc-950 dark:text-white">Topics</h4>
+        {/* Discussion Topics — clean vertical list */}
+        <div className="p-4 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-2.5 transition-colors duration-300">
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-1.5">
+              <Hash className="w-3.5 h-3.5 text-zinc-400" />
+              <h4 className="font-semibold text-xs uppercase tracking-[0.06em] text-zinc-500 dark:text-zinc-400">Topics</h4>
             </div>
             <button
               onClick={() => setShowAddTopicModal(true)}
-              className="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
+              className="p-1 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
               title="Add a discussion topic"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          {selectedTag && (
-            <div 
-              className="flex items-center justify-between rounded-xl px-3 py-1.5 text-xs border"
-              style={{ 
-                backgroundColor: `${currentTheme.primaryHex}15`,
-                borderColor: `${currentTheme.primaryHex}35`
-              }}
-            >
-              <span className="font-bold text-zinc-900 dark:text-white truncate">
-                #{selectedTag}
-              </span>
-              <button
-                onClick={() => setSelectedTag(null)}
-                className="text-xs font-bold hover:underline cursor-pointer ml-2"
-                style={{ color: currentTheme.primaryHex }}
-              >
-                Clear
-              </button>
-            </div>
-          )}
-
-          {/* Clean Segmented Buttons for Topics (Zero-Pill discipline) */}
-          <div className="flex flex-wrap gap-1.5">
+          <div className="space-y-0.5">
             <button
               onClick={() => setSelectedTag(null)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
+              className={`w-full px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer flex items-center justify-between ${
                 !selectedTag
-                  ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950 border-zinc-950 dark:border-white shadow-xs font-bold'
-                  : 'bg-zinc-50 dark:bg-zinc-800/50 text-zinc-600 dark:text-zinc-400 border-zinc-200/70 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950 font-medium'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-950 dark:hover:text-white'
               }`}
             >
-              All Topics
+              <span>All Topics</span>
+              <span className="text-[11px] font-mono tabular-nums opacity-60">{posts.length}</span>
             </button>
 
             {topics.map(topic => {
@@ -616,19 +632,19 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                 <div
                   key={topic}
                   onClick={() => setSelectedTag(isSelected ? null : topic)}
-                  className={`group px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer border ${
+                  className={`group w-full px-2.5 py-1.5 rounded-lg text-[13px] transition-colors flex items-center justify-between cursor-pointer ${
                     isSelected
-                      ? 'text-white font-bold shadow-xs border-transparent'
-                      : 'bg-zinc-50 dark:bg-zinc-800/50 text-zinc-700 dark:text-zinc-300 border-zinc-200/70 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      ? 'bg-[#EAB308]/15 text-zinc-950 dark:text-amber-300 font-medium'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 hover:text-zinc-950 dark:hover:text-white'
                   }`}
-                  style={isSelected ? {
-                    background: `linear-gradient(135deg, ${currentTheme.primaryHex}, ${currentTheme.secondaryHex})`
-                  } : undefined}
                 >
-                  <span>#{topic}</span>
+                  <span className="truncate">
+                    <span className={isSelected ? 'text-amber-600 dark:text-amber-400 mr-1' : 'text-zinc-400 mr-1'}>#</span>
+                    {topic}
+                  </span>
                   <button
                     onClick={(e) => handleRemoveTopic(e, topic)}
-                    className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity"
+                    className="opacity-0 group-hover:opacity-100 text-zinc-400 hover:text-red-500 transition-opacity p-0.5 cursor-pointer"
                     title={`Remove #${topic}`}
                   >
                     <X className="w-3 h-3" />
@@ -645,132 +661,98 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
           MAIN LANE: Top Bar Contract + Pavilion + Dynamic Feed
          ======================================================== */}
       <div 
-        className={`w-full max-w-[720px] xl:max-w-[760px] flex flex-col ${currentTheme.bgMainLaneClass} min-h-screen relative border-x order-2 animate-in fade-in duration-300 shadow-[0_2px_16px_rgba(0,0,0,0.02)] z-10 transition-colors duration-300`}
+        className="w-full max-w-[700px] xl:max-w-[740px] flex flex-col bg-white dark:bg-[#111114] min-h-screen relative border-x border-zinc-200/80 dark:border-zinc-800/80 order-2 z-10 transition-colors duration-300"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
       >
-        {/* Sticky Top Bar Contract: 3 zones */}
-        <div className={`sticky top-0 z-40 ${currentTheme.bgHeaderClass} backdrop-blur-2xl border-b shrink-0 w-full overflow-hidden transition-colors duration-300`}>
+        {/* Sticky Top Bar */}
+        <div className="sticky top-0 z-40 bg-white/95 dark:bg-[#111114]/95 backdrop-blur-xl border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0 w-full transition-colors duration-300">
           
-          {/* Main Top Navigation Row */}
-          <div className="px-5 py-3.5 flex items-center justify-between gap-3">
-            {/* Zone 1: Logo and brand wordmark */}
-            <div className="flex items-center gap-2.5">
-              <svg 
-                xmlns="http://www.w3.org/2000/svg" 
-                viewBox="0 0 200 200" 
-                className="w-7 h-7 select-none shrink-0 drop-shadow-xs"
-              >
-                <defs>
-                  <radialGradient id="left-node-radial-comm" cx="32%" cy="32%" r="68%">
-                    <stop offset="0%" stopColor="#FFFFFF" />
-                    <stop offset="65%" stopColor="#E4E4E7" />
-                    <stop offset="100%" stopColor="#A1A1AA" />
-                  </radialGradient>
-                  <radialGradient id="right-node-radial-comm" cx="32%" cy="32%" r="68%">
-                    <stop offset="0%" stopColor="#FEF08A" />
-                    <stop offset="55%" stopColor="#EAB308" />
-                    <stop offset="100%" stopColor="#854D0E" />
-                  </radialGradient>
-                  <linearGradient id="connector-grad-comm" x1="0%" y1="100%" x2="100%" y2="0%">
-                    <stop offset="0%" stopColor="#E4E4E7" />
-                    <stop offset="25%" stopColor="#FFFFFF" />
-                    <stop offset="70%" stopColor="#FDE047" />
-                    <stop offset="100%" stopColor="#EAB308" />
-                  </linearGradient>
-                </defs>
-                <path d="M 60 140 Q 100 60 140 60" fill="none" stroke="url(#connector-grad-comm)" strokeWidth="18" strokeLinecap="round" />
-                <circle cx="60" cy="140" r="36" fill="url(#left-node-radial-comm)" />
-                <circle cx="140" cy="60" r="36" fill="url(#right-node-radial-comm)" />
-              </svg>
-              <h1 className="text-xl font-serif font-black tracking-tight text-zinc-950 dark:text-zinc-50 select-none">
-                connect<span className="text-amber-400">up</span>
+          <div className="px-5 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className="text-[19px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white select-none">
+                Community
               </h1>
+              <span className="hidden sm:inline text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
+              <span className="hidden sm:inline text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                Founder & investor dispatches
+              </span>
             </div>
 
-            {/* Zone 3: Primary Actions */}
-            <div className="flex items-center gap-2">
-              {/* Theme Picker Trigger */}
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setIsThemePickerOpen(true)}
-                className="px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-zinc-50/80 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-200 cursor-pointer active:scale-95 shadow-2xs"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 cursor-pointer"
                 title={`Change Community Theme (Current: ${currentTheme.name})`}
               >
                 <span 
-                  className="w-3 h-3 rounded-full border border-black/10 dark:border-white/10 shrink-0 shadow-2xs" 
-                  style={{ background: `linear-gradient(135deg, ${currentTheme.primaryHex}, ${currentTheme.secondaryHex})` }}
+                  className="w-2.5 h-2.5 rounded-full border border-black/10 dark:border-white/15 shrink-0" 
+                  style={{ backgroundColor: currentTheme.primaryHex }}
                 />
                 <Palette className="w-3.5 h-3.5 opacity-70" />
               </button>
             </div>
           </div>
 
-          {/* Navigation Modes Segmented Bar (Posts, Exchange, Circles, Town Hall, Milestones) */}
-          <div className="px-5 py-2 border-t border-zinc-100 dark:border-zinc-800/60 bg-zinc-50/60 dark:bg-zinc-900/40 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                onClick={() => setCommunityMode('dispatches')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                  communityMode === 'dispatches'
-                    ? 'text-white shadow-xs font-bold'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
-                }`}
-                style={communityMode === 'dispatches' ? {
-                  background: `linear-gradient(135deg, ${currentTheme.primaryHex}, ${currentTheme.secondaryHex})`
-                } : undefined}
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>Posts</span>
-              </button>
-
-              <button
-                onClick={() => setCommunityMode('townhall')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
-                  communityMode === 'townhall'
-                    ? 'text-white shadow-xs font-bold'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
-                }`}
-                style={communityMode === 'townhall' ? {
-                  background: `linear-gradient(135deg, ${currentTheme.primaryHex}, ${currentTheme.secondaryHex})`
-                } : undefined}
-              >
-                <Radio className="w-3.5 h-3.5" />
-                <span>Town Hall Boards</span>
-              </button>
-
+          {/* GSAP Gliding Mode & Sub-tab Bar */}
+          <div className="px-5 py-2 border-t border-zinc-200/60 dark:border-zinc-800/60 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
+            <div className="relative inline-flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 shrink-0">
+              <span
+                ref={modeIndicatorRef}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0.5 bottom-0.5 left-0 rounded-md bg-white dark:bg-zinc-800 shadow-xs opacity-0"
+              />
+              {([
+                { id: 'dispatches', label: 'Posts', icon: Compass },
+                { id: 'townhall', label: 'Town Hall Boards', icon: Radio },
+              ] as const).map((item) => {
+                const Icon = item.icon;
+                const isActive = communityMode === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    ref={(el) => { modeBtnRefs.current[item.id] = el; }}
+                    onClick={() => setCommunityMode(item.id)}
+                    className={`relative z-10 px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                      isActive ? 'text-zinc-950 dark:text-white' : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Sub-filtering if in Dispatches mode */}
             {communityMode === 'dispatches' && (
-              <div className="flex items-center gap-1 shrink-0 border-l border-zinc-200 dark:border-zinc-800 pl-2">
-                <button
-                  onClick={() => setFeedSubTab('for-you')}
-                  className={`px-2.5 py-1 text-xs rounded-lg transition-colors cursor-pointer ${
-                    feedSubTab === 'for-you' ? 'font-bold' : 'text-zinc-400 hover:text-zinc-700'
-                  }`}
-                  style={feedSubTab === 'for-you' ? { color: currentTheme.primaryHex } : undefined}
-                >
-                  All
-                </button>
-                <button
-                  onClick={() => setFeedSubTab('following')}
-                  className={`px-2.5 py-1 text-xs rounded-lg transition-colors cursor-pointer ${
-                    feedSubTab === 'following' ? 'font-bold' : 'text-zinc-400 hover:text-zinc-700'
-                  }`}
-                  style={feedSubTab === 'following' ? { color: currentTheme.primaryHex } : undefined}
-                >
-                  Following
-                </button>
-                <button
-                  onClick={() => setFeedSubTab('bookmarks')}
-                  className={`px-2.5 py-1 text-xs rounded-lg transition-colors cursor-pointer ${
-                    feedSubTab === 'bookmarks' ? 'font-bold' : 'text-zinc-400 hover:text-zinc-700'
-                  }`}
-                  style={feedSubTab === 'bookmarks' ? { color: currentTheme.primaryHex } : undefined}
-                >
-                  Saved
-                </button>
+              <div className="relative inline-flex items-center gap-1 shrink-0 pb-0.5">
+                <span
+                  ref={subTabIndicatorRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute bottom-0 left-0 h-[2px] rounded-full bg-[#EAB308] opacity-0"
+                />
+                {([
+                  { id: 'for-you', label: 'All' },
+                  { id: 'following', label: 'Following' },
+                  { id: 'bookmarks', label: 'Saved' },
+                ] as const).map((sub) => {
+                  const isActive = feedSubTab === sub.id;
+                  return (
+                    <button
+                      key={sub.id}
+                      ref={(el) => { subTabBtnRefs.current[sub.id] = el; }}
+                      onClick={() => setFeedSubTab(sub.id)}
+                      className={`px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        isActive
+                          ? 'text-zinc-950 dark:text-white'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -799,6 +781,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
           </div>
 
           {/* DYNAMIC MODE RENDERING */}
+          <div ref={modeContentRef}>
           <AnimatePresence mode="wait">
             {communityMode === 'exchange' && (
               <motion.div
@@ -863,13 +846,13 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                 transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               >
                 {/* Inline Quick Dispatch Composer */}
-              <div className={`p-5 border-b border-zinc-200/70 dark:border-zinc-800/80 ${currentTheme.bgComposerClass} transition-colors duration-300`}>
+              <div className="p-5 border-b border-zinc-200/70 dark:border-zinc-800/80 bg-[#FAFAFB]/70 dark:bg-[#0D0D10]/60 transition-colors duration-300">
                 <div className="flex gap-3">
-                  <div className="w-10 h-10 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden shrink-0 border border-zinc-200 dark:border-zinc-700">
+                  <div className="w-9 h-9 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden shrink-0 border border-zinc-200/80 dark:border-zinc-700">
                     {userProfile?.avatarUrl ? (
                       <img src={userProfile.avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center font-bold text-xs text-zinc-500">
+                      <div className="w-full h-full flex items-center justify-center font-semibold text-xs text-zinc-600 dark:text-zinc-300">
                         {userProfile?.name?.[0] || 'U'}
                       </div>
                     )}
@@ -882,7 +865,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                       value={quickPostContent}
                       onChange={(e) => setQuickPostContent(e.target.value)}
                       placeholder="Share a milestone, request an intro, or post an update..."
-                      className="w-full bg-transparent text-sm text-zinc-950 dark:text-white placeholder-zinc-400 focus:outline-none resize-none font-sans"
+                      className="w-full bg-transparent text-[14px] text-zinc-950 dark:text-white placeholder-zinc-400 focus:outline-none resize-none font-sans leading-relaxed"
                     />
 
                     {quickImagePreview && (
@@ -892,12 +875,12 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                           caption: quickPostContent ? (quickPostContent.length > 80 ? quickPostContent.substring(0, 80) + '...' : quickPostContent) : 'Attachment Preview',
                           author: userProfile?.name || 'Your Dispatch Draft'
                         })}
-                        className="group relative rounded-2xl overflow-hidden border border-zinc-200 dark:border-zinc-800 max-h-56 w-fit cursor-pointer"
+                        className="group relative rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 max-h-56 w-fit cursor-pointer"
                         title="Click picture to view wide"
                       >
                         <img src={quickImagePreview} alt="Preview" className="h-44 w-auto object-cover transition-transform duration-300 group-hover:scale-[1.02]" />
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
-                          <span className="opacity-0 group-hover:opacity-100 transition-opacity bg-black/80 text-white text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-md flex items-center gap-1 border border-white/20">
+                          <span className="opacity-0 group-hover:opacity-100 transition-opacity bg-black/80 text-white text-[11px] font-medium px-2.5 py-1 rounded-full backdrop-blur-md flex items-center gap-1 border border-white/20">
                             <Maximize2 className="w-3 h-3 text-amber-400" />
                             <span>View Wide</span>
                           </span>
@@ -916,7 +899,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between pt-2.5 border-t border-zinc-200/50 dark:border-zinc-800/50">
+                    <div className="flex items-center justify-between pt-2.5 border-t border-zinc-200/60 dark:border-zinc-800/60">
                       <div className="flex items-center gap-2">
                         <input
                           type="file"
@@ -928,21 +911,15 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                         <button
                           type="button"
                           onClick={() => quickFileInputRef.current?.click()}
-                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-all cursor-pointer font-medium text-xs active:scale-95"
+                          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white hover:bg-zinc-200/60 dark:hover:bg-zinc-800 transition-colors cursor-pointer font-medium text-xs active:scale-95"
                           title="Attach Photo"
                         >
-                          <ImageIcon className="w-4 h-4 text-amber-500 shrink-0" />
-                          <span className="text-xs font-semibold">{quickSelectedImage ? 'Photo Attached' : 'Photo'}</span>
+                          <ImageIcon className="w-4 h-4 text-[#EAB308] shrink-0" />
+                          <span>{quickSelectedImage ? 'Photo Attached' : 'Photo'}</span>
                         </button>
 
                         {selectedTag && (
-                          <span 
-                            className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg flex items-center gap-1 shrink-0"
-                            style={{ 
-                              color: currentTheme.primaryHex,
-                              backgroundColor: `${currentTheme.primaryHex}18`
-                            }}
-                          >
+                          <span className="text-xs font-mono font-medium px-2 py-1 rounded-md flex items-center gap-1 shrink-0 bg-[#EAB308]/15 text-zinc-900 dark:text-amber-300">
                             <span>#{selectedTag}</span>
                             <button 
                               onClick={() => setSelectedTag(null)}
@@ -958,17 +935,14 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                       <button
                         onClick={handleCreateQuickPost}
                         disabled={isQuickPosting || (!quickPostContent.trim() && !quickSelectedImage)}
-                        className="px-4 py-2 rounded-xl font-bold text-xs uppercase tracking-wider shadow-xs disabled:opacity-40 transition-all cursor-pointer active:scale-95 flex items-center gap-1.5 text-white"
-                        style={{ 
-                          background: `linear-gradient(135deg, ${currentTheme.primaryHex}, ${currentTheme.secondaryHex})` 
-                        }}
+                        className="px-4 py-1.5 rounded-lg font-semibold text-xs disabled:opacity-40 transition-colors cursor-pointer active:scale-95 flex items-center gap-1.5 bg-[#EAB308] hover:bg-amber-400 text-zinc-950"
                       >
                         {isQuickPosting ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
                           <>
                             <span>Post</span>
-                            <Send className="w-3 h-3 fill-current" />
+                            <Send className="w-3 h-3" />
                           </>
                         )}
                       </button>
@@ -979,25 +953,32 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
               {/* Loading State */}
               {loading && posts.length === 0 && (
-                <div className="flex items-center justify-center py-20 text-zinc-400">
-                  <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
+                <div className="divide-y divide-zinc-200/60 dark:divide-zinc-800/60">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="p-5 sm:p-6 flex gap-3.5 animate-pulse">
+                      <div className="w-10 h-10 rounded-full bg-zinc-200/70 dark:bg-zinc-800 shrink-0" />
+                      <div className="flex-1 space-y-2.5 pt-0.5">
+                        <div className="h-3 w-1/3 rounded bg-zinc-200/70 dark:bg-zinc-800" />
+                        <div className="h-3 w-full rounded bg-zinc-200/50 dark:bg-zinc-800/70" />
+                        <div className="h-3 w-4/5 rounded bg-zinc-200/50 dark:bg-zinc-800/70" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
-              {/* Timeline of Posts */}
-              <div className="divide-y divide-zinc-150 dark:divide-zinc-800/80">
+              {/* Timeline of Posts (GSAP ScrollTrigger.batch) */}
+              <div ref={feedListRef} className="divide-y divide-zinc-200/70 dark:divide-zinc-800/70">
                 {filteredPosts.length > 0 ? (
                   filteredPosts.map(post => {
                     const isLiked = !!post.isLiked;
                     const isBookmarked = !!bookmarked[post.id] || !!post.isBookmarked;
 
                     return (
-                      <motion.div
+                      <article
                         key={post.id}
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                        className={`p-5 sm:p-6 ${currentTheme.bgSurfaceHoverClass} transition-colors flex gap-4`}
+                        data-community-post
+                        className="p-5 sm:p-6 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/35 transition-colors flex gap-3.5"
                       >
                         {/* Left column: Avatar */}
                         <div className="flex flex-col items-center shrink-0">
@@ -1284,19 +1265,19 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                           </AnimatePresence>
 
                         </div>
-                      </motion.div>
+                      </article>
                     );
                   })
                 ) : (
-                  <div className="py-20 text-center space-y-3 px-4">
-                    <Compass className="w-10 h-10 text-zinc-400 mx-auto" />
-                    <h3 className="font-serif font-bold text-base text-zinc-900 dark:text-white">
+                  <div className="py-20 text-center space-y-2 px-4">
+                    <Compass className="w-8 h-8 text-zinc-400 mx-auto" strokeWidth={1.6} />
+                    <h3 className="font-semibold text-[15px] tracking-[-0.015em] text-zinc-900 dark:text-white">
                       {feedSubTab === 'bookmarks' ? 'No Saved Signals' : 'No Dispatches in View'}
                     </h3>
-                    <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+                    <p className="text-xs text-zinc-500 max-w-sm mx-auto leading-relaxed">
                       {feedSubTab === 'bookmarks'
                         ? 'Bookmark valuable lessons, warm leads, and milestone signals to review them here.'
-                        : 'Be the first to share an unvarnished lesson or request an intro from the fellowship!'}
+                        : 'Be the first to share an unvarnished lesson or request an intro from the fellowship.'}
                     </p>
                   </div>
                 )}
@@ -1304,6 +1285,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
 
         </div>
       </div>
@@ -1311,7 +1293,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
       {/* ========================================================
           RIGHT SIDEBAR: Community Spotlight & Strategic Puzzles
          ======================================================== */}
-      <div className="hidden lg:flex flex-col w-[360px] xl:w-[400px] shrink-0 sticky top-4 self-start h-fit max-h-[calc(100vh-32px)] py-4 px-2 overflow-y-auto no-scrollbar order-3 space-y-4 z-30">
+      <div className="hidden lg:flex flex-col w-[320px] xl:w-[360px] shrink-0 sticky top-5 self-start h-fit max-h-[calc(100vh-40px)] overflow-y-auto no-scrollbar order-3 space-y-4 z-30">
         
         {/* Spotlight Component */}
         <CommunitySpotlight 
@@ -1344,11 +1326,11 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
       {/* Add Topic Modal */}
       {showAddTopicModal && (
-        <div className="fixed inset-0 z-[120] bg-zinc-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[120] bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="fixed inset-0" onClick={() => setShowAddTopicModal(false)} />
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl p-6 w-full max-w-md shadow-2xl border border-zinc-200 dark:border-zinc-800 relative z-10 space-y-4">
+          <div className="bg-white dark:bg-[#111114] rounded-2xl p-6 w-full max-w-md shadow-xl border border-zinc-200 dark:border-zinc-800 relative z-10 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-serif font-bold text-lg text-zinc-950 dark:text-white">
+              <h3 className="font-semibold tracking-[-0.02em] text-base text-zinc-950 dark:text-white">
                 Add Discussion Topic
               </h3>
               <button

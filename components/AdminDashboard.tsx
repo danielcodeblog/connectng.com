@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import gsap from 'gsap';
+import { glideIndicator, runCountUp, runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
 import { 
   Users, ShieldCheck, DollarSign, AlertTriangle, TrendingUp, Search, 
   Filter, Plus, CheckCircle, XCircle, MoreVertical, Download, RefreshCw, 
@@ -232,6 +234,12 @@ const ActivityChartTooltip: React.FC<ActivityTooltipProps> = ({ active, payload,
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onNavigateHome }) => {
   const [activeTab, setActiveTab] = useState<'dashboards' | 'users' | 'subscriptions' | 'reports' | 'townhall' | 'blogs' | 'logs' | 'settings'>('dashboards');
+  const mainViewportRef = useRef<HTMLElement>(null);
+  const kpiUsersRef = useRef<HTMLDivElement>(null);
+  const kpiMrrRef = useRef<HTMLDivElement>(null);
+  const mobileTabIndicatorRef = useRef<HTMLSpanElement>(null);
+  const mobileTabBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const mobileTabMountedRef = useRef(false);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [subscriptions, setSubscriptions] = useState<AdminSubscription[]>([]);
   const [reports, setReports] = useState<AdminReport[]>([]);
@@ -1524,8 +1532,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     }
   };
 
+  useEffect(() => {
+    const mobileBtn = mobileTabBtnRefs.current[activeTab];
+    glideIndicator(mobileTabIndicatorRef.current, mobileBtn, 'x', !mobileTabMountedRef.current);
+    mobileTabMountedRef.current = true;
+
+    const viewport = mainViewportRef.current;
+    if (!viewport) return;
+    const ctx = gsap.context(() => {
+      runPanelSwap(viewport, { y: 8, duration: 0.26 });
+      if (activeTab === 'dashboards') {
+        runStaggerEntrance(viewport, '[data-admin-kpi], [data-admin-bento]', {
+          y: 12,
+          duration: 0.38,
+          stagger: 0.045,
+        });
+      }
+    }, viewport);
+    return () => ctx.revert();
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'dashboards') return;
+    const ctx = gsap.context(() => {
+      if (kpiUsersRef.current) {
+        runCountUp(kpiUsersRef.current, users.length, (v) => Math.round(v).toLocaleString(), 0.55);
+      }
+      if (kpiMrrRef.current) {
+        runCountUp(kpiMrrRef.current, subMetrics.mrr, (v) => `$${Math.round(v).toLocaleString()}`, 0.65);
+      }
+    }, mainViewportRef);
+    return () => ctx.revert();
+  }, [activeTab, users.length, subMetrics.mrr]);
+
   return (
-    <div className="h-[100dvh] w-full bg-[#f4f7fc] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans transition-colors duration-300 overflow-hidden">
+    <div className="h-[100dvh] w-full bg-[#F7F7F8] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans transition-colors duration-300 overflow-hidden">
       
       {/* SaaS-Grade Floating Toast Notification */}
       <AnimatePresence>
@@ -1637,25 +1678,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
       <div className="flex-1 flex overflow-hidden">
         
         {/* EXECUTIVE ENTERPRISE SIDEBAR */}
-        <aside className="w-60 bg-white dark:bg-[#0B0B0E] border-r border-zinc-200 dark:border-zinc-800 hidden md:flex flex-col justify-between shrink-0 select-none transition-all duration-200 relative z-20">
+        <aside className="w-[248px] bg-white dark:bg-[#0B0B0E] border-r border-zinc-200/80 dark:border-zinc-800/80 hidden md:flex flex-col justify-between shrink-0 select-none transition-colors duration-200 relative z-20">
           
           <div className="flex flex-col">
             {/* Workspace Header */}
-            <div className="px-4 py-3.5">
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2 select-none">
+            <div className="px-5 py-4 border-b border-zinc-200/60 dark:border-zinc-800/60">
+              <div className="flex items-center justify-between gap-2 select-none">
+                <div className="flex items-center gap-2">
                   <ConnectUpIcon className="w-5 h-5" />
-                  <span className="font-display font-black text-lg tracking-tight text-zinc-900 dark:text-white">
-                    connect<span className="text-amber-400">up</span>
+                  <span className="font-bold text-[17px] tracking-[-0.03em] text-zinc-950 dark:text-white">
+                    connect<span className="text-[#EAB308]">up</span>
                   </span>
                 </div>
+                <span className="text-[10px] font-mono uppercase tracking-[0.06em] text-zinc-400">
+                  Admin
+                </span>
               </div>
             </div>
 
             {/* Navigation Groups */}
-            <div className="p-2.5 space-y-4">
+            <div className="p-3 space-y-5">
               <div>
-                <div className="px-2.5 pb-1 text-[9px] font-mono uppercase tracking-wider text-zinc-400">
+                <div className="px-2.5 pb-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500">
                   Management
                 </div>
                 <nav className="space-y-0.5">
@@ -1673,21 +1717,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       <button
                         key={tab.id}
                         onClick={() => setActiveTab(tab.id as any)}
-                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                           isActive 
-                            ? 'bg-[#FACC15] text-zinc-950 font-bold shadow-xs' 
-                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
+                            ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50 font-medium'
                         }`}
                       >
-                        <div className="flex items-center gap-2">
-                          <Icon size={15} className={isActive ? 'text-zinc-950' : 'text-zinc-400'} />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'}`} strokeWidth={isActive ? 2.1 : 1.75} />
                           <span className="truncate">{tab.label}</span>
                         </div>
                         {tab.count !== null && tab.count > 0 && (
-                          <span className={`text-[9px] font-mono tabular-nums px-1.5 py-0.2 rounded ${
+                          <span className={`text-[11px] font-mono tabular-nums ${
                             isActive
-                              ? 'bg-zinc-950 text-white font-bold'
-                              : 'text-zinc-500 bg-zinc-100 dark:bg-zinc-800'
+                              ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                              : 'text-zinc-400 dark:text-zinc-500'
                           }`}>
                             {tab.count}
                           </span>
@@ -1699,7 +1743,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               </div>
 
               <div>
-                <div className="px-2.5 pb-1 text-[9px] font-mono uppercase tracking-wider text-zinc-400">
+                <div className="px-2.5 pb-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500">
                   System
                 </div>
                 <nav className="space-y-0.5">
@@ -1713,13 +1757,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       <button
                         key={tab.id}
                         onClick={() => setActiveTab(tab.id as any)}
-                        className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                           isActive 
-                            ? 'bg-[#FACC15] text-zinc-950 font-bold shadow-xs' 
-                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
+                            ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50 font-medium'
                         }`}
                       >
-                        <Icon size={15} className={isActive ? 'text-zinc-950' : 'text-zinc-400'} />
+                        <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'}`} strokeWidth={isActive ? 2.1 : 1.75} />
                         <span className="truncate">{tab.label}</span>
                       </button>
                     );
@@ -1755,38 +1799,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
         <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar scroll-smooth overscroll-contain">
           
           {/* SAAS TOP BAR CONTRACT */}
-          <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0B0E]/95 backdrop-blur-xl border-b border-zinc-200/90 dark:border-zinc-800/90 w-full shrink-0 shadow-xs">
-            <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2 sm:py-3 flex items-center justify-between gap-2 sm:gap-4 transition-all duration-200">
+          <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0B0E]/95 backdrop-blur-xl border-b border-zinc-200/80 dark:border-zinc-800/80 w-full shrink-0">
+            <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3 sm:gap-4 transition-colors duration-200">
             
             {/* Zone 1: Contextual Breadcrumb */}
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-500 flex items-center justify-center shrink-0">
-                  {activeTab === 'dashboards' ? <LayoutGrid size={16} /> :
-                   activeTab === 'users' ? <Users size={16} /> :
-                   activeTab === 'subscriptions' ? <Receipt size={16} /> :
-                   activeTab === 'reports' ? <ShieldAlert size={16} /> :
-                   activeTab === 'townhall' ? <Radio size={16} /> :
-                   activeTab === 'blogs' ? <FileText size={16} /> :
-                   activeTab === 'logs' ? <Clock size={16} /> :
-                   <Settings size={16} />}
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs min-w-0">
-                    <span className="text-zinc-400 font-medium hidden sm:inline">Admin</span>
-                    <span className="text-zinc-300 dark:text-zinc-700 hidden sm:inline">/</span>
-                    <span className="text-zinc-950 dark:text-zinc-100 font-bold text-xs sm:text-sm tracking-tight capitalize truncate">
-                      {activeTab === 'dashboards' ? 'Overview' :
-                       activeTab === 'subscriptions' ? 'Transactions' :
-                       activeTab === 'users' ? 'Users' :
-                       activeTab === 'reports' ? 'Safety' :
-                       activeTab === 'townhall' ? 'Town Hall' :
-                       activeTab === 'blogs' ? 'Editorial' :
-                       activeTab === 'logs' ? 'Audit Logs' : 'Settings'}
-                    </span>
-                  </div>
-                </div>
-              </div>
+            <div className="flex items-center gap-2 text-[13px] min-w-0">
+              <span className="text-zinc-400 dark:text-zinc-500 font-medium hidden sm:inline">Admin</span>
+              <span className="text-zinc-300 dark:text-zinc-700 hidden sm:inline">/</span>
+              <h1 className="text-zinc-950 dark:text-zinc-100 font-semibold text-sm tracking-[-0.015em] capitalize truncate">
+                {activeTab === 'dashboards' ? 'Overview' :
+                 activeTab === 'subscriptions' ? 'Transactions' :
+                 activeTab === 'users' ? 'Users' :
+                 activeTab === 'reports' ? 'Safety' :
+                 activeTab === 'townhall' ? 'Town Hall' :
+                 activeTab === 'blogs' ? 'Editorial' :
+                 activeTab === 'logs' ? 'Audit Logs' : 'Settings'}
+              </h1>
             </div>
 
             {/* Zone 2: Search with hotkey decoration & clear button */}
@@ -2048,18 +2076,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               return (
                 <button
                   key={tab.id}
+                  ref={(el) => { mobileTabBtnRefs.current[tab.id] = el; }}
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                  className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-xs whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                     isActive
-                      ? 'bg-[#FACC15] text-zinc-950 font-bold shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      ? 'bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium'
                   }`}
                 >
-                  <Icon size={14} />
+                  <Icon size={14} className={isActive ? 'text-amber-600 dark:text-[#EAB308]' : ''} />
                   <span>{tab.label}</span>
                   {tab.count !== null && tab.count > 0 && (
-                    <span className={`text-[10px] font-mono px-1 rounded ${
-                      isActive ? 'bg-zinc-950 text-white font-bold' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500'
+                    <span className={`text-[10px] font-mono tabular-nums ${
+                      isActive ? 'text-amber-700 dark:text-amber-400 font-semibold' : 'text-zinc-400'
                     }`}>
                       {tab.count}
                     </span>
@@ -2067,71 +2096,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </button>
               );
             })}
+            <span ref={mobileTabIndicatorRef} aria-hidden="true" className="hidden" />
           </div>
 
-          {/* TAB CONTENT VIEWPORT - COMPACT DASHBOARD */}
-          <main className="flex-1 p-3 sm:p-5 pb-24 sm:pb-20 space-y-3.5 sm:space-y-4 max-w-7xl w-full mx-auto transition-all duration-200">
+          {/* TAB CONTENT VIEWPORT - MODERN EXECUTIVE DASHBOARD */}
+          <main ref={mainViewportRef} className="flex-1 p-4 sm:p-6 pb-24 sm:pb-20 space-y-5 max-w-7xl w-full mx-auto transition-colors duration-200">
             
             {/* TAB 1: OVERVIEW & BENTO METRICS */}
             {activeTab === 'dashboards' && (
-              <div className="space-y-3.5 sm:space-y-4">
+              <div className="space-y-4 sm:space-y-5">
                 
                 {/* Executive KPI Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                   
                   {/* Metric 1: Total Users */}
-                  <div className="p-3.5 sm:p-4 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
-                    <div className="flex items-center justify-between text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mb-1.5">
+                  <div data-admin-kpi className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl transition-colors hover:border-zinc-300 dark:hover:border-zinc-700">
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
                       <span className="truncate font-medium">Total Users</span>
-                      <UsersKpiGlyph className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
+                      <UsersKpiGlyph className="w-4 h-4 text-zinc-400 shrink-0" />
                     </div>
-                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white">
-                      {users.length}
+                    <div ref={kpiUsersRef} className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] font-mono tabular-nums text-zinc-950 dark:text-white leading-none">
+                      {users.length.toLocaleString()}
                     </div>
-                    <div className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                    <div className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
                       <span className="text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums">+14%</span>
                       <span>vs last month</span>
                     </div>
                   </div>
 
                   {/* Metric 2: MRR */}
-                  <div className="p-3.5 sm:p-4 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
-                    <div className="flex items-center justify-between text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mb-1.5">
+                  <div data-admin-kpi className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl transition-colors hover:border-zinc-300 dark:hover:border-zinc-700">
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
                       <span className="truncate font-medium">Monthly Revenue</span>
-                      <RevenueKpiGlyph className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
+                      <RevenueKpiGlyph className="w-4 h-4 text-zinc-400 shrink-0" />
                     </div>
-                    <div className="text-lg sm:text-xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate">
+                    <div ref={kpiMrrRef} className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] font-mono tabular-nums text-zinc-950 dark:text-white leading-none truncate">
                       ${subMetrics.mrr.toLocaleString()}
                     </div>
-                    <div className="mt-1 text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                    <div className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                       <span className="font-mono tabular-nums text-zinc-700 dark:text-zinc-300 font-medium">ARR ~${subMetrics.arr.toLocaleString()}</span>
                       <span>·</span>
                       <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400 font-semibold">{proSubscribersCount} Pro</span>
                     </div>
                   </div>
 
-                  {/* Metric 4: Moderation Health */}
-                  <div className="p-3.5 sm:p-4 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
-                    <div className="flex items-center justify-between text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mb-1.5">
+                  {/* Metric 3: Moderation Health */}
+                  <div data-admin-kpi className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl transition-colors hover:border-zinc-300 dark:hover:border-zinc-700">
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
                       <span className="truncate font-medium">Pending Reports</span>
-                      <ModerationKpiGlyph className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
+                      <ModerationKpiGlyph className="w-4 h-4 text-zinc-400 shrink-0" />
                     </div>
-                    <div className="text-base sm:text-xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate">
+                    <div className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] font-mono tabular-nums text-zinc-950 dark:text-white leading-none truncate">
                       {reports.filter(r => r.status === 'pending').length === 0 ? 'All clear' : `${reports.filter(r => r.status === 'pending').length} Pending`}
                     </div>
-                    <div className="mt-1 text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                      <span className="truncate">{reports.length} total reports</span>
+                    <div className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${reports.filter(r => r.status === 'pending').length === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                      <span className="truncate font-mono tabular-nums">{reports.length} total reports</span>
                     </div>
                   </div>
 
                 </div>
 
                 {/* Primary Activity Chart & Location Breakdown */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                   
                   {/* Chart View (2 cols) */}
-                  <div className="p-4 sm:p-5 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs lg:col-span-2 flex flex-col justify-between">
+                  <div data-admin-bento className="p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl lg:col-span-2 flex flex-col justify-between">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <TelemetryHeaderGlyph className="w-6 h-6 text-zinc-700 dark:text-zinc-300 shrink-0" />
@@ -2483,7 +2513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
 
                   {/* Demographic & Geographic Breakdown */}
-                  <div className="p-4 sm:p-5 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs flex flex-col justify-between space-y-4">
+                  <div data-admin-bento className="p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl flex flex-col justify-between space-y-4">
                     <div>
                       <h2 className="text-sm font-bold text-zinc-950 dark:text-white">User Breakdown</h2>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">Roles and active community distribution</p>
@@ -2524,7 +2554,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mb-4">
                   
                   {/* WIDGET 1: RECENT TRANSACTIONS */}
-                  <div className="bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs overflow-hidden flex flex-col justify-between">
+                  <div data-admin-bento className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden flex flex-col justify-between">
                     <div>
                       {/* Header */}
                       <div className="px-3.5 py-2.5 border-b border-zinc-150 dark:border-zinc-800/80 flex items-center justify-between">
@@ -2618,7 +2648,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
 
                   {/* WIDGET 2: RECENT AUDIT & SYSTEM LOGS */}
-                  <div className="bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs overflow-hidden flex flex-col justify-between">
+                  <div data-admin-bento className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden flex flex-col justify-between">
                     <div>
                       {/* Header */}
                       <div className="px-3.5 py-2.5 border-b border-zinc-150 dark:border-zinc-800/80 flex items-center justify-between">
@@ -2995,19 +3025,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
                 {/* Metrics */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-                  <div className="p-3.5 sm:p-5 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
+                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
                     <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Total Settled</span>
                     <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate block">{formatCurrency(subMetrics.totalRevenue, subMetrics.primaryCurrency)}</span>
                   </div>
-                  <div className="p-3.5 sm:p-5 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
+                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
                     <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Monthly Recurring</span>
                     <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 truncate block">{formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)}</span>
                   </div>
-                  <div className="p-3.5 sm:p-5 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
+                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
                     <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Transactions</span>
                     <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white block">{subscriptions.length}</span>
                   </div>
-                  <div className="p-3.5 sm:p-5 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
+                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
                     <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Active Pro</span>
                     <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-amber-500 block">{proSubscribersCount}</span>
                   </div>
@@ -3344,7 +3374,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   {filteredReports.map(r => (
                     <div 
                       key={r.id}
-                      className="p-3.5 sm:p-4 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                      className="p-4 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
                     >
                       <div className="flex items-start gap-3 sm:gap-4 min-w-0">
                         {r.videoUrl ? (
@@ -3449,7 +3479,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </div>
 
                 {/* Filter and Search Bar */}
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 sm:p-4 bg-white dark:bg-[#121215] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl shadow-xs">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 sm:p-4 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
                   <div className="relative flex-1 sm:max-w-sm">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
                     <input

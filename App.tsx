@@ -1643,7 +1643,7 @@ const App = () => {
                       : 'Subscribe Monthly ($5/mo)',
                   onSuccess: (reference: any) => handlePaystackSuccess(reference, 'monthly'),
                   onClose: () => setIsProcessing(false),
-                  className: `w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all border ${
+                  className: `w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all border whitespace-nowrap ${
                     isCurrentMonthlyActive
                       ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 border-transparent cursor-not-allowed'
                       : 'bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 border-zinc-950 dark:border-zinc-100 active:scale-[0.98] cursor-pointer shadow-xs flex items-center justify-center gap-2'
@@ -1671,7 +1671,7 @@ const App = () => {
                       : 'Subscribe for 1 Year ($29/yr)',
                   onSuccess: (reference: any) => handlePaystackSuccess(reference, 'yearly'),
                   onClose: () => setIsProcessing(false),
-                  className: `w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all border ${
+                  className: `w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all border whitespace-nowrap ${
                     isCurrentYearlyActive
                       ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 border-transparent cursor-not-allowed'
                       : 'bg-[#EAB308] hover:bg-amber-400 text-zinc-950 border-[#EAB308] active:scale-[0.98] cursor-pointer shadow-xs flex items-center justify-center gap-2'

@@ -1,5 +1,18 @@
 import React from 'react';
-import { Lock, ArrowRight, Users, MessageSquare, Radio, Sparkles, Loader2, ArrowLeft } from 'lucide-react';
+import {
+  Lock,
+  ArrowRight,
+  Loader2,
+  ArrowLeft,
+  Hash,
+  Compass,
+  Radio,
+  Heart,
+  MessageCircle,
+  Bookmark,
+  ShieldCheck,
+  TrendingUp,
+} from 'lucide-react';
 
 interface ProCommunityGateProps {
   onUpgradeToPro?: () => void;
@@ -9,6 +22,60 @@ interface ProCommunityGateProps {
   onBackToDashboard?: () => void;
 }
 
+const PREVIEW_TOPICS = [
+  { name: 'Fundraising', count: 48 },
+  { name: 'ProductLaunch', count: 31 },
+  { name: 'WarmIntros', count: 24 },
+  { name: 'EnterpriseAI', count: 19 },
+  { name: 'UnitEconomics', count: 15 },
+];
+
+const PREVIEW_POSTS = [
+  {
+    id: 'p1',
+    initials: 'MK',
+    author: 'Maya K.',
+    role: 'Founder · Seed',
+    time: '2h',
+    tag: '#Fundraising',
+    lines: [
+      'Closed our first institutional lead check after simplifying our metrics slide down to net dollar retention and payback window.',
+      'Happy to share the 9-slide teardown with anyone preparing for Q1 partner meetings.',
+    ],
+    likes: 42,
+    comments: 14,
+    hasImage: true,
+  },
+  {
+    id: 'p2',
+    initials: 'DR',
+    author: 'Devon R.',
+    role: 'Angel Investor',
+    time: '5h',
+    tag: '#WarmIntros',
+    lines: [
+      'Reviewing B2B workflow automation and fintech infrastructure decks this week. Looking for technical founding teams with early design partners.',
+    ],
+    likes: 31,
+    comments: 19,
+    hasImage: false,
+  },
+  {
+    id: 'p3',
+    initials: 'SL',
+    author: 'Sora L.',
+    role: 'Founder · Series A',
+    time: '9h',
+    tag: '#UnitEconomics',
+    lines: [
+      'Moved enterprise onboarding from 3 weeks down to 4 days by automating workspace provisioning directly after contract signature.',
+    ],
+    likes: 27,
+    comments: 8,
+    hasImage: false,
+  },
+];
+
 export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
   onUpgradeToPro,
   onStartFreeTrial,
@@ -17,107 +84,255 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
   onBackToDashboard,
 }) => {
   return (
-    <div className="min-h-[calc(100vh-4rem)] w-full bg-white dark:bg-[#0B0B0E] flex items-center justify-center px-5 py-12 sm:py-16">
-      <div className="w-full max-w-[780px] rounded-3xl border border-zinc-200/80 dark:border-zinc-800/90 bg-[#FAFAFB] dark:bg-[#121216] p-6 sm:p-10 space-y-8 shadow-[0_12px_40px_rgba(0,0,0,0.04)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.35)]">
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="inline-flex items-center gap-2 text-xs font-mono font-medium text-amber-600 dark:text-[#EAB308]">
-              <Lock size={14} className="shrink-0" />
-              <span>Pro Membership Required</span>
+    <div className="relative min-h-[calc(100vh-4rem)] w-full overflow-hidden bg-[#F7F7F8] dark:bg-[#09090B]">
+      {/* Blurred Community Layout Backdrop */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none blur-[7px] sm:blur-[8px] scale-[1.015] opacity-85 dark:opacity-75 transition-none"
+      >
+        <div className="flex justify-center items-start w-full max-w-full min-h-screen gap-x-6 lg:gap-x-8 px-0 sm:px-4">
+          {/* Left Sidebar Mirror: The Collective & Topics */}
+          <aside className="hidden lg:flex flex-col w-[264px] xl:w-[280px] shrink-0 pt-5 space-y-4">
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono uppercase tracking-[0.06em] font-medium text-zinc-500 dark:text-zinc-400">
+                  The Collective
+                </span>
+                <ShieldCheck className="w-3.5 h-3.5 text-[#EAB308]" />
+              </div>
+              <h3 className="font-semibold text-[16px] text-zinc-950 dark:text-white leading-snug">
+                ConnectUp Fellowship
+              </h3>
+              <p className="text-[12.5px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                A high-conviction alliance of founders, angels, and operators building together.
+              </p>
+              <div className="w-full py-2 px-3 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 text-zinc-900 dark:text-zinc-100 text-xs font-medium text-center">
+                Founder Covenant
+              </div>
             </div>
 
-            {onBackToDashboard && (
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-2.5">
+              <div className="flex items-center gap-1.5 px-1">
+                <Hash className="w-3.5 h-3.5 text-zinc-400" />
+                <h4 className="font-semibold text-xs uppercase tracking-[0.06em] text-zinc-500 dark:text-zinc-400">
+                  Topics
+                </h4>
+              </div>
+              <div className="space-y-1">
+                <div className="w-full px-2.5 py-2 rounded-lg text-[13px] bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950 font-medium flex items-center justify-between">
+                  <span>All Topics</span>
+                  <span className="text-[11px] font-mono tabular-nums opacity-70">137</span>
+                </div>
+                {PREVIEW_TOPICS.map((topic) => (
+                  <div
+                    key={topic.name}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[13px] text-zinc-600 dark:text-zinc-400 flex items-center justify-between"
+                  >
+                    <span>#{topic.name}</span>
+                    <span className="text-[11px] font-mono tabular-nums opacity-60">{topic.count}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
+
+          {/* Center Feed Mirror */}
+          <div className="w-full max-w-[700px] xl:max-w-[740px] flex flex-col bg-white dark:bg-[#111114] min-h-screen border-x border-zinc-200/80 dark:border-zinc-800/80">
+            {/* Top Header */}
+            <div className="border-b border-zinc-200/80 dark:border-zinc-800/80">
+              <div className="px-5 py-3 flex items-center justify-between">
+                <div className="text-[19px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white">
+                  Community
+                </div>
+              </div>
+              <div className="px-5 py-2 border-t border-zinc-200/60 dark:border-zinc-800/60 flex items-center justify-between gap-3">
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800">
+                  <div className="px-3 py-1 rounded-md text-xs font-medium bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white flex items-center gap-1.5">
+                    <Compass className="w-3.5 h-3.5" />
+                    <span>Posts</span>
+                  </div>
+                  <div className="px-3 py-1 rounded-md text-xs font-medium text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>Town Hall Boards</span>
+                  </div>
+                </div>
+
+                <div className="hidden sm:flex items-center gap-3 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                  <span className="text-zinc-950 dark:text-white">All</span>
+                  <span>Following</span>
+                  <span>Saved</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Composer Mirror */}
+            <div className="p-5 border-b border-zinc-200/70 dark:border-zinc-800/80 bg-[#FAFAFB]/70 dark:bg-[#0D0D10]/60">
+              <div className="flex gap-3">
+                <div className="w-9 h-9 rounded-full bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+                <div className="flex-1 space-y-3">
+                  <div className="h-10 rounded-lg bg-zinc-100/80 dark:bg-zinc-900/70 border border-zinc-200/60 dark:border-zinc-800/70" />
+                  <div className="flex justify-end">
+                    <div className="h-8 w-24 rounded-lg bg-[#EAB308]/80" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Blurred Community Feed Cards */}
+            <div className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80">
+              {PREVIEW_POSTS.map((post) => (
+                <article key={post.id} className="p-5 space-y-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center text-xs font-bold text-zinc-700 dark:text-zinc-200">
+                        {post.initials}
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-semibold text-zinc-950 dark:text-white">{post.author}</span>
+                          <span className="text-zinc-400">·</span>
+                          <span className="text-zinc-500 dark:text-zinc-400">{post.role}</span>
+                        </div>
+                        <div className="text-[11px] font-mono text-zinc-400">
+                          {post.time} · {post.tag}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 text-[14px] text-zinc-800 dark:text-zinc-200 leading-relaxed">
+                    {post.lines.map((line, idx) => (
+                      <p key={idx}>{line}</p>
+                    ))}
+                  </div>
+
+                  {post.hasImage && (
+                    <div className="h-44 rounded-xl bg-gradient-to-br from-zinc-200/90 via-amber-100/60 to-zinc-300/80 dark:from-zinc-800 dark:via-zinc-800/80 dark:to-amber-950/30 border border-zinc-200/80 dark:border-zinc-800" />
+                  )}
+
+                  <div className="flex items-center gap-6 pt-1 text-xs text-zinc-400 font-mono tabular-nums">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5" />
+                      {post.likes}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      {post.comments}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Bookmark className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+
+          {/* Right Sidebar Mirror: Community Spotlight */}
+          <aside className="hidden lg:flex flex-col w-[320px] xl:w-[360px] shrink-0 pt-5 space-y-4">
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-mono uppercase tracking-[0.06em] font-medium text-zinc-500 dark:text-zinc-400">
+                  Community Spotlight
+                </span>
+                <TrendingUp className="w-3.5 h-3.5 text-[#EAB308]" />
+              </div>
+              <div className="space-y-3">
+                <div className="text-sm font-semibold text-zinc-950 dark:text-white">
+                  Daily Founder Provocation
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  What single customer insight changed your product roadmap this quarter?
+                </p>
+                <div className="h-20 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800" />
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-3">
+              <div className="text-xs font-semibold text-zinc-950 dark:text-white">
+                Active Fellows Online
+              </div>
+              <div className="space-y-2.5">
+                {['Amina T. · Fintech', 'Lucas V. · Climate', 'Nadia P. · SaaS'].map((member) => (
+                  <div key={member} className="flex items-center gap-3">
+                    <div className="w-8 h-8 rounded-full bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+                    <div className="text-xs text-zinc-700 dark:text-zinc-300 font-medium">{member}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      {/* Subtle Frost Scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-white/40 dark:bg-[#09090B]/55 backdrop-blur-[2px]"
+      />
+
+      {/* Centered Pro Unlock Prompt Overlay */}
+      <div className="relative z-10 min-h-[calc(100vh-4rem)] w-full flex items-center justify-center px-5 py-12">
+        <div className="w-full max-w-[520px] rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl p-6 sm:p-8 space-y-6 shadow-[0_24px_64px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="inline-flex items-center gap-2 text-xs font-mono font-medium text-amber-700 dark:text-[#EAB308]">
+                <Lock size={14} className="shrink-0" />
+                <span>Pro Members Only</span>
+              </div>
+
+              {onBackToDashboard && (
+                <button
+                  type="button"
+                  onClick={onBackToDashboard}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Dashboard</span>
+                </button>
+              )}
+            </div>
+
+            <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-zinc-950 dark:text-white leading-snug [text-wrap:balance]">
+              Unlock the ConnectUp Community
+            </h1>
+
+            <p className="text-[13.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
+              Read and publish founder dispatches, join live Town Hall boards, and message verified members directly with Pro Connect.
+            </p>
+          </div>
+
+          <div className="pt-4 border-t border-zinc-200/80 dark:border-zinc-800/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            {onUpgradeToPro && (
               <button
                 type="button"
-                onClick={onBackToDashboard}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={onUpgradeToPro}
+                disabled={isProcessing}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
               >
-                <ArrowLeft size={14} />
-                <span>Dashboard</span>
+                <span>Upgrade to Pro ($5/mo or $29/yr)</span>
+                <ArrowRight size={14} />
+              </button>
+            )}
+
+            {!hasUsedTrial && onStartFreeTrial && (
+              <button
+                type="button"
+                onClick={onStartFreeTrial}
+                disabled={isProcessing}
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#191920] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-950 dark:text-white font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Activating...</span>
+                  </>
+                ) : (
+                  <span>Start 7-Day Free Trial</span>
+                )}
               </button>
             )}
           </div>
-
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-zinc-950 dark:text-white leading-tight">
-            ConnectUp Community is exclusive to Pro members
-          </h1>
-
-          <p className="text-sm sm:text-[15px] text-zinc-600 dark:text-zinc-400 leading-relaxed max-w-2xl">
-            Upgrade to Pro Connect to read and publish dispatches, join live Town Hall boards, and connect directly with verified founders and investors across the ecosystem.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-          <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#17171D] p-5 space-y-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-amber-600 dark:text-[#EAB308] flex items-center justify-center">
-              <MessageSquare size={17} />
-            </div>
-            <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Founder &amp; Investor Posts
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-              Share traction updates, ask tactical questions, and reply to member dispatches.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#17171D] p-5 space-y-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-amber-600 dark:text-[#EAB308] flex items-center justify-center">
-              <Radio size={17} />
-            </div>
-            <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Town Hall Boards
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-              Join structured Q&amp;A boards and topic channels hosted for active members.
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-[#17171D] p-5 space-y-2.5">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-amber-600 dark:text-[#EAB308] flex items-center justify-center">
-              <Users size={17} />
-            </div>
-            <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              Direct Member Intros
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-              Follow peers, bookmark discussions, and start direct threads from any post.
-            </p>
-          </div>
-        </div>
-
-        <div className="pt-4 border-t border-zinc-200/80 dark:border-zinc-800 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-          {onUpgradeToPro && (
-            <button
-              type="button"
-              onClick={onUpgradeToPro}
-              disabled={isProcessing}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
-            >
-              <span>Upgrade to Pro ($5/mo or $29/yr)</span>
-              <ArrowRight size={15} />
-            </button>
-          )}
-
-          {!hasUsedTrial && onStartFreeTrial && (
-            <button
-              type="button"
-              onClick={onStartFreeTrial}
-              disabled={isProcessing}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#18181F] hover:border-[#EAB308] text-zinc-950 dark:text-white font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
-            >
-              {isProcessing ? (
-                <>
-                  <Loader2 size={15} className="animate-spin" />
-                  <span>Activating Trial...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles size={15} className="text-[#EAB308]" />
-                  <span>Start 7-Day Free Trial</span>
-                </>
-              )}
-            </button>
-          )}
         </div>
       </div>
     </div>

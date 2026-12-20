@@ -1797,7 +1797,11 @@ const App = () => {
     }, 100);
   };
 
-  const isLockedView = appState === 'MAIN_APP' && (currentView === 'home' || currentView === 'messages');
+  const isLockedView =
+    appState === 'MAIN_APP' &&
+    (currentView === 'home' ||
+      currentView === 'messages' ||
+      ((currentView === 'community' || currentView === 'bookmarks') && !isProCommunityMember));
 
   return (
     <div className={`bg-white dark:bg-[#0D0D0F] flex selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 ${appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT' || appState === 'ABOUT' ? 'min-h-screen' : isLockedView ? 'h-[100dvh] w-full overflow-hidden overscroll-none' : 'min-h-screen w-full relative'} relative transition-colors duration-200 font-sans`}>
@@ -1939,7 +1943,7 @@ const App = () => {
               </div>
             )}
 
-            <main className={`flex-1 min-h-0 flex flex-col pt-0 ${currentView === 'admin' ? 'p-0 max-w-none' : isLockedView ? 'h-full overflow-hidden pb-[72px] md:pb-0 max-w-[1920px]' : 'pb-20 md:pb-0 max-w-[1920px]'} bg-transparent relative z-10 w-full mx-auto`}>
+            <main className={`flex-1 min-h-0 flex flex-col pt-0 ${currentView === 'admin' ? 'p-0 max-w-none' : isLockedView ? 'h-full overflow-hidden pb-[72px] lg:pb-0 max-w-[1920px]' : 'pb-20 lg:pb-0 max-w-[1920px]'} bg-transparent relative z-10 w-full mx-auto`}>
               <AnimatePresence mode="wait">
                 <motion.div
                   key={currentView}

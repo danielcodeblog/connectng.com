@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Lock,
   Unlock,
@@ -12,7 +12,6 @@ import {
   MessageCircle,
   Bookmark,
   ShieldCheck,
-  Sparkles,
   Check,
   Image as ImageIcon,
   Send,
@@ -136,15 +135,7 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
   onBackToDashboard,
 }) => {
   const shouldReduceMotion = useReducedMotion();
-  const [isUnlockedPreview, setIsUnlockedPreview] = useState(false);
-
-  useEffect(() => {
-    if (shouldReduceMotion) return;
-    const interval = setInterval(() => {
-      setIsUnlockedPreview((prev) => !prev);
-    }, 2600);
-    return () => clearInterval(interval);
-  }, [shouldReduceMotion]);
+  const [isUpgradeHovered, setIsUpgradeHovered] = useState(false);
 
   return (
     <div className="relative h-full w-full min-h-[calc(100dvh-72px)] lg:min-h-[100dvh] overflow-hidden bg-[#F7F7F8] dark:bg-[#09090B]">
@@ -406,56 +397,47 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
       />
 
       {/* ========================================================
-          CENTERED UPGRADE TO PRO ANIMATION & UNLOCK OVERLAY
+          CENTERED UPGRADE TO PRO OVERLAY
          ======================================================== */}
       <div className="relative z-10 h-full w-full flex items-center justify-center px-3.5 sm:px-6 py-4 sm:py-8 overflow-y-auto">
         <motion.div
-          initial={shouldReduceMotion ? false : { opacity: 0, y: 18, scale: 0.97 }}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 14, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-[520px] rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl p-5 sm:p-8 space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+          transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-[490px] rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl p-5 sm:p-8 space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
         >
-          <div className="space-y-3.5 sm:space-y-4">
+          <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                {/* Animated Lock-to-Pro Unlock Emblem */}
-                <div className="relative w-9 h-9 rounded-xl bg-amber-500/12 border border-[#EAB308]/30 flex items-center justify-center text-amber-700 dark:text-[#EAB308] shrink-0 overflow-hidden">
-                  {!shouldReduceMotion && (
-                    <motion.span
-                      aria-hidden="true"
-                      animate={{ scale: [0.95, 1.35, 0.95], opacity: [0.45, 0, 0.45] }}
-                      transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
-                      className="absolute inset-0 rounded-xl border border-[#EAB308]"
-                    />
-                  )}
-                  <AnimatePresence mode="wait">
-                    {isUnlockedPreview ? (
+                <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 flex items-center justify-center text-amber-700 dark:text-[#EAB308] shrink-0">
+                  <AnimatePresence mode="wait" initial={false}>
+                    {isUpgradeHovered ? (
                       <motion.span
                         key="unlock"
-                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.75, rotate: -12 }}
-                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.75, rotate: 12 }}
-                        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.8 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                       >
-                        <Unlock size={16} />
+                        <Unlock size={15} />
                       </motion.span>
                     ) : (
                       <motion.span
                         key="lock"
-                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.75 }}
+                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
                         animate={{ opacity: 1, scale: 1 }}
-                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.75 }}
-                        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.8 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                       >
-                        <Lock size={16} />
+                        <Lock size={15} />
                       </motion.span>
                     )}
                   </AnimatePresence>
                 </div>
 
-                <div className="text-xs font-mono font-medium text-amber-700 dark:text-[#EAB308]">
+                <span className="text-xs font-mono font-medium text-amber-700 dark:text-[#EAB308]">
                   Pro Members Only
-                </div>
+                </span>
               </div>
 
               {onBackToDashboard && (
@@ -472,94 +454,29 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
 
             <div className="space-y-1.5">
               <h1 className="text-lg sm:text-2xl font-bold tracking-[-0.025em] text-zinc-950 dark:text-white leading-snug [text-wrap:balance]">
-                Unlock the ConnectUp Community
+                ConnectUp Community is exclusive to Pro members
               </h1>
 
               <p className="text-xs sm:text-[13.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Read and publish founder dispatches, join live Town Hall boards, play Mind Gym puzzles, and message verified members with Pro Connect.
+                Upgrade to Pro Connect to read and publish dispatches, join live Town Hall boards, and message fellow builders directly.
               </p>
             </div>
 
-            {/* Interactive Blur-to-Unlocked Upgrade Preview Strip */}
-            <div className="border-y border-zinc-200/80 dark:border-zinc-800/80 py-3 space-y-2 overflow-hidden">
-              <div className="flex items-center justify-between text-[11px] font-mono">
-                <span className="text-zinc-500 dark:text-zinc-400">
-                  Community access preview
-                </span>
-                <AnimatePresence mode="wait">
-                  <motion.span
-                    key={isUnlockedPreview ? 'pro-state' : 'free-state'}
-                    initial={shouldReduceMotion ? false : { opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={shouldReduceMotion ? undefined : { opacity: 0, y: -4 }}
-                    transition={{ duration: 0.2 }}
-                    className={`inline-flex items-center gap-1 font-semibold ${
-                      isUnlockedPreview
-                        ? 'text-amber-700 dark:text-[#EAB308]'
-                        : 'text-zinc-500 dark:text-zinc-400'
-                    }`}
-                  >
-                    {isUnlockedPreview ? (
-                      <>
-                        <Sparkles size={11} />
-                        <span>Pro Connect Unlocked</span>
-                      </>
-                    ) : (
-                      <>
-                        <Lock size={11} />
-                        <span>Blurred on Free</span>
-                      </>
-                    )}
-                  </motion.span>
-                </AnimatePresence>
-              </div>
-
-              <div className="relative flex items-center justify-between gap-3 py-0.5">
-                <motion.div
-                  animate={{
-                    filter: isUnlockedPreview || shouldReduceMotion ? 'blur(0px)' : 'blur(4px)',
-                    opacity: isUnlockedPreview || shouldReduceMotion ? 1 : 0.65,
-                  }}
-                  transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-                  className="flex items-center gap-2.5 min-w-0"
+            <ul className="border-y border-zinc-200/80 dark:border-zinc-800/80 divide-y divide-zinc-200/70 dark:divide-zinc-800/70 text-xs">
+              {[
+                'Founder & investor dispatches across curated topics',
+                'Live Town Hall boards and Founder Mind Gym puzzles',
+                'Direct member messaging and warm introductions',
+              ].map((item) => (
+                <li
+                  key={item}
+                  className="py-2.5 flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300 font-medium"
                 >
-                  <div className="w-7 h-7 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center text-[10px] font-bold shrink-0">
-                    MK
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
-                      9-slide Seed teardown &amp; investor warm intros
-                    </div>
-                    <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 truncate">
-                      Posts · Town Hall · Mind Gym · Chat
-                    </div>
-                  </div>
-                </motion.div>
-
-                <motion.span
-                  animate={{
-                    scale: isUnlockedPreview ? 1 : 0.9,
-                    opacity: isUnlockedPreview ? 1 : 0.35,
-                  }}
-                  transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                  className="w-6 h-6 rounded-full bg-[#EAB308]/15 text-amber-700 dark:text-[#EAB308] flex items-center justify-center shrink-0"
-                >
-                  <Check size={13} strokeWidth={2.5} />
-                </motion.span>
-              </div>
-
-              {/* GPU-only Progress Sweep Bar */}
-              <div className="h-[2px] w-full bg-zinc-200/80 dark:bg-zinc-800 rounded-full overflow-hidden">
-                <motion.div
-                  animate={{
-                    scaleX: isUnlockedPreview || shouldReduceMotion ? 1 : 0.28,
-                    opacity: isUnlockedPreview || shouldReduceMotion ? 1 : 0.55,
-                  }}
-                  transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                  className="h-full w-full origin-left bg-[#EAB308]"
-                />
-              </div>
-            </div>
+                  <Check size={14} className="text-[#EAB308] shrink-0" strokeWidth={2.5} />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="pt-0.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
@@ -567,33 +484,19 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
               <motion.button
                 type="button"
                 onClick={onUpgradeToPro}
+                onMouseEnter={() => setIsUpgradeHovered(true)}
+                onMouseLeave={() => setIsUpgradeHovered(false)}
+                onFocus={() => setIsUpgradeHovered(true)}
+                onBlur={() => setIsUpgradeHovered(false)}
                 disabled={isProcessing}
-                whileHover={shouldReduceMotion ? undefined : { y: -1 }}
                 whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                className="group relative overflow-hidden flex-1 inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                className="group flex-1 inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
               >
-                {!shouldReduceMotion && (
-                  <motion.span
-                    aria-hidden="true"
-                    animate={{ x: ['-130%', '240%'] }}
-                    transition={{
-                      duration: 2.2,
-                      repeat: Infinity,
-                      repeatDelay: 1.4,
-                      ease: [0.16, 1, 0.3, 1],
-                    }}
-                    className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/45 to-transparent skew-x-[-18deg]"
-                  />
-                )}
-                <span className="relative z-10">Upgrade to Pro · $5/mo or $29/yr</span>
-                <motion.span
-                  aria-hidden="true"
-                  animate={shouldReduceMotion ? undefined : { x: [0, 3, 0] }}
-                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
-                  className="relative z-10 inline-flex shrink-0"
-                >
-                  <ArrowRight size={14} />
-                </motion.span>
+                <span>Upgrade to Pro · $5/mo or $29/yr</span>
+                <ArrowRight
+                  size={14}
+                  className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                />
               </motion.button>
             )}
 

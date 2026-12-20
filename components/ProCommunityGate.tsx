@@ -449,62 +449,70 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
               )}
             </div>
 
-            <div className="space-y-2">
+            <motion.div
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.32, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+              className="space-y-2"
+            >
               <h1 className="text-xl sm:text-[24px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white leading-tight [text-wrap:balance]">
                 Join the ConnectUp Community
               </h1>
 
               <p className="text-[13px] sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Upgrade to Pro to access founder dispatches, Town Hall boards, Mind Gym puzzles, and direct member chat.
+                Upgrade to Pro to view posts, join Town Hall boards, and message other members.
               </p>
-            </div>
+            </motion.div>
           </div>
 
-          <div className="space-y-3">
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              {onUpgradeToPro && (
-                <motion.button
-                  type="button"
-                  onClick={onUpgradeToPro}
-                  onMouseEnter={() => setIsUpgradeHovered(true)}
-                  onMouseLeave={() => setIsUpgradeHovered(false)}
-                  onFocus={() => setIsUpgradeHovered(true)}
-                  onBlur={() => setIsUpgradeHovered(false)}
-                  disabled={isProcessing}
-                  whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                  className="group flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+          <motion.div
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+          >
+            {onUpgradeToPro && (
+              <motion.button
+                type="button"
+                onClick={onUpgradeToPro}
+                onMouseEnter={() => setIsUpgradeHovered(true)}
+                onMouseLeave={() => setIsUpgradeHovered(false)}
+                onFocus={() => setIsUpgradeHovered(true)}
+                onBlur={() => setIsUpgradeHovered(false)}
+                disabled={isProcessing}
+                whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
+                className="group flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <span>Upgrade to Pro</span>
+                <motion.span
+                  aria-hidden="true"
+                  animate={shouldReduceMotion ? undefined : { x: [0, 3, 0] }}
+                  transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                  className="inline-flex shrink-0"
                 >
-                  <span>Upgrade to Pro</span>
-                  <ArrowRight
-                    size={14}
-                    className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-                  />
-                </motion.button>
-              )}
+                  <ArrowRight size={14} />
+                </motion.span>
+              </motion.button>
+            )}
 
-              {!hasUsedTrial && onStartFreeTrial && (
-                <button
-                  type="button"
-                  onClick={onStartFreeTrial}
-                  disabled={isProcessing}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#191920] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-950 dark:text-white font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
-                >
-                  {isProcessing ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin" />
-                      <span>Activating...</span>
-                    </>
-                  ) : (
-                    <span>7-Day Free Trial</span>
-                  )}
-                </button>
-              )}
-            </div>
-
-            <div className="text-[11.5px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-center sm:text-left">
-              $5/month or $29/year · Cancel anytime
-            </div>
-          </div>
+            {!hasUsedTrial && onStartFreeTrial && (
+              <button
+                type="button"
+                onClick={onStartFreeTrial}
+                disabled={isProcessing}
+                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#191920] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-950 dark:text-white font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
+              >
+                {isProcessing ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Activating...</span>
+                  </>
+                ) : (
+                  <span>7-Day Free Trial</span>
+                )}
+              </button>
+            )}
+          </motion.div>
         </motion.div>
       </div>
     </div>

@@ -1006,7 +1006,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                             )}
                           </div>
                           {post.authorVerified && (
-                            <div className="mt-1.5" title="Verified Ecosystem Fellow">
+                            <div className="mt-1.5" title="Verified Pro">
                               <Check className="w-3.5 h-3.5 text-amber-500 stroke-[3.5]" />
                             </div>
                           )}

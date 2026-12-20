@@ -2193,7 +2193,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <p className="font-semibold text-[13px] text-zinc-950 dark:text-white truncate">
                   {localProfile?.name || userProfile?.name || 'Founder'}
                 </p>
-                <BadgeCheck size={13} className="text-[#EAB308] shrink-0" />
+                {(isPro || userProfile?.plan === 'pro') && (
+                  <BadgeCheck size={13} className="text-[#EAB308] shrink-0" aria-label="Verified Pro" />
+                )}
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5 font-mono">
                 {currentPlanLabel} · {role === 'investor' ? 'Investor' : 'Founder'}

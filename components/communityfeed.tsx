@@ -26,6 +26,7 @@ import { CommunityMilestones } from './community/CommunityMilestones';
 import { CommunitySpotlight } from './community/CommunitySpotlight';
 import { CustomizeBannerModal, BannerConfig } from './community/CustomizeBannerModal';
 import { ThemePickerModal } from './community/ThemePickerModal';
+import { ProCommunityGate } from './ProCommunityGate';
 import { 
   COMMUNITY_THEMES, 
   getStoredCommunityTheme, 
@@ -45,6 +46,10 @@ interface CommunityFeedProps {
   onQuotePost?: (post: CommunityPost) => void;
   initialTab?: 'for-you' | 'following' | 'bookmarks' | 'profile';
   onModalStateChange?: (isOpen: boolean) => void;
+  onUpgradeToPro?: () => void;
+  onStartFreeTrial?: () => void;
+  hasUsedTrial?: boolean;
+  isProcessing?: boolean;
 }
 
 type CommunityMode = 'dispatches' | 'exchange' | 'townhall' | 'milestones';
@@ -57,8 +62,13 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
   onAddPost,
   onQuotePost,
   initialTab = 'for-you',
-  onModalStateChange
+  onModalStateChange,
+  onUpgradeToPro,
+  onStartFreeTrial,
+  hasUsedTrial = false,
+  isProcessing = false,
 }) => {
+  const isProMember = userProfile?.plan === 'pro' || String(userProfile?.role || '').toUpperCase() === 'ADMIN';
   const [communityMode, setCommunityMode] = useState<CommunityMode>('dispatches');
   const [feedSubTab, setFeedSubTab] = useState<'for-you' | 'following' | 'bookmarks'>('for-you');
   const [isExchangeModalOpen, setIsExchangeModalOpen] = useState(false);
@@ -227,9 +237,10 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
   // Load user & topics
   useEffect(() => {
+    if (!isProMember) return;
     StorageService.getCurrentUserId().then(id => setCurrentUserId(id));
     StorageService.getCommunityTopics().then(dbTopics => setTopics(dbTopics));
-  }, []);
+  }, [isProMember]);
 
   // Handle initial tab
   useEffect(() => {
@@ -240,6 +251,12 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
   }, [initialTab]);
 
   const loadPosts = useCallback(async (pageNum: number = 0, isRefresh: boolean = false) => {
+    if (!isProMember) {
+      setLoading(false);
+      setIsRefreshing(false);
+      setLoadingMore(false);
+      return;
+    }
     if (isRefresh) {
       setIsRefreshing(true);
     } else if (pageNum === 0) {
@@ -263,12 +280,13 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
       setIsRefreshing(false);
       setLoadingMore(false);
     }
-  }, []);
+  }, [isProMember]);
 
   useEffect(() => {
+    if (!isProMember) return;
     setPage(0);
     loadPosts(0);
-  }, [refreshTrigger, selectedTag, loadPosts]);
+  }, [isProMember, refreshTrigger, selectedTag, loadPosts]);
 
   const handleRefresh = useCallback(() => {
     setPage(0);
@@ -559,6 +577,17 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
       ctx.revert();
     };
   }, [communityMode, feedSubTab, selectedTag, loading, filteredPosts.length]);
+
+  if (!isProMember) {
+    return (
+      <ProCommunityGate
+        onUpgradeToPro={onUpgradeToPro}
+        onStartFreeTrial={onStartFreeTrial}
+        hasUsedTrial={hasUsedTrial}
+        isProcessing={isProcessing}
+      />
+    );
+  }
 
   return (
     <div className="flex justify-center items-start w-full max-w-full min-h-screen gap-x-6 lg:gap-x-8 bg-[#F7F7F8] dark:bg-[#09090B] font-sans text-zinc-950 dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 px-0 sm:px-4 relative transition-colors duration-300">

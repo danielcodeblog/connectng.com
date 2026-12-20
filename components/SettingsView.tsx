@@ -66,6 +66,8 @@ interface SettingsViewProps {
   onDeleteAccount?: () => void;
   onCancelSubscription?: () => void;
   paystackButton?: React.ReactNode;
+  paystackMonthlyButton?: React.ReactNode;
+  paystackYearlyButton?: React.ReactNode;
   isPro?: boolean;
   role?: 'founder' | 'investor';
   hasUsedTrial?: boolean;
@@ -238,6 +240,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDeleteAccount,
   onCancelSubscription,
   paystackButton,
+  paystackMonthlyButton,
+  paystackYearlyButton,
   isPro,
   role,
   hasUsedTrial,
@@ -565,98 +569,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </header>
   );
 
-  /** Shared reusable member discovery card preview */
-  const renderLiveMemberCard = (dimmed = false) => {
-    const displayName = localProfile?.name?.trim() || userProfile?.name || 'Your Name';
-    const displayTitle =
-      localProfile?.title?.trim() || (role === 'investor' ? 'Venture Investor' : 'Founder & CEO');
-    const displayLocation = localProfile?.location?.trim() || 'Add location';
-    const displayAge =
-      localProfile?.age !== undefined && localProfile?.age !== null && localProfile?.age !== ''
-        ? String(localProfile.age)
-        : null;
-
-    return (
-      <div
-        className={`relative rounded-3xl overflow-hidden bg-[#0E0E12] text-white border border-zinc-800/90 shadow-[0_20px_50px_rgba(0,0,0,0.22)] transition-all duration-300 ${
-          dimmed ? 'opacity-65 grayscale-[35%]' : 'opacity-100'
-        }`}
-      >
-        {/* Subtle warm ambient corner glow */}
-        <div
-          aria-hidden="true"
-          className="absolute -top-20 -right-16 w-56 h-56 rounded-full bg-[#EAB308]/16 blur-3xl pointer-events-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-28 bg-[radial-gradient(rgba(255,255,255,0.09)_1px,transparent_1px)] [background-size:14px_14px] pointer-events-none opacity-60"
-        />
-
-        <div className="relative p-6 space-y-5">
-          {/* Card top bar */}
-          <div className="flex items-center justify-between text-[11px] font-mono">
-            <span className="text-zinc-400">
-              {role === 'investor' ? 'Investor card' : 'Founder card'}
-            </span>
-            <span className={dimmed ? 'text-amber-400' : 'text-emerald-400'}>
-              {dimmed ? 'Paused' : 'Live preview'}
-            </span>
-          </div>
-
-          {/* Portrait + Identity */}
-          <div className="flex items-center gap-4">
-            <div className="relative shrink-0">
-              {avatarSrc ? (
-                <img
-                  src={avatarSrc}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-2xl object-cover border border-white/15"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#EAB308] to-amber-600 text-zinc-950 font-bold text-2xl flex items-center justify-center">
-                  {(displayName[0] || 'U').toUpperCase()}
-                </div>
-              )}
-            </div>
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-center gap-1.5">
-                <h4 className="text-lg font-bold tracking-[-0.02em] text-white truncate">
-                  {displayName}
-                </h4>
-                <BadgeCheck size={16} className="text-[#EAB308] shrink-0" />
-              </div>
-              <p className="text-xs text-zinc-300 truncate">{displayTitle}</p>
-            </div>
-          </div>
-
-          {/* Details divider */}
-          <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-3 text-xs">
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[10.5px] font-mono text-zinc-500 block">Location</span>
-              <span className="text-zinc-200 font-medium inline-flex items-center gap-1 truncate max-w-full">
-                <MapPin size={12} className="text-[#EAB308] shrink-0" />
-                <span className="truncate">{displayLocation}</span>
-              </span>
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-[10.5px] font-mono text-zinc-500 block">Membership</span>
-              <span className="text-zinc-200 font-medium inline-flex items-center gap-1.5">
-                <span>{currentPlanLabel}</span>
-                {displayAge && (
-                  <>
-                    <span aria-hidden="true" className="text-zinc-600">·</span>
-                    <span className="font-mono tabular-nums text-zinc-400">{displayAge}</span>
-                  </>
-                )}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
   const renderTabContent = () => {
     switch (activeTab) {
       case 'profile':
@@ -665,7 +577,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {renderSectionHeader(
               'Account / Profile',
               'Public Profile',
-              'Your live discovery card updates as you edit. Save when everything looks sharp.',
+              'Manage your personal details, photo, and contact email.',
               <div className="flex items-center gap-3">
                 <ProgressRing percent={profileCompleteness.percent} size={42} strokeWidth={3.5}>
                   <span className="text-[10px] font-mono tabular-nums font-semibold text-zinc-900 dark:text-zinc-100">
@@ -894,9 +806,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </section>
               </div>
 
-              {/* Right 5 Columns: Sticky Live Discovery Card Preview */}
+              {/* Right 5 Columns: Profile Checklist */}
               <div data-settings-section className="xl:col-span-5 xl:sticky xl:top-8 space-y-4">
-                {renderLiveMemberCard(isDeactivatedLocal)}
 
                 {/* Compact Completeness Checklist */}
                 <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#121216] p-5 space-y-3.5">
@@ -1109,251 +1020,225 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </button>
             </section>
-
-            {/* Design System Bento Readout */}
-            <section data-settings-section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#121216] p-5 space-y-2.5">
-                <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">Brand accent</span>
-                <div className="flex items-center gap-2.5">
-                  <span className="w-6 h-6 rounded-lg bg-[#EAB308] ring-2 ring-[#EAB308]/25 shrink-0" />
-                  <span className="text-sm font-semibold text-zinc-950 dark:text-white">Signal Gold</span>
-                </div>
-                <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">#EAB308 · AA on dark</p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#121216] p-5 space-y-2.5">
-                <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">Typography</span>
-                <div className="text-sm font-semibold text-zinc-950 dark:text-white">
-                  Sora &amp; JetBrains Mono
-                </div>
-                <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
-                  0123456789 · tabular
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#121216] p-5 space-y-2.5">
-                <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500">Motion</span>
-                <div className="text-sm font-semibold text-zinc-950 dark:text-white">
-                  Adaptive GSAP
-                </div>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Honors reduced-motion preference
-                </p>
-              </div>
-            </section>
           </div>
         );
 
-      case 'subscription':
+      case 'subscription': {
+        const isYearlySelected = billingCycle === 'yearly';
+        const isCurrentMonthly = userProfile?.plan === 'pro' && userProfile?.billingCycle === 'monthly';
+        const isCurrentYearly = userProfile?.plan === 'pro' && userProfile?.billingCycle === 'yearly';
+        const isCurrentTrial = userProfile?.plan === 'pro' && userProfile?.billingCycle === 'trial';
+
         return (
-          <div className="max-w-[1040px] space-y-8">
+          <div className="max-w-[1140px] space-y-8">
             {renderSectionHeader(
               'Workspace / Billing',
               'Subscription & Billing',
-              'Manage your membership tier, cycle preference, and transaction history.',
-              <div className="bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl flex w-full sm:w-auto sm:inline-flex border border-zinc-200/80 dark:border-zinc-800">
-                {(['free', 'monthly', 'yearly'] as const).map((cycle) => (
-                  <button
-                    key={cycle}
-                    type="button"
-                    onClick={() => setBillingCycle(cycle)}
-                    className={`flex-1 sm:flex-initial text-center px-3.5 sm:px-4 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
-                      billingCycle === cycle
-                        ? 'bg-white dark:bg-[#1B1B22] text-zinc-950 dark:text-white shadow-xs font-semibold'
-                        : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 font-medium'
-                    }`}
-                  >
-                    {cycle === 'free' ? (
-                      'Free'
-                    ) : cycle === 'monthly' ? (
-                      'Monthly'
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span>Annual</span>
-                        <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
-                          −50%
-                        </span>
-                      </span>
-                    )}
-                  </button>
-                ))}
+              'Choose Monthly, 1 Year Annual (Save 50%), or try Pro free for 7 days.',
+              <div className="bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl inline-flex w-full sm:w-auto border border-zinc-200/80 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('monthly')}
+                  className={`flex-1 sm:flex-initial text-center px-4 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap ${
+                    !isYearlySelected
+                      ? 'bg-white dark:bg-[#1B1B22] text-zinc-950 dark:text-white shadow-xs font-semibold'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 font-medium'
+                  }`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle('yearly')}
+                  className={`flex-1 sm:flex-initial text-center px-4 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap inline-flex items-center justify-center gap-1.5 ${
+                    isYearlySelected
+                      ? 'bg-white dark:bg-[#1B1B22] text-zinc-950 dark:text-white shadow-xs font-semibold'
+                      : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 font-medium'
+                  }`}
+                >
+                  <span>1 Year</span>
+                  <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
+                    Save 50%
+                  </span>
+                </button>
               </div>
             )}
 
-            {/* Obsidian Founder Membership Card */}
+            {/* Current Membership Status Banner */}
             <section
               data-settings-section
-              className="relative overflow-hidden rounded-3xl bg-[#0D0D11] border border-zinc-800/90 p-6 sm:p-7 text-white shadow-[0_18px_48px_rgba(0,0,0,0.2)]"
+              className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#121216] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
-              {/* Decorative subtle radial glow & arc geometry */}
-              <div
-                aria-hidden="true"
-                className="absolute -top-24 -right-20 w-72 h-72 rounded-full bg-[#EAB308]/16 blur-3xl pointer-events-none"
-              />
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 280 280"
-                className="absolute right-0 top-0 h-full w-auto opacity-[0.08] pointer-events-none"
-                fill="none"
-              >
-                <circle cx="240" cy="40" r="80" stroke="#EAB308" strokeWidth="1" />
-                <circle cx="240" cy="40" r="140" stroke="#ffffff" strokeWidth="1" />
-                <circle cx="240" cy="40" r="200" stroke="#ffffff" strokeWidth="0.75" />
-              </svg>
-
-              <div className="relative flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-                    <span>ConnectUp membership</span>
-                    {userProfile?.plan === 'pro' && (
-                      <>
-                        <span aria-hidden="true" className="text-zinc-600">·</span>
-                        <span className="text-[#EAB308] font-medium">Active</span>
-                      </>
-                    )}
-                  </div>
-                  <div className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-white">
-                    {userProfile?.plan === 'pro'
-                      ? userProfile?.billingCycle === 'trial'
-                        ? 'Pro Connect · Trial'
-                        : userProfile?.billingCycle === 'yearly'
-                          ? 'Pro Connect · Annual'
-                          : 'Pro Connect · Monthly'
-                      : 'Free Access'}
-                  </div>
-                  <p className="text-xs sm:text-[13px] text-zinc-400 max-w-lg leading-relaxed">
-                    {userProfile?.plan === 'pro' && userProfile?.subscriptionEndDate ? (
-                      <>
-                        Renews on{' '}
-                        <span className="font-mono tabular-nums text-zinc-100 font-medium">
-                          {new Date(userProfile.subscriptionEndDate).toLocaleDateString(undefined, {
-                            year: 'numeric',
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                        </span>
-                        . Manage or switch cycles anytime.
-                      </>
-                    ) : (
-                      'Upgrade to unlock unlimited direct messaging, up to 2 startup listings, and priority matching.'
-                    )}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  {userProfile?.plan === 'pro' ? (
-                    <button
-                      type="button"
-                      onClick={onCancelSubscription}
-                      className="px-4 py-2.5 border border-zinc-700 hover:border-red-500/70 hover:text-red-300 text-zinc-200 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      Cancel Plan
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setBillingCycle('yearly')}
-                      className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#EAB308] hover:bg-amber-400 text-zinc-950 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-[0.98]"
-                    >
-                      <Sparkles size={14} />
-                      <span>Select Pro Annual</span>
-                    </button>
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2 text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                  <span>Current membership</span>
+                  {userProfile?.plan === 'pro' && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Active</span>
+                    </>
                   )}
                 </div>
+                <div className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-zinc-950 dark:text-white">
+                  {userProfile?.plan === 'pro'
+                    ? isCurrentTrial
+                      ? 'Pro Connect · 7-Day Trial'
+                      : isCurrentYearly
+                        ? 'Pro Connect · 1 Year ($29/yr)'
+                        : 'Pro Connect · Monthly ($5/mo)'
+                    : 'Free Access'}
+                </div>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                  {userProfile?.plan === 'pro' && userProfile?.subscriptionEndDate ? (
+                    <>
+                      {isCurrentTrial ? 'Trial ends on ' : 'Renews on '}
+                      <span className="font-mono tabular-nums text-zinc-900 dark:text-zinc-200 font-medium">
+                        {new Date(userProfile.subscriptionEndDate).toLocaleDateString(undefined, {
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                      . Switch cycles or cancel anytime.
+                    </>
+                  ) : (
+                    'Upgrade to Pro Connect Monthly ($5/mo) or 1 Year ($29/yr) to unlock the Community feed, Town Hall boards, unlimited messaging, and up to 2 listings.'
+                  )}
+                </p>
               </div>
+
+              {userProfile?.plan === 'pro' && (
+                <button
+                  type="button"
+                  onClick={onCancelSubscription}
+                  className="self-start sm:self-center px-4 py-2.5 border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#191920] hover:border-red-400 dark:hover:border-red-500/70 hover:text-red-600 dark:hover:text-red-300 text-zinc-700 dark:text-zinc-200 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Cancel Plan
+                </button>
+              )}
             </section>
 
-            {/* 4-Card Plan Comparison Grid */}
-            <section data-settings-section className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-              {/* Free Plan */}
+            {/* 3-Plan Subscription Grid: Pro Monthly, Pro 1 Year, Pro Trial */}
+            <section data-settings-section className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+              {/* Plan 1: Pro Connect Monthly */}
               <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setBillingCycle('free')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setBillingCycle('free');
-                  }
-                }}
-                className={`group rounded-2xl p-6 border transition-all duration-200 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                  billingCycle === 'free'
-                    ? 'border-zinc-950 dark:border-white bg-white dark:bg-[#141418] shadow-sm ring-1 ring-zinc-950/10 dark:ring-white/15'
+                onClick={() => setBillingCycle('monthly')}
+                className={`rounded-2xl p-5 sm:p-6 border flex flex-col justify-between transition-all cursor-pointer ${
+                  isCurrentMonthly || !isYearlySelected
+                    ? 'border-zinc-950 dark:border-zinc-200 bg-white dark:bg-[#151519] shadow-sm'
                     : 'border-zinc-200/80 dark:border-zinc-800 bg-[#FAFAFB] dark:bg-[#121216] hover:border-zinc-300 dark:hover:border-zinc-700'
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-200/70 dark:border-zinc-800/80">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                        {userProfile?.plan !== 'pro' ? 'Current plan · Standard' : 'Standard tier'}
+                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-zinc-200/70 dark:border-zinc-800/80">
+                    <div>
+                      <p className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                        {isCurrentMonthly ? 'Active on account' : 'Flexible billing'}
                       </p>
-                      <h4 className="text-lg font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
-                        Free Access
+                      <h4 className="text-base font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
+                        Pro Monthly
                       </h4>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-2xl font-bold tabular-nums text-zinc-950 dark:text-white leading-none">
-                        $0
+                        $5
                       </div>
-                      <div className="text-[11px] font-medium text-zinc-400 mt-1">Forever</div>
+                      <div className="text-[11px] font-medium text-zinc-400 mt-1">per month</div>
                     </div>
                   </div>
-                  <ul className="space-y-2.5 pt-5">
+
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-4 leading-relaxed">
+                    Full Pro access billed month-to-month with anytime cancellation.
+                  </p>
+
+                  <ul className="space-y-2.5 pt-4">
                     {[
-                      '1 pitch or startup listing',
-                      'Standard founder or investor profile',
-                      'Core community feed access',
-                      'Essential discovery matching',
+                      'Up to 2 pitch or startup listings',
+                      'Exclusive Pro Community Feed & Town Hall',
+                      'Unlimited direct messaging & networking',
+                      'Verified Pro badge (Founder / Investor)',
+                      'Interactive strategy & pitch guides',
                     ].map((feature, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                        <Check size={14} className="text-zinc-400 dark:text-zinc-500 shrink-0 mt-0.5" />
+                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                        <Check size={14} className="text-zinc-900 dark:text-zinc-200 shrink-0 mt-0.5" strokeWidth={2.5} />
                         <span>{feature}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
-                <div className="pt-5 mt-6 border-t border-zinc-200/70 dark:border-zinc-800/80 flex items-center justify-between text-xs font-semibold">
-                  <span className={billingCycle === 'free' ? 'text-zinc-950 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}>
-                    {userProfile?.plan !== 'pro'
-                      ? 'Active on account'
-                      : billingCycle === 'free'
-                        ? 'Selected to downgrade'
-                        : 'Switch to Free'}
-                  </span>
-                  <span
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${
-                      billingCycle === 'free'
-                        ? 'bg-zinc-950 dark:bg-white border-zinc-950 dark:border-white text-white dark:text-zinc-950'
-                        : 'border-zinc-300 dark:border-zinc-700'
-                    }`}
-                  >
-                    {billingCycle === 'free' && <Check size={11} strokeWidth={3} />}
-                  </span>
+
+                <div className="pt-5 mt-6 border-t border-zinc-200/70 dark:border-zinc-800/80" onClick={(e) => e.stopPropagation()}>
+                  {paystackMonthlyButton || paystackButton}
                 </div>
               </div>
 
-              {/* Pro Trial */}
+              {/* Plan 3: Pro Connect 1 Year (Highlighted Best Value) */}
               <div
-                className={`group rounded-2xl p-6 border transition-all duration-200 flex flex-col justify-between ${
-                  userProfile?.billingCycle === 'trial'
-                    ? 'border-[#EAB308] bg-amber-50/40 dark:bg-[#141418] ring-1 ring-[#EAB308]/35'
-                    : !isPro && !hasUsedTrial
-                      ? 'border-zinc-200/80 dark:border-zinc-800 bg-[#FAFAFB] dark:bg-[#121216] hover:border-[#EAB308]/70'
-                      : 'border-zinc-200/80 dark:border-zinc-800/70 bg-zinc-50/40 dark:bg-[#111114]/60 opacity-70'
+                onClick={() => setBillingCycle('yearly')}
+                className={`relative overflow-hidden rounded-2xl p-5 sm:p-6 border-2 flex flex-col justify-between transition-all cursor-pointer ${
+                  isCurrentYearly || isYearlySelected
+                    ? 'border-[#EAB308] bg-white dark:bg-[#151519] shadow-[0_12px_36px_rgba(234,179,8,0.16)]'
+                    : 'border-[#EAB308]/75 bg-white dark:bg-[#151519] shadow-[0_8px_24px_rgba(234,179,8,0.09)] hover:border-[#EAB308]'
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-200/70 dark:border-zinc-800/80">
-                    <div className="min-w-0">
+                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-zinc-200/70 dark:border-zinc-800/80">
+                    <div>
+                      <h4 className="text-base font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
+                        Pro Connect · 1 Year
+                      </h4>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-2xl font-bold tabular-nums text-zinc-950 dark:text-white leading-none">
+                        $29
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-4 leading-relaxed">
+                    Full 12 months of Pro Connect membership at half the monthly cost ($2.42/mo).
+                  </p>
+
+                  <ul className="space-y-2.5 pt-4">
+                    {[
+                      'Full 1-year Pro Connect access (365 days)',
+                      'Up to 2 pitch or startup listings',
+                      'Exclusive Pro Community Feed & Town Hall',
+                      'Unlimited direct messaging & networking',
+                      'Verified Pro badge & pitch strategy guides',
+                    ].map((feature, i) => (
+                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 leading-relaxed">
+                        <Check size={14} className="text-[#EAB308] shrink-0 mt-0.5" strokeWidth={2.5} />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-5 mt-6 border-t border-zinc-200/70 dark:border-zinc-800/80" onClick={(e) => e.stopPropagation()}>
+                  {paystackYearlyButton || paystackButton}
+                </div>
+              </div>
+
+              {/* Plan 4: Pro Trial */}
+              <div
+                className={`rounded-2xl p-5 sm:p-6 border flex flex-col justify-between transition-colors ${
+                  isCurrentTrial
+                    ? 'border-[#EAB308] bg-amber-50/40 dark:bg-[#141418]'
+                    : 'border-zinc-200/80 dark:border-zinc-800 bg-[#FAFAFB] dark:bg-[#121216]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-zinc-200/70 dark:border-zinc-800/80">
+                    <div>
                       <p className="text-xs font-medium text-amber-600 dark:text-amber-400">
-                        {userProfile?.billingCycle === 'trial'
+                        {isCurrentTrial
                           ? 'Active trial'
                           : hasUsedTrial
                             ? 'Trial completed'
                             : '7-day preview'}
                       </p>
-                      <h4 className="text-lg font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
+                      <h4 className="text-base font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
                         Pro Trial
                       </h4>
                     </div>
@@ -1364,32 +1249,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <div className="text-[11px] font-medium text-zinc-400 mt-1">7 days</div>
                     </div>
                   </div>
-                  <ul className="space-y-2.5 pt-5">
+
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-4 leading-relaxed">
+                    Experience every Pro feature free for one full week.
+                  </p>
+
+                  <ul className="space-y-2.5 pt-4">
                     {[
-                      'Full Pro access for 7 days',
-                      'Up to 2 pitch listings',
-                      'Verified Pro profile badge',
-                      'Unlimited direct messaging',
+                      'Full Pro Connect access for 7 days',
+                      'Exclusive Pro Community Feed & Town Hall',
+                      'Up to 2 pitch listings & direct chat',
+                      'Verified Pro badge during trial',
                     ].map((feature, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 leading-relaxed">
                         <Check size={14} className="text-amber-500 shrink-0 mt-0.5" />
                         <span>{feature}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
+
                 <div className="pt-5 mt-6 border-t border-zinc-200/70 dark:border-zinc-800/80">
-                  {userProfile?.billingCycle === 'trial' ? (
+                  {isCurrentTrial ? (
                     <div className="w-full py-2.5 px-4 rounded-xl bg-amber-400/15 text-amber-700 dark:text-amber-300 text-center text-xs font-semibold">
-                      Trial currently active
+                      Trial Currently Active
                     </div>
                   ) : hasUsedTrial ? (
-                    <div className="w-full py-2.5 px-4 rounded-xl bg-zinc-200/60 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 text-center text-xs font-medium">
-                      Trial already used
+                    <div className="w-full py-2.5 px-4 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 text-center text-xs font-medium">
+                      Trial Already Used
                     </div>
                   ) : isPro ? (
-                    <div className="w-full py-2.5 px-4 rounded-xl bg-zinc-200/60 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 text-center text-xs font-medium">
-                      Pro plan active
+                    <div className="w-full py-2.5 px-4 rounded-xl bg-zinc-200/70 dark:bg-zinc-800/80 text-zinc-500 dark:text-zinc-400 text-center text-xs font-medium">
+                      Pro Plan Active
                     </div>
                   ) : (
                     <button
@@ -1398,178 +1289,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         e.stopPropagation();
                         onStartFreeTrial?.();
                       }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.99]"
+                      className="w-full py-2.5 px-4 rounded-xl bg-zinc-950 hover:bg-zinc-800 dark:bg-[#EAB308] dark:hover:bg-amber-400 text-white dark:text-zinc-950 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.99]"
                     >
-                      Start Free Trial
+                      Start 7-Day Free Trial
                     </button>
                   )}
                 </div>
               </div>
-
-              {/* Pro Monthly */}
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setBillingCycle('monthly')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setBillingCycle('monthly');
-                  }
-                }}
-                className={`group rounded-2xl p-6 border transition-all duration-200 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                  billingCycle === 'monthly'
-                    ? 'border-[#EAB308] bg-amber-50/35 dark:bg-[#141418] shadow-sm ring-1 ring-[#EAB308]/35'
-                    : 'border-zinc-200/80 dark:border-zinc-800 bg-[#FAFAFB] dark:bg-[#121216] hover:border-zinc-300 dark:hover:border-zinc-700'
-                }`}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-200/70 dark:border-zinc-800/80">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                        {userProfile?.plan === 'pro' && userProfile?.billingCycle === 'monthly'
-                          ? 'Active plan · Monthly'
-                          : 'Flexible billing'}
-                      </p>
-                      <h4 className="text-lg font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
-                        Pro Monthly
-                      </h4>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-2xl font-bold tabular-nums text-zinc-950 dark:text-white leading-none">
-                        $5.00
-                      </div>
-                      <div className="text-[11px] font-medium text-zinc-400 mt-1">per month</div>
-                    </div>
-                  </div>
-                  <ul className="space-y-2.5 pt-5">
-                    {[
-                      'Up to 2 pitch or startup listings',
-                      'Full community & town hall access',
-                      'Unlimited direct messaging',
-                      'Verified Pro badge & priority matching',
-                    ].map((feature, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                        <Check size={14} className="text-amber-500 shrink-0 mt-0.5" />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="pt-5 mt-6 border-t border-zinc-200/70 dark:border-zinc-800/80 flex items-center justify-between text-xs font-semibold">
-                  <span className={billingCycle === 'monthly' ? 'text-zinc-950 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}>
-                    {userProfile?.plan === 'pro' && userProfile?.billingCycle === 'monthly'
-                      ? 'Current active plan'
-                      : billingCycle === 'monthly'
-                        ? 'Selected for checkout'
-                        : 'Select monthly'}
-                  </span>
-                  <span
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${
-                      billingCycle === 'monthly'
-                        ? 'bg-[#EAB308] border-[#EAB308] text-zinc-950'
-                        : 'border-zinc-300 dark:border-zinc-700'
-                    }`}
-                  >
-                    {billingCycle === 'monthly' && <Check size={11} strokeWidth={3} />}
-                  </span>
-                </div>
-              </div>
-
-              {/* Pro Annual (Best Value) */}
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setBillingCycle('yearly')}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setBillingCycle('yearly');
-                  }
-                }}
-                className={`group relative overflow-hidden rounded-2xl p-6 border transition-all duration-200 cursor-pointer flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                  billingCycle === 'yearly'
-                    ? 'border-[#EAB308] bg-amber-50/55 dark:bg-[#171612] shadow-[0_10px_28px_rgba(234,179,8,0.12)] ring-1 ring-[#EAB308]/40'
-                    : 'border-zinc-200/80 dark:border-zinc-800 bg-[#FAFAFB] dark:bg-[#121216] hover:border-[#EAB308]/70'
-                }`}
-              >
-                <div aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] bg-[#EAB308]" />
-                <div>
-                  <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-200/70 dark:border-zinc-800/80">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">
-                        {userProfile?.plan === 'pro' && userProfile?.billingCycle === 'yearly'
-                          ? 'Active plan · Annual'
-                          : 'Best value · Save 50%'}
-                      </p>
-                      <h4 className="text-lg font-bold text-zinc-950 dark:text-white mt-0.5 tracking-tight">
-                        Pro Annual
-                      </h4>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-2xl font-bold tabular-nums text-zinc-950 dark:text-white leading-none">
-                        $29.00
-                      </div>
-                      <div className="text-[11px] font-medium text-zinc-400 mt-1 tabular-nums">
-                        per year · $2.42/mo
-                      </div>
-                    </div>
-                  </div>
-                  <ul className="space-y-2.5 pt-5">
-                    {[
-                      'Everything in Pro Monthly',
-                      'Save $31 per year vs monthly billing',
-                      'Priority founder & investor matching',
-                      'Verified Pro badge for 12 full months',
-                    ].map((feature, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                        <Check size={14} className="text-amber-500 shrink-0 mt-0.5" />
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="pt-5 mt-6 border-t border-zinc-200/70 dark:border-zinc-800/80 flex items-center justify-between text-xs font-semibold">
-                  <span className={billingCycle === 'yearly' ? 'text-zinc-950 dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}>
-                    {userProfile?.plan === 'pro' && userProfile?.billingCycle === 'yearly'
-                      ? 'Current active plan'
-                      : billingCycle === 'yearly'
-                        ? 'Selected for checkout'
-                        : 'Select annual'}
-                  </span>
-                  <span
-                    className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${
-                      billingCycle === 'yearly'
-                        ? 'bg-[#EAB308] border-[#EAB308] text-zinc-950'
-                        : 'border-zinc-300 dark:border-zinc-700'
-                    }`}
-                  >
-                    {billingCycle === 'yearly' && <Check size={11} strokeWidth={3} />}
-                  </span>
-                </div>
-              </div>
             </section>
-
-            {/* Checkout / Downgrade Action */}
-            <div data-settings-section className="flex flex-col items-center justify-center gap-2 pt-1">
-              {billingCycle === 'free' ? (
-                userProfile?.plan === 'pro' ? (
-                  <button
-                    type="button"
-                    onClick={onCancelSubscription}
-                    className="px-6 py-2.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 rounded-xl font-semibold text-[13px] active:scale-[0.98] transition-colors cursor-pointer"
-                  >
-                    Downgrade to Free
-                  </button>
-                ) : (
-                  <p className="py-1 text-zinc-500 dark:text-zinc-400 text-xs font-medium">
-                    You are currently on the Free Access Plan.
-                  </p>
-                )
-              ) : (
-                <div className="w-full max-w-sm">{paystackButton}</div>
-              )}
-            </div>
 
             {/* Billing History Table */}
             <section
@@ -1699,6 +1426,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </section>
           </div>
         );
+      }
 
       case 'password':
         return (
@@ -2020,16 +1748,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       case 'account':
         return (
-          <div className="max-w-[1040px] space-y-8">
+          <div className="max-w-[820px] space-y-8">
             {renderSectionHeader(
               'Account / Lifecycle',
               'Account Lifecycle',
               'Pause your visibility whenever you need a break without losing chats, pitches, or connections.'
             )}
 
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start">
-              {/* Left 7 Columns: Status + Deactivation + Danger Zone */}
-              <div className="xl:col-span-7 space-y-5 min-w-0">
+            <div className="space-y-5">
+              <div className="space-y-5 min-w-0">
                 <section
                   data-settings-section
                   className={`p-5 sm:p-6 rounded-2xl border transition-colors ${
@@ -2185,19 +1912,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </button>
                   </section>
                 )}
-              </div>
-
-              {/* Right 5 Columns: Live Visibility Preview */}
-              <div data-settings-section className="xl:col-span-5 xl:sticky xl:top-8 space-y-3">
-                <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400 px-1">
-                  Discovery visibility preview
-                </div>
-                {renderLiveMemberCard(isDeactivatedLocal)}
-                <p className="text-[11.5px] text-zinc-400 dark:text-zinc-500 px-1 leading-relaxed">
-                  {isDeactivatedLocal
-                    ? 'Hidden from the discovery deck and public search until reactivated.'
-                    : 'Currently visible across discovery, community threads, and direct matches.'}
-                </p>
               </div>
             </div>
           </div>

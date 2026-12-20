@@ -16,7 +16,8 @@ import { safeHttpUrl } from '../lib/urlSafety';
 
 interface SwipeDeckProps {
   onMatch?: (startup: Startup) => void;
-  userProfile?: { name?: string, avatarUrl?: string, title?: string, email?: string };
+  userProfile?: { name?: string, avatarUrl?: string, title?: string, email?: string, plan?: string };
+  onNavigateToSubscription?: () => void;
 }
 
 let swipeDeckCache: { userKey: string; cards: Startup[]; loaded: boolean } | null = null;
@@ -25,7 +26,7 @@ export const clearSwipeDeckCache = () => {
 };
 
 // Main discovery swipe interface for investors
-const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }) => {
+const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, onNavigateToSubscription }) => {
   const userKey = (userProfile?.email || '').trim().toLowerCase() || '__default__';
   const hasCachedDeck = Boolean(swipeDeckCache && swipeDeckCache.loaded && (swipeDeckCache.userKey === userKey || userKey === '__default__'));
   const [activeTab, setActiveTab] = useState<'discover' | 'community'>('discover');
@@ -277,7 +278,8 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile }
                   }
                 });
               }} 
-              onViewProfile={setSelectedProfileId} 
+              onViewProfile={setSelectedProfileId}
+              onUpgradeToPro={onNavigateToSubscription}
             />
           </div>
         </div>

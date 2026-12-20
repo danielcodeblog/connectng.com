@@ -56,6 +56,7 @@ const DEFAULT_PLANS: PricingPlan[] = [
       { text: "Standard Profile Listing", included: true },
       { text: "Limited direct messaging", included: true },
       { text: "Basic matching & swipe deck", included: true },
+      { text: "Full Community Feed & Town Hall Access", included: false },
       { text: "Up to 2 Pitches (Pro Plan required)", included: false },
       { text: "Verified Pro badge (Founder/Investor)", included: false },
       { text: "Interactive strategy & pitch guides", included: false },
@@ -208,7 +209,7 @@ export function Pricing({
                 transition={{ type: "spring", stiffness: 350, damping: 28 }}
               />
             )}
-            <span>Yearly</span>
+            <span>1 Year (Save 50%)</span>
           </button>
         </div>
       </div>
@@ -286,17 +287,21 @@ export function Pricing({
                         />
                       </span>
                       <span className={plan.isPopular ? "text-zinc-800 font-medium text-xs sm:text-sm" : "text-zinc-400 font-medium text-xs sm:text-sm"}>
-                        / {isMonthly ? "month" : "month"}
+                        / {plan.period === "7 Days" ? "7 days" : isMonthly ? "month" : "1 year"}
                       </span>
                     </>
                   )}
                 </div>
 
-                {!isMonthly && !isCustom && planPriceValue > 0 && (
+                {!isMonthly && !isCustom && planPriceValue > 0 ? (
                   <p className={cn("text-xs font-semibold mb-6", plan.isPopular ? "text-zinc-900 text-center" : "text-[#FFBF00]")}>
-                    Save ${Number(plan.price) * 12 - Number(plan.yearlyPrice)} / year
+                    1 Full Year · Save ${Number(plan.price) * 12 - Number(plan.yearlyPrice)} / year
                   </p>
-                )}
+                ) : isMonthly && !isCustom && Number(plan.yearlyPrice) > 0 && Number(plan.yearlyPrice) !== Number(plan.price) ? (
+                  <p className={cn("text-xs font-semibold mb-6", plan.isPopular ? "text-zinc-900 text-center" : "text-[#FFBF00]")}>
+                    Or ${plan.yearlyPrice} for 1 year (Save ${Number(plan.price) * 12 - Number(plan.yearlyPrice)})
+                  </p>
+                ) : null}
                 
                 <div className="mt-2 mb-8 w-full">
 

@@ -1251,7 +1251,7 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
                   }}
                   className="flex-1 py-3 px-5 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs uppercase tracking-wider rounded-xl shadow-xs transition-all text-center cursor-pointer active:scale-95"
                 >
-                  Upgrade to Pro ($5/mo)
+                  Upgrade to Pro ($5/mo or $29/yr)
                 </button>
                 <button
                   onClick={() => setShowProUpgradeModal(false)}

@@ -339,13 +339,25 @@ export const StorageService = {
         }
         if (!data) return null;
         const uid = data.id || userId;
+        let resolvedAge: number | null = data.age !== undefined && data.age !== null ? Number(data.age) : null;
+        if (resolvedAge === null || Number.isNaN(resolvedAge)) {
+            try {
+                const { data: authData } = await supabase.auth.getUser();
+                if (authData?.user?.id === uid && authData.user.user_metadata?.age !== undefined && authData.user.user_metadata?.age !== null) {
+                    const metaAge = Number(authData.user.user_metadata.age);
+                    if (!Number.isNaN(metaAge) && metaAge > 0) {
+                        resolvedAge = metaAge;
+                    }
+                }
+            } catch {}
+        }
         const isLocalDeactivated = typeof window !== 'undefined' && localStorage.getItem(`connectup_deactivated_${uid}`) === 'true';
         const isDeactivated = data.is_active === false || data.deactivated === true || isLocalDeactivated;
         return {
             id: uid,
             name: data.full_name,
             title: data.title,
-            age: data.age,
+            age: resolvedAge,
             avatarUrl: data.avatar_url,
             location: data.location,
             email: data.email,

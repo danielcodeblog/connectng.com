@@ -5,7 +5,7 @@ import {
   UserGroupIcon, 
   Settings02Icon,
 } from 'hugeicons-react';
-import { Feather, Plus, ChevronLeft, ChevronRight, X, Sun, Moon } from 'lucide-react';
+import { Feather, Plus, ChevronLeft, ChevronRight, X, Sun, Moon, Lock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface SideNavProps {
@@ -135,10 +135,13 @@ export const SideNav: React.FC<SideNavProps> = ({ currentView, onViewChange, onP
                 </div>
                 
                 {!isCollapsed && (
-                  <span className={`text-sm block tracking-tight truncate ${
+                  <span className={`text-sm flex items-center gap-1.5 tracking-tight truncate ${
                     isActive ? 'font-bold' : 'font-medium'
                   }`}>
-                    {item.label}
+                    <span className="truncate">{item.label}</span>
+                    {item.id === 'community' && !isPro && (
+                      <Lock size={12} className={isActive ? 'text-amber-400 shrink-0' : 'text-zinc-400 shrink-0'} />
+                    )}
                   </span>
                 )}
 

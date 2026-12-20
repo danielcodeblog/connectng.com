@@ -23,6 +23,7 @@ import { LimelightNav } from './components/LimelightNav';
 import { LegalView } from './components/LegalView';
 import { SideNav } from './components/SideNav';
 import { SettingsView } from './components/SettingsView';
+import { ProCommunityGate } from './components/ProCommunityGate';
 import { ContactPage } from './components/ContactPage';
 import { BlogPage } from './components/BlogPage';
 import { AboutPage } from './components/AboutPage';
@@ -497,6 +498,7 @@ const App = () => {
     title: string;
     email: string;
     location: string;
+    age?: number | string | null;
     avatarUrl: string;
     plan?: string;
     billingCycle?: string | null;
@@ -513,6 +515,7 @@ const App = () => {
       title: '',
       email: '',
       location: '',
+      age: null,
       avatarUrl: '',
       plan: 'free',
       billingCycle: null,
@@ -581,7 +584,8 @@ const App = () => {
 
   // Wrapped create post callback to enforce Pro membership
   const handleOpenCreatePost = useCallback((quotePost: any = null) => {
-    if (userProfile?.plan === 'pro') {
+    const hasProCommunityAccess = userProfile?.plan === 'pro' || (role === UserRole.ADMIN && verifiedAdmin);
+    if (hasProCommunityAccess) {
       if (quotePost) {
         setPostToQuote(quotePost);
       } else {
@@ -590,13 +594,15 @@ const App = () => {
       setIsCreatingPost(true);
     } else {
       setNotification({
-        sender: "Premium Feature",
-        message: "Creating new posts is exclusive to Pro members.",
+        sender: "Pro Community",
+        message: "Community posts are exclusive to Pro members.",
         userId: "sys",
         type: 'system'
       });
+      setSettingsTab('subscription');
+      setCurrentView('settings');
     }
-  }, [userProfile, setNotification]);
+  }, [userProfile, role, verifiedAdmin, setNotification]);
 
   // Initialize Storage and Check Connection
   useEffect(() => {
@@ -699,17 +705,26 @@ const App = () => {
            } catch {}
         }
 
-        setUserProfile(prev => ({
-           ...prev,
-           name: currentProfile.name || prev.name || '',
-           title: currentProfile.title || prev.title || '',
-           avatarUrl: currentProfile.avatarUrl || prev.avatarUrl || '',
-           location: currentProfile.location || prev.location || '',
-           email: email || prev.email,
-           plan: currentProfile.plan || prev.plan,
-           isDeactivated: currentProfile.isDeactivated,
-           isActive: currentProfile.isActive
-        }));
+        setUserProfile(prev => {
+           const nextProfile = {
+             ...prev,
+             name: currentProfile.name || prev.name || '',
+             title: currentProfile.title || prev.title || '',
+             avatarUrl: currentProfile.avatarUrl || prev.avatarUrl || '',
+             location: currentProfile.location || prev.location || '',
+             age: currentProfile.age !== undefined ? currentProfile.age : (prev.age ?? null),
+             email: email || currentProfile.email || prev.email,
+             plan: currentProfile.plan || prev.plan,
+             billingCycle: currentProfile.billingCycle !== undefined ? currentProfile.billingCycle : prev.billingCycle,
+             subscriptionEndDate: currentProfile.subscriptionEndDate !== undefined ? currentProfile.subscriptionEndDate : prev.subscriptionEndDate,
+             isDeactivated: currentProfile.isDeactivated,
+             isActive: currentProfile.isActive
+           };
+           try {
+             localStorage.setItem('connectup_cached_profile', JSON.stringify(nextProfile));
+           } catch {}
+           return nextProfile;
+        });
 
         try {
           const txs = await StorageService.getTransactions();
@@ -958,6 +973,7 @@ const App = () => {
       title: '',
       email: '',
       location: '',
+      age: null,
       avatarUrl: '',
     });
     setAppState('AUTH');
@@ -989,6 +1005,7 @@ const App = () => {
                   title: '',
                   email: '',
                   location: '',
+                  age: null,
                   avatarUrl: '',
               });
               
@@ -1113,16 +1130,23 @@ const App = () => {
     setIsSaving(true);
     try {
       const profileToSave = updatedProfile || userProfile;
+      const normalizedAge = profileToSave.age !== undefined && profileToSave.age !== null && profileToSave.age !== ''
+        ? Number(profileToSave.age)
+        : null;
       await StorageService.updateUserProfile({
         name: profileToSave.name,
         title: profileToSave.title,
         avatarUrl: profileToSave.avatarUrl,
         location: profileToSave.location,
         email: profileToSave.email,
-        age: profileToSave.age !== undefined && profileToSave.age !== null && profileToSave.age !== '' ? Number(profileToSave.age) : null
+        age: normalizedAge
       });
       if (updatedProfile) {
-        setUserProfile(updatedProfile);
+        const nextProfile = { ...updatedProfile, age: normalizedAge };
+        setUserProfile(nextProfile);
+        try {
+          localStorage.setItem('connectup_cached_profile', JSON.stringify(nextProfile));
+        } catch {}
       }
       setIsSaving(false);
     } catch (error) {
@@ -1260,13 +1284,14 @@ const App = () => {
     }
   }, [userProfile, hasUsedTrial, currentUserId, setNotification, setHasUsedTrial]);
 
-  const handlePaystackSuccess = useCallback(async (reference: any) => {
+  const handlePaystackSuccess = useCallback(async (reference: any, cycleOverride?: 'monthly' | 'yearly') => {
     if (!userProfile) return;
     setIsProcessing(true);
-    const amount = billingCycle === 'yearly' ? 29 : 5;
+    const checkoutCycle: 'monthly' | 'yearly' = cycleOverride || (billingCycle === 'yearly' ? 'yearly' : 'monthly');
+    const amount = checkoutCycle === 'yearly' ? 29 : 5;
 
     const endDate = new Date();
-    if (billingCycle === 'yearly') {
+    if (checkoutCycle === 'yearly') {
       endDate.setFullYear(endDate.getFullYear() + 1);
     } else {
       endDate.setMonth(endDate.getMonth() + 1);
@@ -1301,7 +1326,7 @@ const App = () => {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ reference: refString, billingCycle, amount, plan: 'pro' }),
+        body: JSON.stringify({ reference: refString, billingCycle: checkoutCycle, amount, plan: 'pro' }),
       });
 
       const verifyData = await verifyRes.json().catch(() => ({}));
@@ -1310,7 +1335,7 @@ const App = () => {
       }
 
       const finalEndDate = verifyData.data?.subscriptionEndDate || endDate.toISOString();
-      const finalCycle = verifyData.data?.billingCycle || billingCycle;
+      const finalCycle = verifyData.data?.billingCycle || checkoutCycle;
 
       const verifiedProfile = {
         ...userProfile,
@@ -1331,7 +1356,7 @@ const App = () => {
 
       setNotification({
         sender: "Subscription Active",
-        message: `You are now on Pro Connect (${finalCycle === 'yearly' ? 'Annual' : 'Monthly'})! Enjoy premium features.`,
+        message: `You are now on Pro Connect (${finalCycle === 'yearly' ? '1 Year Annual' : 'Monthly'})! Enjoy premium features.`,
         userId: "sys",
         type: 'system'
       });
@@ -1406,7 +1431,7 @@ const App = () => {
 
   useEffect(() => {
     const fetchTransactions = async () => {
-      if (currentView === 'settings' && settingsPath === 'subscription') {
+      if (currentView === 'settings' && (settingsPath === 'subscription' || settingsTab === 'subscription')) {
         const txs = await StorageService.getTransactions();
         setTransactions(txs);
         
@@ -1417,7 +1442,9 @@ const App = () => {
       }
     };
     fetchTransactions();
-  }, [currentView, settingsPath, currentUserId, userProfile?.email]);
+  }, [currentView, settingsPath, settingsTab, currentUserId, userProfile?.email]);
+
+  const isProCommunityMember = userProfile?.plan === 'pro' || (role === UserRole.ADMIN && verifiedAdmin);
 
   const mainContent = useMemo(() => {
     if (currentView === 'contact') {
@@ -1425,6 +1452,17 @@ const App = () => {
     }
 
     if (currentView === 'community' || currentView === 'bookmarks') {
+      if (!isProCommunityMember) {
+        return (
+          <ProCommunityGate
+            onUpgradeToPro={handleNavigateToSubscription}
+            onStartFreeTrial={handleStartFreeTrial}
+            hasUsedTrial={hasUsedTrial}
+            isProcessing={isProcessing}
+            onBackToDashboard={() => handleNavClick('home')}
+          />
+        );
+      }
       return (
           <CommunityFeed 
               userProfile={userProfile} 
@@ -1435,6 +1473,10 @@ const App = () => {
               onAddPost={() => handleOpenCreatePost()}
               onQuotePost={(post) => handleOpenCreatePost(post)}
               onModalStateChange={setIsCommunityModalOpen}
+              onUpgradeToPro={handleNavigateToSubscription}
+              onStartFreeTrial={handleStartFreeTrial}
+              hasUsedTrial={hasUsedTrial}
+              isProcessing={isProcessing}
           />
       );
     }
@@ -1444,7 +1486,7 @@ const App = () => {
         <div className="min-h-screen w-full bg-[#fefce8] dark:bg-zinc-950 flex justify-center items-center py-6 px-4">
           <UserProfileView 
             userId={(userProfile as any)?.id || 'me'} 
-            onClose={() => setCurrentView('community')} 
+            onClose={() => setCurrentView(isProCommunityMember ? 'community' : 'home')} 
             onMessage={handleCommunityMessage}
           />
         </div>
@@ -1470,7 +1512,7 @@ const App = () => {
             return <div className="h-screen w-full bg-zinc-50/70 dark:bg-zinc-950" />;
         }
         return role === UserRole.INVESTOR ? (
-            <SwipeDeck onMatch={handleMatch} userProfile={userProfile} /> 
+            <SwipeDeck onMatch={handleMatch} userProfile={userProfile} onNavigateToSubscription={handleNavigateToSubscription} /> 
         ) : ( 
             <FounderDashboard 
                 userProfile={userProfile} 
@@ -1554,46 +1596,101 @@ const App = () => {
           isDeactivated={isAccountDeactivated}
           onDeactivateAccount={handleDeactivateAccount}
           onReactivateAccount={handleReactivateAccount}
-          paystackButton={
-            <PaystackButton
-              {...{
-                email: userProfile?.email || 'user@connectup.com',
-                amount: (billingCycle === 'yearly' ? 2900 : 500) * 1400,
-                metadata: { custom_fields: [], userId: currentUserId || '', billingCycle } as any,
-                publicKey: (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PAYSTACK_PUBLIC_KEY) || (typeof process !== 'undefined' && (process as any).env && ((process as any).env.VITE_PAYSTACK_PUBLIC_KEY || (process as any).env.PAYSTACK_PUBLIC_KEY)) || '',
-                text: isProcessing 
-                  ? 'Processing...' 
-                  : (userProfile?.plan === 'pro' && userProfile?.billingCycle === billingCycle)
-                    ? 'Current Plan Active'
-                    : `Pay with Paystack (${billingCycle === 'yearly' ? '$29 / year' : '$5 / month'})`,
-                onSuccess: (reference: any) => handlePaystackSuccess(reference),
-                onClose: () => setIsProcessing(false),
-                className: `w-full py-4 sm:py-[18px] rounded-xl font-bold text-base transition-all shadow-md border ${
-                  userProfile?.plan === 'pro' && userProfile?.billingCycle === billingCycle
-                    ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-500 border-transparent cursor-not-allowed'
-                    : 'bg-zinc-900 text-white dark:bg-[#EAB308] dark:text-black border-zinc-800 dark:border-[#EAB308] hover:bg-black dark:hover:bg-amber-300 hover:scale-[1.01] active:scale-[0.98] cursor-pointer shadow-lg flex items-center justify-center gap-2'
-                }`
-              }}
-              disabled={isProcessing || (userProfile?.plan === 'pro' && userProfile?.billingCycle === billingCycle)}
-            />
-          }
+          paystackButton={(() => {
+            const checkoutCycle: 'monthly' | 'yearly' = billingCycle === 'yearly' ? 'yearly' : 'monthly';
+            const isCurrentCycleActive = userProfile?.plan === 'pro' && userProfile?.billingCycle === checkoutCycle;
+            const publicKey = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PAYSTACK_PUBLIC_KEY) || (typeof process !== 'undefined' && (process as any).env && ((process as any).env.VITE_PAYSTACK_PUBLIC_KEY || (process as any).env.PAYSTACK_PUBLIC_KEY)) || '';
+            return (
+              <PaystackButton
+                key={`paystack-${checkoutCycle}`}
+                {...{
+                  email: userProfile?.email || 'user@connectup.com',
+                  amount: (checkoutCycle === 'yearly' ? 2900 : 500) * 1400,
+                  metadata: { custom_fields: [], userId: currentUserId || '', billingCycle: checkoutCycle } as any,
+                  publicKey,
+                  text: isProcessing 
+                    ? 'Processing...' 
+                    : isCurrentCycleActive
+                      ? 'Current Plan Active'
+                      : `Pay with Paystack (${checkoutCycle === 'yearly' ? '$29 / year' : '$5 / month'})`,
+                  onSuccess: (reference: any) => handlePaystackSuccess(reference, checkoutCycle),
+                  onClose: () => setIsProcessing(false),
+                  className: `w-full py-3 rounded-xl font-semibold text-xs sm:text-[13px] transition-all border ${
+                    isCurrentCycleActive
+                      ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-500 border-transparent cursor-not-allowed'
+                      : 'bg-[#EAB308] hover:bg-amber-400 text-zinc-950 border-[#EAB308] active:scale-[0.98] cursor-pointer shadow-xs flex items-center justify-center gap-2'
+                  }`
+                }}
+                disabled={isProcessing || isCurrentCycleActive}
+              />
+            );
+          })()}
+          paystackMonthlyButton={(() => {
+            const isCurrentMonthlyActive = userProfile?.plan === 'pro' && userProfile?.billingCycle === 'monthly';
+            const publicKey = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PAYSTACK_PUBLIC_KEY) || (typeof process !== 'undefined' && (process as any).env && ((process as any).env.VITE_PAYSTACK_PUBLIC_KEY || (process as any).env.PAYSTACK_PUBLIC_KEY)) || '';
+            return (
+              <PaystackButton
+                key="paystack-monthly"
+                {...{
+                  email: userProfile?.email || 'user@connectup.com',
+                  amount: 500 * 1400,
+                  metadata: { custom_fields: [], userId: currentUserId || '', billingCycle: 'monthly' } as any,
+                  publicKey,
+                  text: isProcessing
+                    ? 'Processing...'
+                    : isCurrentMonthlyActive
+                      ? 'Current Plan Active'
+                      : 'Subscribe Monthly ($5/mo)',
+                  onSuccess: (reference: any) => handlePaystackSuccess(reference, 'monthly'),
+                  onClose: () => setIsProcessing(false),
+                  className: `w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all border ${
+                    isCurrentMonthlyActive
+                      ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 border-transparent cursor-not-allowed'
+                      : 'bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 border-zinc-950 dark:border-zinc-100 active:scale-[0.98] cursor-pointer shadow-xs flex items-center justify-center gap-2'
+                  }`
+                }}
+                disabled={isProcessing || isCurrentMonthlyActive}
+              />
+            );
+          })()}
+          paystackYearlyButton={(() => {
+            const isCurrentYearlyActive = userProfile?.plan === 'pro' && userProfile?.billingCycle === 'yearly';
+            const publicKey = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_PAYSTACK_PUBLIC_KEY) || (typeof process !== 'undefined' && (process as any).env && ((process as any).env.VITE_PAYSTACK_PUBLIC_KEY || (process as any).env.PAYSTACK_PUBLIC_KEY)) || '';
+            return (
+              <PaystackButton
+                key="paystack-yearly"
+                {...{
+                  email: userProfile?.email || 'user@connectup.com',
+                  amount: 2900 * 1400,
+                  metadata: { custom_fields: [], userId: currentUserId || '', billingCycle: 'yearly' } as any,
+                  publicKey,
+                  text: isProcessing
+                    ? 'Processing...'
+                    : isCurrentYearlyActive
+                      ? 'Current Plan Active'
+                      : 'Subscribe for 1 Year ($29/yr)',
+                  onSuccess: (reference: any) => handlePaystackSuccess(reference, 'yearly'),
+                  onClose: () => setIsProcessing(false),
+                  className: `w-full py-2.5 px-4 rounded-xl font-semibold text-xs transition-all border ${
+                    isCurrentYearlyActive
+                      ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 border-transparent cursor-not-allowed'
+                      : 'bg-[#EAB308] hover:bg-amber-400 text-zinc-950 border-[#EAB308] active:scale-[0.98] cursor-pointer shadow-xs flex items-center justify-center gap-2'
+                  }`
+                }}
+                disabled={isProcessing || isCurrentYearlyActive}
+              />
+            );
+          })()}
         />
       );
     }
-
-
-               
-
-
-
-
 
     if (!isRoleResolved) {
         return <div className="h-screen w-full bg-zinc-50/70 dark:bg-zinc-950" />;
     }
 
     return role === UserRole.INVESTOR ? (
-        <SwipeDeck onMatch={handleMatch} userProfile={userProfile} /> 
+        <SwipeDeck onMatch={handleMatch} userProfile={userProfile} onNavigateToSubscription={handleNavigateToSubscription} /> 
     ) : ( 
         <FounderDashboard 
             userProfile={userProfile} 
@@ -1610,6 +1707,7 @@ const App = () => {
       currentView, 
       role, 
       isRoleResolved,
+      isProCommunityMember,
       userProfile, 
       activeStartupIdForChat, 
       chatSounds, 
@@ -1617,6 +1715,9 @@ const App = () => {
       settingsPath, 
       settingsTab,
       handleNavigateToSubscription,
+      handleStartFreeTrial,
+      hasUsedTrial,
+      isProcessing,
       isEditingDeck, 
       isCreatingPost, 
       handleSaveProfile, 
@@ -1630,6 +1731,10 @@ const App = () => {
       isUploadingAvatar,
       isSaving,
       billingCycle,
+      transactions,
+      currentUserId,
+      handlePaystackSuccess,
+      handleCancelSubscription,
       handleUpdatePassword,
       newPassword,
       setNewPassword,

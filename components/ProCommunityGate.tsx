@@ -144,10 +144,10 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
          ======================================================== */}
       <motion.div
         aria-hidden="true"
-        initial={shouldReduceMotion ? false : { opacity: 0.45, scale: 1.04 }}
-        animate={{ opacity: 0.92, scale: 1.015 }}
-        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-        className="pointer-events-none select-none absolute inset-0 overflow-hidden blur-[7px] sm:blur-[9px] dark:opacity-80"
+        initial={shouldReduceMotion ? false : { opacity: 0.4, scale: 1.03 }}
+        animate={{ opacity: 0.75, scale: 1.01 }}
+        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+        className="pointer-events-none select-none absolute inset-0 overflow-hidden blur-[8px] sm:blur-[10px] dark:opacity-65"
       >
         <div className="w-full max-w-[1380px] mx-auto h-full flex justify-center items-start gap-4 xl:gap-7 px-0 sm:px-4">
           {/* LEFT SIDEBAR (Laptop / Desktop): Fellowship & Topics */}
@@ -393,51 +393,48 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
       {/* Subtle Frost Scrim */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-white/35 dark:bg-[#09090B]/50 backdrop-blur-[2px]"
+        className="pointer-events-none absolute inset-0 bg-white/45 dark:bg-[#09090B]/60 backdrop-blur-[2px]"
       />
 
       {/* ========================================================
           CENTERED UPGRADE TO PRO OVERLAY
          ======================================================== */}
-      <div className="relative z-10 h-full w-full flex items-center justify-center px-3.5 sm:px-6 py-4 sm:py-8 overflow-y-auto">
+      <div className="relative z-10 h-full w-full flex items-center justify-center px-4 sm:px-6 py-4 sm:py-8 overflow-y-auto">
         <motion.div
-          initial={shouldReduceMotion ? false : { opacity: 0, y: 14, scale: 0.98 }}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 12, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-[490px] rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl p-5 sm:p-8 space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.14)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)]"
+          transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-[440px] rounded-2xl border border-zinc-200/90 dark:border-zinc-800/90 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl p-6 sm:p-8 space-y-6 shadow-[0_20px_56px_rgba(0,0,0,0.12)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
         >
-          <div className="space-y-4">
+          <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 flex items-center justify-center text-amber-700 dark:text-[#EAB308] shrink-0">
-                  <AnimatePresence mode="wait" initial={false}>
-                    {isUpgradeHovered ? (
-                      <motion.span
-                        key="unlock"
-                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.8 }}
-                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                      >
-                        <Unlock size={15} />
-                      </motion.span>
-                    ) : (
-                      <motion.span
-                        key="lock"
-                        initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.8 }}
-                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                      >
-                        <Lock size={15} />
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                <span className="text-xs font-mono font-medium text-amber-700 dark:text-[#EAB308]">
-                  Pro Members Only
-                </span>
+              <div className="inline-flex items-center gap-2 text-xs font-mono font-medium text-amber-700 dark:text-[#EAB308]">
+                <AnimatePresence mode="wait" initial={false}>
+                  {isUpgradeHovered ? (
+                    <motion.span
+                      key="unlock"
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.85 }}
+                      transition={{ duration: 0.14 }}
+                      className="inline-flex"
+                    >
+                      <Unlock size={14} />
+                    </motion.span>
+                  ) : (
+                    <motion.span
+                      key="lock"
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.85 }}
+                      transition={{ duration: 0.14 }}
+                      className="inline-flex"
+                    >
+                      <Lock size={14} />
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <span>Pro Members Only</span>
               </div>
 
               {onBackToDashboard && (
@@ -452,71 +449,61 @@ export const ProCommunityGate: React.FC<ProCommunityGateProps> = ({
               )}
             </div>
 
-            <div className="space-y-1.5">
-              <h1 className="text-lg sm:text-2xl font-bold tracking-[-0.025em] text-zinc-950 dark:text-white leading-snug [text-wrap:balance]">
-                ConnectUp Community is exclusive to Pro members
+            <div className="space-y-2">
+              <h1 className="text-xl sm:text-[24px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white leading-tight [text-wrap:balance]">
+                Join the ConnectUp Community
               </h1>
 
-              <p className="text-xs sm:text-[13.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                Upgrade to Pro Connect to read and publish dispatches, join live Town Hall boards, and message fellow builders directly.
+              <p className="text-[13px] sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                Upgrade to Pro to access founder dispatches, Town Hall boards, Mind Gym puzzles, and direct member chat.
               </p>
             </div>
-
-            <ul className="border-y border-zinc-200/80 dark:border-zinc-800/80 divide-y divide-zinc-200/70 dark:divide-zinc-800/70 text-xs">
-              {[
-                'Founder & investor dispatches across curated topics',
-                'Live Town Hall boards and Founder Mind Gym puzzles',
-                'Direct member messaging and warm introductions',
-              ].map((item) => (
-                <li
-                  key={item}
-                  className="py-2.5 flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300 font-medium"
-                >
-                  <Check size={14} className="text-[#EAB308] shrink-0" strokeWidth={2.5} />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
           </div>
 
-          <div className="pt-0.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
-            {onUpgradeToPro && (
-              <motion.button
-                type="button"
-                onClick={onUpgradeToPro}
-                onMouseEnter={() => setIsUpgradeHovered(true)}
-                onMouseLeave={() => setIsUpgradeHovered(false)}
-                onFocus={() => setIsUpgradeHovered(true)}
-                onBlur={() => setIsUpgradeHovered(false)}
-                disabled={isProcessing}
-                whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                className="group flex-1 inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
-              >
-                <span>Upgrade to Pro · $5/mo or $29/yr</span>
-                <ArrowRight
-                  size={14}
-                  className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-                />
-              </motion.button>
-            )}
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              {onUpgradeToPro && (
+                <motion.button
+                  type="button"
+                  onClick={onUpgradeToPro}
+                  onMouseEnter={() => setIsUpgradeHovered(true)}
+                  onMouseLeave={() => setIsUpgradeHovered(false)}
+                  onFocus={() => setIsUpgradeHovered(true)}
+                  onBlur={() => setIsUpgradeHovered(false)}
+                  disabled={isProcessing}
+                  whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
+                  className="group flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                >
+                  <span>Upgrade to Pro</span>
+                  <ArrowRight
+                    size={14}
+                    className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                  />
+                </motion.button>
+              )}
 
-            {!hasUsedTrial && onStartFreeTrial && (
-              <button
-                type="button"
-                onClick={onStartFreeTrial}
-                disabled={isProcessing}
-                className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#191920] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-950 dark:text-white font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
-              >
-                {isProcessing ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    <span>Activating...</span>
-                  </>
-                ) : (
-                  <span>Start 7-Day Free Trial</span>
-                )}
-              </button>
-            )}
+              {!hasUsedTrial && onStartFreeTrial && (
+                <button
+                  type="button"
+                  onClick={onStartFreeTrial}
+                  disabled={isProcessing}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#191920] hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-950 dark:text-white font-semibold text-xs sm:text-[13px] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 active:scale-[0.99]"
+                >
+                  {isProcessing ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>Activating...</span>
+                    </>
+                  ) : (
+                    <span>7-Day Free Trial</span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            <div className="text-[11.5px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-center sm:text-left">
+              $5/month or $29/year · Cancel anytime
+            </div>
           </div>
         </motion.div>
       </div>

@@ -47,65 +47,92 @@ const NotificationToast = React.memo(({
 }) => {
     if (!notification) return null;
 
+    const isError = notification.type === 'error';
+    const isSystem = notification.type === 'system';
+    const isMessage = notification.type === 'message';
+    const title = notification.sender || (isError ? 'Error' : isSystem ? 'Update' : 'Notification');
+
     return (
         <motion.div 
             key="notification-toast"
-            initial={{ y: -100, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: -100, opacity: 0 }}
-            transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+            role={isError ? 'alert' : 'status'}
+            aria-live={isError ? 'assertive' : 'polite'}
+            initial={{ y: -24, opacity: 0, scale: 0.97 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: -16, opacity: 0, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             drag="y"
             dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.8, bottom: 0.1 }}
+            dragElastic={{ top: 0.6, bottom: 0.08 }}
             onDragEnd={(_, info) => {
-                if (info.offset.y < -50) {
+                if (info.offset.y < -36) {
                     onDismiss();
                 }
             }}
-            className="fixed top-4 left-4 right-4 z-[60] flex justify-center cursor-grab active:cursor-grabbing"
+            className="fixed top-4 left-4 right-4 sm:top-5 sm:right-5 sm:left-auto z-[70] flex justify-center sm:justify-end pointer-events-none"
         >
             <div 
-                className={`backdrop-blur-xl border shadow-2xl rounded-full p-2 pr-5 flex items-center gap-3 cursor-pointer hover:scale-[1.02] active:scale-[0.98] transition-transform max-w-md w-full ${
-                    notification.type === 'error' ? 'bg-red-50/90 border-red-200' : 
-                    notification.type === 'system' ? 'bg-emerald-50/90 border-emerald-200' : 
-                    'bg-white/90 border-white/50'
+                className={`pointer-events-auto w-full max-w-[360px] rounded-2xl p-3.5 pr-3 flex items-start gap-3 backdrop-blur-xl bg-white/95 dark:bg-[#141418]/95 border shadow-[0_12px_32px_rgba(0,0,0,0.08)] dark:shadow-[0_16px_40px_rgba(0,0,0,0.5)] cursor-pointer transition-colors hover:bg-white dark:hover:bg-[#19191F] ${
+                    isError
+                        ? 'border-red-200/90 dark:border-red-900/60'
+                        : 'border-zinc-200/85 dark:border-zinc-800/90'
                 }`}
                 onClick={(e) => {
-                    // Prevent click when dragging
                     if (e.defaultPrevented) return;
                     onClick();
                 }}
             >
                 {notification.avatar ? (
-                     <img src={notification.avatar} className="w-10 h-10 rounded-full object-cover border border-zinc-100" alt="" loading="lazy" />
-                ) : notification.type === 'error' ? (
-                     <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-red-600"><AlertCircle size={20} /></div>
-                ) : notification.type === 'system' ? (
-                     <div className="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600"><Check size={20} /></div>
-                ) : (
-                     <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center text-zinc-500"><Bell size={20} /></div>
-                )}
-                
-                <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-baseline">
-                        <h4 className={`font-bold text-sm truncate ${
-                            notification.type === 'error' ? 'text-red-800' : 
-                            notification.type === 'system' ? 'text-emerald-800' : 
-                            'text-zinc-900'
-                        }`}>Notification</h4>
-                        <span className={`text-[10px] font-medium ${
-                            notification.type === 'error' ? 'text-red-400' : 
-                            notification.type === 'system' ? 'text-emerald-400' : 
-                            'text-zinc-400'
-                        }`}>Now</span>
+                    <img
+                        src={notification.avatar}
+                        alt={title}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-xl object-cover border border-zinc-200/80 dark:border-zinc-700 shrink-0 mt-0.5"
+                        loading="lazy"
+                    />
+                ) : isError ? (
+                    <div className="w-8 h-8 rounded-xl bg-red-500/10 dark:bg-red-500/15 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0 mt-0.5">
+                        <AlertCircle size={16} />
                     </div>
-                    <p className={`text-xs truncate ${
-                        notification.type === 'error' ? 'text-red-600' : 
-                        notification.type === 'system' ? 'text-emerald-600' : 
-                        'text-zinc-500'
-                    }`}>{notification.message}</p>
+                ) : isSystem ? (
+                    <div className="w-8 h-8 rounded-xl bg-zinc-950 dark:bg-[#EAB308] text-white dark:text-zinc-950 flex items-center justify-center shrink-0 mt-0.5">
+                        <Check size={15} strokeWidth={2.5} />
+                    </div>
+                ) : (
+                    <div className="w-8 h-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0 mt-0.5">
+                        <Bell size={15} />
+                    </div>
+                )}
+
+                <div className="flex-1 min-w-0 pt-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                        <h4 className={`text-[13px] font-semibold tracking-tight truncate ${
+                            isError ? 'text-red-700 dark:text-red-400' : 'text-zinc-950 dark:text-zinc-50'
+                        }`}>
+                            {title}
+                        </h4>
+                        <span className="text-[11px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500 shrink-0">
+                            {isMessage ? 'Now' : ''}
+                        </span>
+                    </div>
+                    <p className={`text-xs leading-relaxed mt-0.5 line-clamp-2 ${
+                        isError ? 'text-red-600/90 dark:text-red-300/90' : 'text-zinc-600 dark:text-zinc-400'
+                    }`}>
+                        {notification.message}
+                    </p>
                 </div>
-                {notification.type === 'message' && <div className="w-1.5 h-1.5 bg-brand-primary rounded-full shrink-0"></div>}
+
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onDismiss();
+                    }}
+                    aria-label="Dismiss notification"
+                    className="p-1.5 -mt-0.5 -mr-0.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0 cursor-pointer"
+                >
+                    <X size={14} />
+                </button>
             </div>
         </motion.div>
     );

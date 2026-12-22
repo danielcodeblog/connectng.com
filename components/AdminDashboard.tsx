@@ -20,7 +20,7 @@ import { UserRole, TownHallBoard } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { VideoPlayer } from './VideoPlayer';
 import { StorageService } from '../services/storageService';
-import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
+import { supabase, isSupabaseConfigured, createEphemeralSupabaseClient } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
 import { safeHttpUrl } from '../lib/urlSafety';
@@ -532,64 +532,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     return () => clearTimeout(timer);
   }, [activeToast, isToastPaused]);
 
-  const adminApiCall = async (path: string, options: RequestInit = {}) => {
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData?.session?.access_token || localStorage.getItem('connectup_admin_session_token') || localStorage.getItem('sb-token') || '';
-      
-      if (!token) {
-        throw new Error('Unauthorized: Missing valid administrator session token');
+  const runAdminRpc = async <T = any>(fnName: string, params: Record<string, any> = {}): Promise<T> => {
+    const { data, error } = await supabase.rpc(fnName, params);
+    if (error) {
+      const msg = String(error.message || '');
+      const code = String((error as any).code || '');
+      if (
+        code === '42883' ||
+        code === 'PGRST202' ||
+        msg.toLowerCase().includes('could not find the function') ||
+        msg.toLowerCase().includes('does not exist')
+      ) {
+        throw new Error(`Database function ${fnName} is missing. Please run admin_user_lifecycle.sql in the Supabase SQL Editor.`);
       }
-
-      const headers = {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-        ...options.headers
-      };
-      
-      const response = await fetch(path, {
-        ...options,
-        headers
-      });
-      
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || `HTTP error! status: ${response.status}`);
-      }
-      
-      return await response.json();
-    } catch (err: any) {
-      console.warn(`adminApiCall warning for ${path}:`, err);
-      throw err;
+      throw error;
     }
+    return data as T;
   };
 
   const fetchUsers = async (): Promise<AdminUser[]> => {
     try {
       let data: any[] | null = null;
-      
-      try {
-        const res = await adminApiCall('/api/admin/users');
-        if (Array.isArray(res) && res.length > 0) {
-          data = res;
-        }
-      } catch (e) {
-        console.warn("adminApiCall /api/admin/users fallback to profiles table:", e);
-      }
+      const { data: dbProfiles, error: profilesErr } = await supabase
+        .from('profiles')
+        .select('*');
 
-      if (!data || !Array.isArray(data) || data.length === 0) {
-        const { data: dbProfiles, error: profilesErr } = await supabase
-          .from('profiles')
-          .select('*');
-
-        if (!profilesErr && Array.isArray(dbProfiles)) {
-          data = [...dbProfiles].sort((a: any, b: any) =>
-            new Date(b.created_at || b.updated_at || b.last_seen || 0).getTime() -
-            new Date(a.created_at || a.updated_at || a.last_seen || 0).getTime()
-          );
-        } else if (profilesErr) {
-          console.error("Direct profiles query error:", profilesErr.message);
-        }
+      if (!profilesErr && Array.isArray(dbProfiles)) {
+        data = [...dbProfiles].sort((a: any, b: any) =>
+          new Date(b.created_at || b.updated_at || b.last_seen || 0).getTime() -
+          new Date(a.created_at || a.updated_at || a.last_seen || 0).getTime()
+        );
+      } else if (profilesErr) {
+        console.error("Direct profiles query error:", profilesErr.message);
       }
 
       if (data && Array.isArray(data)) {
@@ -636,20 +610,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     setIsFetchingSubscriptions(true);
     try {
       let data: any[] | null = null;
-      try {
-        data = await adminApiCall('/api/admin/subscriptions');
-      } catch (e) {
-        console.warn("adminApiCall /api/admin/subscriptions fallback:", e);
-      }
-
-      if (!data || !Array.isArray(data) || data.length === 0) {
-        const { data: dbSubs } = await supabase
-          .from('subscription_transactions')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (dbSubs && dbSubs.length > 0) {
-          data = dbSubs;
-        }
+      const { data: dbSubs } = await supabase
+        .from('subscription_transactions')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (dbSubs && dbSubs.length > 0) {
+        data = dbSubs;
       }
 
       let activeUsers = usersList && usersList.length > 0 ? usersList : users;
@@ -748,20 +714,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     setIsFetchingLogs(true);
     try {
       let data: any[] | null = null;
-      try {
-        data = await adminApiCall('/api/admin/logs');
-      } catch (e) {
-        console.warn("adminApiCall /api/admin/logs fallback:", e);
-      }
-
-      if (!data || !Array.isArray(data) || data.length === 0) {
-        const { data: dbLogs } = await supabase
-          .from('audit_logs')
-          .select('*')
-          .order('timestamp', { ascending: false });
-        if (dbLogs && dbLogs.length > 0) {
-          data = dbLogs;
-        }
+      const { data: dbLogs } = await supabase
+        .from('audit_logs')
+        .select('*')
+        .order('timestamp', { ascending: false });
+      if (dbLogs && dbLogs.length > 0) {
+        data = dbLogs;
       }
 
       if (data && Array.isArray(data) && data.length > 0) {
@@ -804,11 +762,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     });
 
     try {
-      await adminApiCall(`/api/admin/logs/${logId}`, { method: 'DELETE' });
-      showToast("Audit log entry removed");
-    } catch (e) {
-      console.warn("Could not delete log on server:", e);
-    }
+      await supabase.from('audit_logs').delete().eq('id', logId);
+    } catch {}
+    showToast("Audit log entry removed");
   };
 
   const handleClearAllLogs = async () => {
@@ -816,11 +772,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     setAuditLogs([]);
     try {
       localStorage.removeItem('connectup_admin_logs');
-      await adminApiCall('/api/admin/logs', { method: 'DELETE' });
-      showToast("All audit logs cleared");
-    } catch (e) {
-      console.warn("Could not clear logs on server:", e);
-    }
+      await supabase.from('audit_logs').delete().not('id', 'is', null);
+    } catch {}
+    showToast("All audit logs cleared");
   };
 
   const recordLog = async (action: string, details: string) => {
@@ -836,13 +790,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     setAuditLogs(prev => [newLogItem, ...prev]);
 
     try {
-      await adminApiCall('/api/admin/logs', {
-        method: 'POST',
-        body: JSON.stringify({ action, details, adminEmail })
+      await supabase.from('audit_logs').insert({
+        id: newLogItem.id,
+        admin_email: adminEmail,
+        action,
+        details,
+        timestamp: newLogItem.timestamp
       });
-    } catch (e) {
-      console.warn("Could not sync log to server:", e);
-    }
+    } catch {}
   };
 
   // Town Hall Boards Handlers
@@ -971,39 +926,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   const fetchReports = async () => {
     try {
       let data: any[] | null = null;
-      try {
-        data = await adminApiCall('/api/admin/reports');
-      } catch (e) {
-        console.warn("adminApiCall /api/admin/reports fallback:", e);
-      }
-
-      if (!data || !Array.isArray(data) || data.length === 0) {
-        const { data: dbReports } = await supabase
-          .from('reports')
-          .select('*')
-          .order('created_at', { ascending: false });
-        if (dbReports && dbReports.length > 0) {
-          data = dbReports;
-        }
+      const { data: dbReports } = await supabase
+        .from('reports')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (dbReports && dbReports.length > 0) {
+        data = dbReports;
       }
 
       if (data && Array.isArray(data) && data.length > 0) {
         const profileIds = Array.from(new Set([
           ...data.map((r: any) => r.reporter_id),
           ...data.map((r: any) => r.reported_profile_id)
-        ]));
+        ].filter(Boolean)));
 
         let profilesMap = new Map();
         if (profileIds.length > 0) {
-          try {
-            const profiles = await adminApiCall('/api/admin/users');
-            if (profiles && Array.isArray(profiles)) {
-              profiles.forEach((p: any) => profilesMap.set(p.id, p));
-            }
-          } catch (e) {
-            const { data: dbProfs } = await supabase.from('profiles').select('*').in('id', profileIds);
-            if (dbProfs) dbProfs.forEach((p: any) => profilesMap.set(p.id, p));
-          }
+          const { data: dbProfs } = await supabase.from('profiles').select('*').in('id', profileIds);
+          if (dbProfs) dbProfs.forEach((p: any) => profilesMap.set(p.id, p));
         }
 
         const mappedReports: AdminReport[] = data.map((r: any) => {
@@ -1063,30 +1003,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
   const fetchDashboardCounts = async () => {
     try {
-      let counts: any = null;
-      try {
-        counts = await adminApiCall('/api/admin/counts');
-      } catch (e) {
-        console.warn("adminApiCall /api/admin/counts fallback:", e);
-      }
-
-      if (counts && typeof counts.startups === 'number') {
-        setStartupsCount(counts.startups ?? 0);
-        setSwipesCount(counts.swipes ?? 0);
-        setPostsCount(counts.posts ?? 0);
-        setPitchesCount(counts.pitches ?? 0);
-      } else {
-        const [startupsRes, swipesRes, postsRes, pitchesRes] = await Promise.all([
-          supabase.from('startups').select('id', { count: 'exact', head: true }),
-          supabase.from('swipes').select('id', { count: 'exact', head: true }),
-          supabase.from('community_posts').select('id', { count: 'exact', head: true }),
-          supabase.from('pitches').select('id', { count: 'exact', head: true })
-        ]);
-        setStartupsCount(startupsRes.count ?? 0);
-        setSwipesCount(swipesRes.count ?? 0);
-        setPostsCount(postsRes.count ?? 0);
-        setPitchesCount(pitchesRes.count ?? 0);
-      }
+      const [startupsRes, swipesRes, postsRes, pitchesRes] = await Promise.all([
+        supabase.from('startups').select('id', { count: 'exact', head: true }),
+        supabase.from('swipes').select('id', { count: 'exact', head: true }),
+        supabase.from('community_posts').select('id', { count: 'exact', head: true }),
+        supabase.from('pitches').select('id', { count: 'exact', head: true })
+      ]);
+      setStartupsCount(startupsRes.count ?? 0);
+      setSwipesCount(swipesRes.count ?? 0);
+      setPostsCount(postsRes.count ?? 0);
+      setPitchesCount(pitchesRes.count ?? 0);
     } catch (err) {
       setStartupsCount(0);
       setSwipesCount(0);
@@ -3152,7 +3078,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                             onClick={async () => {
                               if (!confirm(`Are you sure you want to delete ${u.name} (${u.email})?`)) return;
                               try {
-                                await adminApiCall(`/api/admin/users/${u.id}`, { method: 'DELETE' });
+                                await runAdminRpc('admin_delete_user', { target_user_id: u.id });
                                 setUsers(prev => prev.filter(item => item.id !== u.id));
                                 await recordLog('USER_DELETION', `Deleted user account ${u.name} (${u.email})`);
                                 showToast(`Deleted user ${u.name}`, 'success', 'User Deleted');
@@ -3309,7 +3235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                   onClick={async () => {
                                     if (!confirm(`Are you sure you want to delete ${u.name} (${u.email})?`)) return;
                                     try {
-                                      await adminApiCall(`/api/admin/users/${u.id}`, { method: 'DELETE' });
+                                      await runAdminRpc('admin_delete_user', { target_user_id: u.id });
                                       setUsers(prev => prev.filter(item => item.id !== u.id));
                                       await recordLog('USER_DELETION', `Deleted user account ${u.name} (${u.email})`);
                                       showToast(`Deleted user ${u.name}`, 'success', 'User Deleted');
@@ -3529,9 +3455,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                 onClick={async () => {
                                   if (!confirm("Confirm refund for this transaction?")) return;
                                   try {
-                                    await adminApiCall(`/api/admin/subscriptions/${s.id}/refund`, {
-                                      method: 'POST',
-                                      body: JSON.stringify({ userId: s.userId })
+                                    await runAdminRpc('admin_refund_subscription', {
+                                      target_transaction_id: s.id,
+                                      target_user_id: s.userId || null
                                     });
                                     setSubscriptions(prev => prev.map(item => item.id === s.id ? { ...item, status: 'refunded' } : item));
                                     await recordLog('SUBSCRIPTION_REFUND', `Refunded transaction ${s.id.substring(0, 10)} for ${s.userName} (${s.userEmail})`);
@@ -3675,9 +3601,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                       onClick={async () => {
                                         if (!confirm("Confirm refund for this transaction?")) return;
                                         try {
-                                          await adminApiCall(`/api/admin/subscriptions/${s.id}/refund`, {
-                                            method: 'POST',
-                                            body: JSON.stringify({ userId: s.userId })
+                                          await runAdminRpc('admin_refund_subscription', {
+                                            target_transaction_id: s.id,
+                                            target_user_id: s.userId || null
                                           });
                                           setSubscriptions(prev => prev.map(item => item.id === s.id ? { ...item, status: 'refunded' } : item));
                                           await recordLog('SUBSCRIPTION_REFUND', `Refunded transaction ${s.id.substring(0, 10)} for ${s.userName} (${s.userEmail})`);
@@ -3782,7 +3708,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           <button
                             onClick={async () => {
                               try {
-                                await adminApiCall(`/api/admin/reports/${r.id}`, { method: 'DELETE' });
+                                await runAdminRpc('admin_resolve_report', { target_report_id: r.id });
                                 setReports(prev => prev.filter(item => item.id !== r.id));
                                 showToast("Report resolved", "success", "Case Resolved");
                               } catch (e: any) {
@@ -4281,14 +4207,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     <button
                       onClick={async () => {
                         try {
-                          await adminApiCall('/api/admin/profile', {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              fullName: adminProfileState.fullName,
-                              title: adminProfileState.title,
-                              email: adminProfileState.email || userProfile?.email || 'admin@connectup.com'
-                            })
-                          });
+                          const targetProfileId = userProfile?.id || (await supabase.auth.getUser()).data?.user?.id;
+                          if (isSupabaseConfigured && !StorageService.isMockMode() && targetProfileId) {
+                            const { error: profileErr } = await supabase
+                              .from('profiles')
+                              .update({
+                                full_name: adminProfileState.fullName,
+                                title: adminProfileState.title,
+                                updated_at: new Date().toISOString()
+                              })
+                              .eq('id', targetProfileId);
+                            if (profileErr) throw profileErr;
+                          }
                           await recordLog('ADMIN_PROFILE_UPDATE', `Updated admin profile: ${adminProfileState.fullName} (${adminProfileState.title})`);
                           showToast("Admin profile saved successfully");
                         } catch (e: any) {
@@ -4401,35 +4331,63 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     return;
                   }
 
-                  const res = await adminApiCall('/api/admin/users', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      password,
-                      profile: {
+                  const ephemeralClient = createEphemeralSupabaseClient();
+                  const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
+                    email,
+                    password,
+                    options: {
+                      data: {
                         full_name: name,
-                        email,
-                        role,
-                        plan,
-                        updated_at: new Date().toISOString()
+                        role: role === 'INVESTOR' ? 'INVESTOR' : 'FOUNDER'
                       }
-                    })
+                    }
                   });
 
-                  const serverUser = res?.user;
-                  const createdId = res?.userId || serverUser?.id;
+                  if (signUpErr) {
+                    throw new Error(signUpErr.message || 'Could not create user account.');
+                  }
+
+                  const createdId = signUpData?.user?.id;
+                  if (createdId) {
+                    const profilePayload = {
+                      id: createdId,
+                      full_name: name,
+                      email,
+                      role: role === 'INVESTOR' ? 'INVESTOR' : 'FOUNDER',
+                      updated_at: new Date().toISOString()
+                    };
+                    await supabase.from('profiles').upsert(profilePayload, { onConflict: 'id' });
+
+                    if (role === 'ADMIN') {
+                      await runAdminRpc('admin_set_user_role', {
+                        target_user_id: createdId,
+                        target_role: 'ADMIN'
+                      }).catch(() => {});
+                    }
+                    if (plan === 'pro') {
+                      await runAdminRpc('admin_set_user_plan', {
+                        target_user_id: createdId,
+                        target_plan: 'pro',
+                        target_billing_cycle: 'yearly',
+                        record_transaction: true
+                      }).catch(() => {});
+                    }
+                  }
+
+                  const res = { requiresConfirmation: !signUpData?.session };
                   const createdAdminUser: AdminUser | null = createdId ? {
                     id: createdId,
-                    name: serverUser?.full_name || name,
-                    email: serverUser?.email || email,
-                    role: ((serverUser?.role || role).toUpperCase() as AdminUser['role']),
-                    plan: serverUser?.plan === 'pro' ? 'pro' : 'free',
-                    billingCycle: serverUser?.billing_cycle || null,
+                    name,
+                    email,
+                    role,
+                    plan,
+                    billingCycle: plan === 'pro' ? 'yearly' : null,
                     status: 'active',
                     isActive: true,
-                    avatarUrl: serverUser?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
-                    location: serverUser?.location || 'Remote',
-                    joinedDate: new Date(serverUser?.created_at || Date.now()).toLocaleDateString(),
-                    joinedAt: serverUser?.created_at || new Date().toISOString(),
+                    avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name || email)}&backgroundColor=18181b,27272a&textColor=f4f4f5`,
+                    location: 'Remote',
+                    joinedDate: new Date().toLocaleDateString(),
+                    joinedAt: new Date().toISOString(),
                     lastActive: 'Just now'
                   } : null;
 
@@ -4595,18 +4553,41 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 }
                 
                 try {
-                  await adminApiCall('/api/admin/subscriptions', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      user_id: userObj.id,
-                      amount: 60,
-                      billing_cycle: 'yearly',
-                      provider: 'Manual Grant',
-                      status: 'completed'
-                    })
+                  const { data: rpcData, error: rpcError } = await supabase.rpc('admin_set_user_plan', {
+                    target_user_id: userObj.id,
+                    target_plan: 'pro',
+                    target_billing_cycle: 'yearly',
+                    record_transaction: true
                   });
 
-                  setUsers(prev => prev.map(u => u.id === userObj.id ? { ...u, plan: 'pro', billingCycle: 'yearly' } : u));
+                  if (rpcError) {
+                    const msg = String(rpcError.message || '');
+                    const code = String((rpcError as any).code || '');
+                    if (
+                      code === '42883' ||
+                      code === 'PGRST202' ||
+                      msg.toLowerCase().includes('could not find the function') ||
+                      msg.toLowerCase().includes('does not exist')
+                    ) {
+                      throw new Error('Database function admin_set_user_plan is missing. Please run admin_user_lifecycle.sql in the Supabase SQL Editor.');
+                    }
+                    throw rpcError;
+                  }
+
+                  const result = rpcData as {
+                    billing_cycle?: string | null;
+                    subscription_status?: string | null;
+                    subscription_end_date?: string | null;
+                  } | null;
+
+                  setUsers(prev => prev.map(u => u.id === userObj.id ? {
+                    ...u,
+                    plan: 'pro',
+                    subscriptionTier: 'pro',
+                    subscriptionStatus: result?.subscription_status || 'active',
+                    billingCycle: (result?.billing_cycle as AdminUser['billingCycle']) ?? 'yearly',
+                    subscriptionEndDate: result?.subscription_end_date ?? u.subscriptionEndDate
+                  } : u));
                   await recordLog('SUBSCRIPTION_GRANT', `Granted Pro tier access (yearly) to ${userObj.name} (${email})`);
 
                   setIsGrantSubModalOpen(false);
@@ -4837,9 +4818,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       onChange={async (e) => {
                         const newRole = e.target.value as any;
                         try {
-                          await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
-                            method: 'PUT',
-                            body: JSON.stringify({ role: newRole })
+                          await runAdminRpc('admin_set_user_role', {
+                            target_user_id: selectedUserProfile.id,
+                            target_role: newRole
                           });
                           setSelectedUserProfile(prev => prev ? { ...prev, role: newRole } : null);
                           setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, role: newRole } : u));
@@ -4864,12 +4845,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       onChange={async (e) => {
                         const newPlan = e.target.value as any;
                         try {
-                          await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
-                            method: 'PUT',
-                            body: JSON.stringify({ plan: newPlan })
+                          const { data: rpcData, error: rpcError } = await supabase.rpc('admin_set_user_plan', {
+                            target_user_id: selectedUserProfile.id,
+                            target_plan: newPlan,
+                            target_billing_cycle: newPlan === 'pro' ? 'yearly' : null,
+                            record_transaction: false
                           });
-                          setSelectedUserProfile(prev => prev ? { ...prev, plan: newPlan } : null);
-                          setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, plan: newPlan } : u));
+
+                          if (rpcError) {
+                            const msg = String(rpcError.message || '');
+                            const code = String((rpcError as any).code || '');
+                            if (
+                              code === '42883' ||
+                              code === 'PGRST202' ||
+                              msg.toLowerCase().includes('could not find the function') ||
+                              msg.toLowerCase().includes('does not exist')
+                            ) {
+                              throw new Error('Database function admin_set_user_plan is missing. Please run admin_user_lifecycle.sql in the Supabase SQL Editor.');
+                            }
+                            throw rpcError;
+                          }
+
+                          const result = rpcData as {
+                            billing_cycle?: string | null;
+                            subscription_status?: string | null;
+                            subscription_end_date?: string | null;
+                          } | null;
+
+                          const updatedPatch = {
+                            plan: newPlan,
+                            subscriptionTier: newPlan,
+                            subscriptionStatus: result?.subscription_status ?? (newPlan === 'pro' ? 'active' : 'inactive'),
+                            billingCycle: (result?.billing_cycle as AdminUser['billingCycle']) ?? (newPlan === 'pro' ? 'yearly' : null),
+                            subscriptionEndDate: newPlan === 'pro' ? (result?.subscription_end_date ?? null) : null
+                          };
+
+                          setSelectedUserProfile(prev => prev ? { ...prev, ...updatedPatch } : null);
+                          setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, ...updatedPatch } : u));
                           await recordLog('USER_UPDATE', `Updated subscription plan to ${newPlan} for ${selectedUserProfile.name} (${selectedUserProfile.email})`);
                           showToast(`Plan updated to ${newPlan}`, 'success', 'Plan Updated');
                           fetchSubscriptions();
@@ -4894,10 +4906,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       onChange={async (e) => {
                         const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
                         try {
-                          await adminApiCall(`/api/admin/users/${selectedUserProfile.id}`, {
-                            method: 'PUT',
-                            body: JSON.stringify({ age: val })
-                          });
+                          const { error: ageErr } = await supabase
+                            .from('profiles')
+                            .update({ age: val ?? null, updated_at: new Date().toISOString() })
+                            .eq('id', selectedUserProfile.id);
+                          if (ageErr) throw ageErr;
                           setSelectedUserProfile(prev => prev ? { ...prev, age: val } : null);
                           setUsers(prev => prev.map(u => u.id === selectedUserProfile.id ? { ...u, age: val } : u));
                           await recordLog('USER_UPDATE', `Updated age to ${val ?? 'N/A'} for ${selectedUserProfile.name} (${selectedUserProfile.email})`);
@@ -5198,7 +5211,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 <button
                   onClick={async () => {
                     try {
-                      await adminApiCall(`/api/admin/reports/${selectedReport.id}`, { method: 'DELETE' });
+                      await runAdminRpc('admin_resolve_report', { target_report_id: selectedReport.id });
                       setReports(prev => prev.filter(item => item.id !== selectedReport.id));
                       setSelectedReport(null);
                       showToast("Case resolved and closed", "success", "Case Closed");

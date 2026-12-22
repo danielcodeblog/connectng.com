@@ -96,3 +96,12 @@ export const isSupabaseConfigured = !!supabaseUrl &&
                                    !!supabaseKey && 
                                    supabaseKey !== 'placeholder-key' && 
                                    !supabaseKey.startsWith('sb_publishable_');
+
+export const createEphemeralSupabaseClient = () =>
+  createClient(supabaseUrl, supabaseKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });

@@ -16,86 +16,6 @@ import { safeMediaUrl } from '../lib/urlSafety';
 import gsap from 'gsap';
 import { glideIndicator, prefersReducedMotion, runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
 
-const FALLBACK_GIFS = [
-  {
-    id: 'fb1',
-    url: 'https://media.giphy.com/media/lMooIrB6v8N7A1A7An/giphy.gif', // nodding yes / agreement
-    previewUrl: 'https://media.giphy.com/media/lMooIrB6v8N7A1A7An/200.gif',
-    tag: ['agree', 'yes', 'nod', 'ok', 'colleague', 'founder']
-  },
-  {
-    id: 'fb2',
-    url: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1K76/giphy.gif', // clap / celebration
-    previewUrl: 'https://media.giphy.com/media/l3q2XhfQ8oCkm1K76/200.gif',
-    tag: ['celebrate', 'clap', 'win', 'startup', 'happy', 'invest']
-  },
-  {
-    id: 'fb3',
-    url: 'https://media.giphy.com/media/d31w24psGYeekCZy/giphy.gif', // mind blown / idea
-    previewUrl: 'https://media.giphy.com/media/d31w24psGYeekCZy/200.gif',
-    tag: ['idea', 'wow', 'mind', 'blown', 'shock', 'creative', 'design']
-  },
-  {
-    id: 'fb4',
-    url: 'https://media.giphy.com/media/BPR6Nw79mgwi7HsGdO/giphy.gif', // cheers / celebration leo
-    previewUrl: 'https://media.giphy.com/media/BPR6Nw79mgwi7HsGdO/200.gif',
-    tag: ['celebrate', 'cheers', 'champagne', 'drink', 'win', 'investor']
-  },
-  {
-    id: 'fb5',
-    url: 'https://media.giphy.com/media/t3cL1ChAcf7qM/giphy.gif', // thumbs up office
-    previewUrl: 'https://media.giphy.com/media/t3cL1ChAcf7qM/200.gif',
-    tag: ['agree', 'yes', 'thumbs', 'up', 'office', 'cool', 'ok']
-  },
-  {
-    id: 'fb6',
-    url: 'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/giphy.gif', // coding / building keyboard
-    previewUrl: 'https://media.giphy.com/media/3o7TKSjRrfIPjeiVyM/200.gif',
-    tag: ['startup', 'coding', 'tech', 'build', 'work', 'keyboard']
-  },
-  {
-    id: 'fb7',
-    url: 'https://media.giphy.com/media/X9ndB7gXvSGO4/giphy.gif', // excitement win
-    previewUrl: 'https://media.giphy.com/media/X9ndB7gXvSGO4/200.gif',
-    tag: ['celebrate', 'laugh', 'happy', 'excited', 'yes', 'yeah']
-  },
-  {
-    id: 'fb8',
-    url: 'https://media.giphy.com/media/xT0xezQGu5xCDDSgeI/giphy.gif', // charts up stonk index
-    previewUrl: 'https://media.giphy.com/media/xT0xezQGu5xCDDSgeI/200.gif',
-    tag: ['stats', 'growth', 'charts', 'up', 'scale', 'money', 'revenue']
-  }
-];
-
-const GifIcon = ({ size = 20 }: { size?: number }) => (
-  <svg 
-    width={size} 
-    height={size} 
-    viewBox="0 0 24 24" 
-    fill="none" 
-    stroke="currentColor" 
-    strokeWidth="2.5" 
-    strokeLinecap="round" 
-    strokeLinejoin="round"
-    className="transition-all"
-  >
-    <rect x="3" y="3" width="18" height="18" rx="5" ry="5" />
-    <text 
-      x="50%" 
-      y="52%" 
-      dominantBaseline="central" 
-      textAnchor="middle" 
-      fontSize="9" 
-      fontWeight="900" 
-      fontFamily="system-ui, -apple-system, sans-serif" 
-      fill="currentColor"
-      stroke="none"
-    >
-      GIF
-    </text>
-  </svg>
-);
-
 interface ChatInterfaceProps {
   role: UserRole;
   activeStartupId: string | null;
@@ -198,13 +118,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
 
-  // GIF States & Refs
-  const [showGifPicker, setShowGifPicker] = useState(false);
-  const [gifSearchQuery, setGifSearchQuery] = useState('');
-  const [gifsList, setGifsList] = useState<any[]>([]);
-  const [isGifLoading, setIsGifLoading] = useState(false);
-  const gifSearchTimerRef = useRef<any>(null);
-
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -282,7 +195,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
         if (peerTypingTimeoutRef.current) clearTimeout(peerTypingTimeoutRef.current);
         if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
-        if (gifSearchTimerRef.current) clearTimeout(gifSearchTimerRef.current);
         
         if (window.visualViewport) {
             window.visualViewport.removeEventListener('resize', handleResize);
@@ -751,86 +663,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
       window.open('https://meet.google.com/new', '_blank', 'noopener,noreferrer');
   };
 
-  // --- GIF Picker Methods ---
-
-  const fetchGifs = async (query: string = '') => {
-    setIsGifLoading(true);
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      const token = sessionData?.session?.access_token;
-      
-      let url = `/api/gifs`;
-      if (query.trim()) {
-        url += `?q=${encodeURIComponent(query)}`;
-      }
-
-      if (!token) {
-        console.error('[Client] No auth token available');
-        setIsGifLoading(false);
-        return;
-      }
-
-      const res = await fetch(url, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (!res.ok) throw new Error('Failed to fetch from proxy GIF API');
-      const json = await res.json();
-      
-      if (json.data && Array.isArray(json.data)) {
-        const mapped = json.data.map((item: any) => ({
-          id: item.id,
-          url: item.images.original.url,
-          previewUrl: item.images.fixed_height?.url || item.images.original?.url
-        }));
-        setGifsList(mapped);
-      } else {
-        throw new Error('Invalid Giphy response structure');
-      }
-    } catch (err) {
-      console.warn('Giphy API error, using fallback GIFs:', err);
-      if (query.trim()) {
-        const lowerQ = query.toLowerCase();
-        const filtered = FALLBACK_GIFS.filter(g => 
-          g.tag.some(t => t.includes(lowerQ)) || 
-          g.id.includes(lowerQ)
-        );
-        setGifsList(filtered.length > 0 ? filtered : FALLBACK_GIFS);
-      } else {
-        setGifsList(FALLBACK_GIFS);
-      }
-    } finally {
-      setIsGifLoading(false);
-    }
-  };
-
-  const debouncedSearchGifs = (query: string) => {
-    if (gifSearchTimerRef.current) clearTimeout(gifSearchTimerRef.current);
-    gifSearchTimerRef.current = setTimeout(() => {
-      fetchGifs(query);
-    }, 400);
-  };
-
-  useEffect(() => {
-    if (showGifPicker) {
-      fetchGifs(gifSearchQuery);
-    }
-  }, [showGifPicker]);
-
-  const handleCategoryClick = (category: string) => {
-    setGifSearchQuery(category);
-    fetchGifs(category);
-  };
-
-  const handleSendGif = (gifUrl: string) => {
-    handleSendMessage(gifUrl, 'text');
-    setShowGifPicker(false);
-    setGifSearchQuery('');
-  };
-
-  // --- Voice Recording Logic Removed ---
-
   // --- Render Components ---
 
   const unreadChatsCount = chats.filter(c => c.unread > 0).length;
@@ -1241,18 +1073,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
                               {/* Bubble */}
                               <div className={`relative px-3.5 py-2.5 ${bubbleCorners} text-[14px] leading-relaxed break-words group transition-colors select-text ${isMe ? 'bg-[#EAB308] text-zinc-950 font-medium' : 'bg-zinc-100/90 dark:bg-[#17171B] text-zinc-900 dark:text-zinc-100 border border-zinc-200/70 dark:border-zinc-800/80'}`}>
-                                {/* Text Content */}
                                 {msg.type === 'text' && (
-                                   msg.text?.startsWith('http') && (msg.text.includes('giphy') || msg.text.includes('gif')) ? (
-                                       <div className="relative">
-                                           <div className="absolute top-1.5 left-1.5 bg-black/50 text-white text-[10px] px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                               <GifIcon size={11} /> GIF
-                                           </div>
-                                           <img src={msg.text} alt="GIF" className="rounded-lg max-w-full h-auto" />
-                                       </div>
-                                   ) : (
-                                       <p className="whitespace-pre-wrap">{msg.text}</p>
-                                   )
+                                  <p className="whitespace-pre-wrap">{msg.text}</p>
                                 )}
 
                               {/* Audio Content */}
@@ -1392,87 +1214,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
               className="px-3 pt-3 pb-4 sm:px-6 sm:py-3.5 bg-white dark:bg-[#0E0E11] border-t border-zinc-200/70 dark:border-zinc-800/80 shrink-0 w-full z-40 relative transition-colors"
               style={{ paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}
             >
-              {/* GIF Picker Overlay */}
-              {showGifPicker && (
-                <div 
-                  className="bg-white dark:bg-zinc-900 rounded-2xl shadow-xl border border-zinc-200 dark:border-zinc-800 absolute bottom-full left-3 right-3 sm:left-auto sm:right-6 sm:w-[350px] max-h-[360px] mb-2 flex flex-col z-50 animate-in slide-in-from-bottom-2 duration-150 overflow-hidden"
-                >
-                  <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-950 shrink-0">
-                    <span className="font-bold text-xs text-zinc-500 dark:text-zinc-400 tracking-tight">Search GIFs</span>
-                    <button 
-                      onClick={() => setShowGifPicker(false)}
-                      className="text-zinc-400 hover:text-zinc-900 dark:hover:text-white font-bold text-[11px] px-2 py-0.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                    >
-                      Close
-                    </button>
-                  </div>
-                  
-                  {/* Search input inside GIF Picker */}
-                  <div className="p-2 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
-                    <div className="relative">
-                      <Search size={14} className="absolute left-3 top-2.5 text-zinc-400" />
-                      <input 
-                        type="text" 
-                        placeholder="Search GIPHY..."
-                        value={gifSearchQuery}
-                        onChange={(e) => {
-                          setGifSearchQuery(e.target.value);
-                          debouncedSearchGifs(e.target.value);
-                        }}
-                        className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500/20 focus:bg-white dark:focus:bg-zinc-900"
-                        autoFocus
-                      />
-                    </div>
-                  </div>
-
-                  {/* Popular / Quick Categories scroll */}
-                  <div className="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto border-b border-zinc-100 dark:border-zinc-800 shrink-0 no-scrollbar select-none">
-                    {['👍 agree', '🎉 celebrate', '😂 laugh', '💡 idea', '😮 wow', '🤔 think', '📊 stats', '💼 startup'].map((cat) => (
-                      <button
-                        key={cat}
-                        onClick={() => handleCategoryClick(cat.split(' ')[1])}
-                        className="px-2.5 py-1 text-[11px] font-bold bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 rounded-lg whitespace-nowrap active:scale-95 transition-all focus:outline-none select-none"
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Grid of GIFs */}
-                  <div className="flex-1 overflow-y-auto p-2 min-h-[180px] bg-white dark:bg-zinc-900">
-                    {isGifLoading ? (
-                      <div className="h-40 flex items-center justify-center">
-                        <div className="animate-spin rounded-full h-5 w-5 border-2 border-brand-primary border-t-zinc-200 dark:border-t-zinc-700" />
-                      </div>
-                    ) : gifsList.length === 0 ? (
-                      <div className="h-40 flex flex-col items-center justify-center text-zinc-400 text-xs text-center p-4">
-                        <span>No GIFs found.</span>
-                        <span className="opacity-60 mt-0.5">Try searching for something else like "launch".</span>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {gifsList.map((gif) => (
-                          <button
-                            key={gif.id}
-                            type="button"
-                            onClick={() => handleSendGif(gif.url)}
-                            className="relative aspect-video w-full rounded-lg overflow-hidden bg-zinc-50 dark:bg-zinc-800 hover:opacity-90 active:scale-[0.98] transition-all group border border-zinc-200 dark:border-zinc-700"
-                          >
-                            <img 
-                              src={gif.previewUrl} 
-                              alt="gif" 
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                            <div className="absolute inset-0 bg-black/0 hover:bg-black/5 transition-colors" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-
               <div className="max-w-4xl mx-auto flex items-center gap-2">
                 <button 
                   type="button"
@@ -1482,20 +1223,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                   aria-label="Attach file"
                 >
                   <Paperclip size={17} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowGifPicker(prev => !prev)}
-                  className={`h-10 px-2.5 rounded-xl border text-[11px] font-semibold tracking-wide flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer whitespace-nowrap ${
-                    showGifPicker
-                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-[#EAB308] dark:text-zinc-950 dark:border-[#EAB308]'
-                      : 'bg-zinc-50 dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white'
-                  }`}
-                  title="Send a GIF"
-                  aria-label="Toggle GIF picker"
-                  aria-pressed={showGifPicker}
-                >
-                  GIF
                 </button>
                 <input type="file" ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
 

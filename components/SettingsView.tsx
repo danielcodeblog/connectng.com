@@ -260,7 +260,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const isInvestor = normalizedRole === 'INVESTOR';
   const isAdminRole = normalizedRole === 'ADMIN';
   const roleLabel = isInvestor ? 'Investor' : isAdminRole ? 'Admin' : 'Founder';
-  const titleFieldLabel = isInvestor ? 'Investor title' : isAdminRole ? 'Title' : 'Founder title';
+  const titleFieldLabel = 'Title';
   const titlePlaceholder = isInvestor
     ? 'Partner, Venture Fund'
     : isAdminRole

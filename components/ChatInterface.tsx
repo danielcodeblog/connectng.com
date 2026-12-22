@@ -11,6 +11,7 @@ import { UserRole, Message, ChatSession } from '../types';
 import { StorageService } from '../services/storageService';
 import { supabase } from '../services/supabaseClient';
 import { EncryptionService } from '../services/encryptionService';
+import { playChatNotificationSound } from '../services/soundService';
 import { StatusIndicator } from './StatusIndicator';
 import { safeMediaUrl } from '../lib/urlSafety';
 import gsap from 'gsap';
@@ -125,7 +126,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const soundRef = useRef<boolean>(soundEnabled);
   const readReceiptsRef = useRef<boolean>(readReceiptsEnabled);
   const scrollTimeoutRef = useRef<any>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const chatsRef = useRef<ChatSession[]>(chats);
   const prevMsgCountRef = useRef<number>(0);
   const prevChatIdForAnimRef = useRef<string | null>(null);
@@ -194,7 +194,6 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
         if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
         if (peerTypingTimeoutRef.current) clearTimeout(peerTypingTimeoutRef.current);
-        if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
         
         if (window.visualViewport) {
             window.visualViewport.removeEventListener('resize', handleResize);
@@ -210,37 +209,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
   const playNotificationSound = () => {
       if (!soundRef.current) return;
-      try {
-          // Subtle pop sound - Reuse AudioContext to avoid leaks
-          if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-              audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-          }
-          
-          const audioCtx = audioCtxRef.current;
-          
-          // Resume if suspended (common in browsers until user interaction)
-          if (audioCtx.state === 'suspended') {
-              audioCtx.resume();
-          }
-
-          const oscillator = audioCtx.createOscillator();
-          const gainNode = audioCtx.createGain();
-          
-          oscillator.connect(gainNode);
-          gainNode.connect(audioCtx.destination);
-          
-          oscillator.type = 'sine';
-          oscillator.frequency.setValueAtTime(500, audioCtx.currentTime);
-          oscillator.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.1);
-          
-          gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
-          gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
-          
-          oscillator.start();
-          oscillator.stop(audioCtx.currentTime + 0.1);
-      } catch (e) {
-          // Ignore audio context errors
-      }
+      playChatNotificationSound();
   };
 
   useEffect(() => {

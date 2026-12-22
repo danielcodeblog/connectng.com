@@ -10,6 +10,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { Button } from './components/Button';
 import { StorageService } from './services/storageService';
 import { supabase } from './services/supabaseClient';
+import { installAudioUnlockListeners, playChatNotificationSound, unlockNotificationAudio } from './services/soundService';
 import LandingSite from './components/LandingSite';
 import FounderDashboard, { clearFounderDashboardCache } from './components/founderdashboard';
 import SwipeDeck, { clearSwipeDeckCache } from './components/swipedeck';
@@ -522,12 +523,25 @@ const App = () => {
 
   // Settings State
   const [settingsPath, setSettingsPath] = useState<'root' | 'profile' | 'security' | 'password' | 'chat-prefs' | 'terms' | 'privacy' | 'subscription' | 'support'>('root');
-  const [chatSounds, setChatSounds] = useState<boolean>(() => {
+  const [chatSounds, setChatSoundsState] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('connectup_chat_sounds');
       return saved !== null ? saved === 'true' : true;
     } catch { return true; }
   });
+  const setChatSounds = useCallback((enabled: boolean) => {
+    setChatSoundsState(enabled);
+    try {
+      localStorage.setItem('connectup_chat_sounds', String(enabled));
+    } catch {}
+    if (enabled) {
+      unlockNotificationAudio();
+    }
+  }, []);
+
+  useEffect(() => {
+    return installAudioUnlockListeners();
+  }, []);
   const [readReceipts, setReadReceiptsState] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('connectup_read_receipts');
@@ -854,6 +868,9 @@ const App = () => {
 
           if (currentView !== 'messages') {
               setHasUnreadMessages(true);
+              if (chatSounds) {
+                  playChatNotificationSound();
+              }
               
               const profile = await StorageService.getUserProfile(msg.sender_id);
               if (profile) {
@@ -871,20 +888,6 @@ const App = () => {
                   notificationTimeoutRef.current = setTimeout(() => {
                       setNotification(null);
                   }, 3000);
-                  
-                  if (chatSounds) {
-                      const audio = new Audio('https://www.soundjay.com/buttons/sounds/button-3.mp3');
-                      audio.volume = 0.5;
-                      audio.onerror = () => console.warn("Audio failed to load, skipping sound");
-                      
-                      // Handle play promise to avoid "interrupted by pause" error
-                      const playPromise = audio.play();
-                      if (playPromise !== undefined) {
-                          playPromise.catch(() => {
-                              // Silently catch interruptions or autoplay blocks
-                          });
-                      }
-                  }
               }
           }
       });

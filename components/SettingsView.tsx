@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { playChatNotificationSound, unlockNotificationAudio } from '../services/soundService';
 import {
   User,
   Lock,
@@ -196,34 +197,8 @@ const ProgressRing: React.FC<{
 
 /** Real subtle Web Audio chime for the notification preview button */
 function playPreviewChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const note = (freq: number, start: number, dur: number, gainVal: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + start);
-      gain.gain.setValueAtTime(0.0001, now + start);
-      gain.gain.exponentialRampToValueAtTime(gainVal, now + start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + start);
-      osc.stop(now + start + dur + 0.02);
-    };
-
-    note(659.25, 0, 0.24, 0.09); // E5
-    note(987.77, 0.09, 0.34, 0.07); // B5
-    setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 600);
-  } catch {
-    // Ignore audio context blocks silently
-  }
+  unlockNotificationAudio();
+  playChatNotificationSound({ force: true });
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({

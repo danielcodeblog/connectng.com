@@ -23,6 +23,7 @@ export interface StorageInitStatus {
 let initPromise: Promise<StorageInitStatus> | null = null;
 let _isMock = false;
 let _meetingsSupportsComplexQuery = true;
+let _encryptionKeyColumnAvailable = true;
 
 let _cachedUser: any = null;
 let _cachedUserPromise: Promise<any> | null = null;
@@ -2651,12 +2652,23 @@ export const StorageService = {
           if (user) {
               await EncryptionService.init(user.id);
               const myPublicKey = EncryptionService.getMyPublicKey();
-              // if (myPublicKey) {
-              //     const { data: profile } = await supabase.from('profiles').select('id').eq('id', user.id).maybeSingle();
-              //     if (profile && !profile.encryption_public_key) {
-              //         await supabase.from('profiles').update({ encryption_public_key: myPublicKey }).eq('id', user.id);
-              //     }
-              // }
+              if (myPublicKey && _encryptionKeyColumnAvailable) {
+                  const { data: profile, error: readErr } = await supabase
+                      .from('profiles')
+                      .select('id, encryption_public_key')
+                      .eq('id', user.id)
+                      .maybeSingle();
+                  if (readErr) {
+                      if (readErr.code === '42703' || readErr.code === 'PGRST204' || String(readErr.message || '').includes('encryption_public_key')) {
+                          _encryptionKeyColumnAvailable = false;
+                      }
+                  } else if (profile && !profile.encryption_public_key) {
+                      await supabase
+                          .from('profiles')
+                          .update({ encryption_public_key: myPublicKey })
+                          .eq('id', user.id);
+                  }
+              }
           }
       } catch (e) {
           console.error("Failed to initialize encryption:", e);
@@ -2803,15 +2815,23 @@ export const StorageService = {
       try {
           const user = await getAuthenticatedUser();
           
-          let peerKey = null;
-          // if (!peerKey && user) {
-          //     const { data: chat } = await supabase.from('chats').select('startup_id, investor_id').eq('id', chatId).maybeSingle();
-          //     if (chat) {
-          //         const partnerId = chat.investor_id === user.id ? chat.startup_id : chat.investor_id;
-          //         const { data: partner } = await supabase.from('profiles').select('encryption_public_key').eq('id', partnerId).maybeSingle();
-          //         peerKey = partner?.encryption_public_key || null;
-          //     }
-          // }
+          let peerKey: string | null = peerPublicKey || null;
+          if (!peerKey && user && _encryptionKeyColumnAvailable) {
+              const { data: chat } = await supabase.from('chats').select('startup_id, investor_id').eq('id', chatId).maybeSingle();
+              if (chat) {
+                  const partnerId = chat.investor_id === user.id ? chat.startup_id : chat.investor_id;
+                  const { data: partner, error: partnerErr } = await supabase
+                      .from('profiles')
+                      .select('encryption_public_key')
+                      .eq('id', partnerId)
+                      .maybeSingle();
+                  if (partnerErr && (partnerErr.code === '42703' || partnerErr.code === 'PGRST204' || String(partnerErr.message || '').includes('encryption_public_key'))) {
+                      _encryptionKeyColumnAvailable = false;
+                  } else {
+                      peerKey = partner?.encryption_public_key || null;
+                  }
+              }
+          }
 
           const { data, error } = await supabase.from('messages').select('*').eq('chat_id', chatId).order('created_at', { ascending: true });
           
@@ -3033,19 +3053,30 @@ export const StorageService = {
           }
           const userId = user.id;
           
-          let peerKey = null;
-          if (!peerKey) {
+          let peerKey: string | null = peerPublicKey || null;
+          if (!peerKey && _encryptionKeyColumnAvailable) {
               const { data: chat } = await supabase.from('chats').select('startup_id, investor_id').eq('id', chatId).maybeSingle();
               if (chat) {
                   const partnerId = chat.investor_id === userId ? chat.startup_id : chat.investor_id;
-                  // const { data: partner } = await supabase.from('profiles').select('encryption_public_key').eq('id', partnerId).maybeSingle();
-                  // peerKey = partner?.encryption_public_key || null;
+                  const { data: partner, error: partnerErr } = await supabase
+                      .from('profiles')
+                      .select('encryption_public_key')
+                      .eq('id', partnerId)
+                      .maybeSingle();
+                  if (partnerErr && (partnerErr.code === '42703' || partnerErr.code === 'PGRST204' || String(partnerErr.message || '').includes('encryption_public_key'))) {
+                      _encryptionKeyColumnAvailable = false;
+                  } else {
+                      peerKey = partner?.encryption_public_key || null;
+                  }
               }
           }
           
           let encryptedContent = message.text;
-          if (message.type === 'text' && message.text) {
-              encryptedContent = await EncryptionService.encryptMessage(message.text, peerKey);
+          if (message.type === 'text' && message.text && peerKey) {
+              const encrypted = await EncryptionService.encryptForPeer(message.text, peerKey);
+              if (encrypted) {
+                  encryptedContent = encrypted;
+              }
           }
 
           const isValidUUID = (id?: string) => !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -3064,11 +3095,19 @@ export const StorageService = {
           
           let { data, error } = await supabase.from('messages').insert(payload).select();
           
-          // Dynamic retry loop if columns are missing from the schema cache (PGRST204)
+          // Dynamic retry loop if columns are missing from the schema cache (PGRST204 / 42703)
           let safePayload = { ...payload };
           let retryCount = 0;
-          while (error && (error.code === 'PGRST204' || (error.message && error.message.includes('Could not find') && error.message.includes('column')))) {
-              const match = error.message.match(/Could not find the '([^']+)' column/);
+          while (
+              error &&
+              (error.code === 'PGRST204' ||
+                  error.code === '42703' ||
+                  (error.message && error.message.includes('Could not find') && error.message.includes('column')))
+          ) {
+              const match =
+                  error.message.match(/Could not find the '([^']+)' column/) ||
+                  error.message.match(/column "([^"]+)" of relation/) ||
+                  error.message.match(/column [a-z0-9_]+\.([a-z0-9_]+) does not exist/i);
               if (match && match[1] && safePayload[match[1]] !== undefined && retryCount < 5) {
                   const columnToRemove = match[1];
                   console.warn(`Dynamic retry: Removing missing column [${columnToRemove}] from payload.`);

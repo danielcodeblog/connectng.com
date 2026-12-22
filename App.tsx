@@ -521,6 +521,7 @@ const App = () => {
     age?: number | string | null;
     avatarUrl: string;
     plan?: string;
+    role?: UserRole | string;
     billingCycle?: string | null;
     subscriptionEndDate?: string | null;
   }>(() => {
@@ -752,6 +753,7 @@ const App = () => {
              age: currentProfile.age !== undefined ? currentProfile.age : (prev.age ?? null),
              email: email || currentProfile.email || prev.email,
              plan: currentProfile.plan || prev.plan,
+             role: currentProfile.role || prev.role,
              billingCycle: currentProfile.billingCycle !== undefined ? currentProfile.billingCycle : prev.billingCycle,
              subscriptionEndDate: currentProfile.subscriptionEndDate !== undefined ? currentProfile.subscriptionEndDate : prev.subscriptionEndDate,
              isDeactivated: currentProfile.isDeactivated,
@@ -984,7 +986,9 @@ const App = () => {
     setIsRoleResolved(true);
     setVerifiedAdmin(selectedRole === UserRole.ADMIN);
     if (email) {
-      setUserProfile(prev => ({ ...prev, email }));
+      setUserProfile(prev => ({ ...prev, email, role: selectedRole }));
+    } else {
+      setUserProfile(prev => ({ ...prev, role: selectedRole }));
     }
     
     if (StorageService.isMockMode()) {

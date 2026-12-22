@@ -69,7 +69,7 @@ interface SettingsViewProps {
   paystackMonthlyButton?: React.ReactNode;
   paystackYearlyButton?: React.ReactNode;
   isPro?: boolean;
-  role?: 'founder' | 'investor';
+  role?: 'founder' | 'investor' | 'FOUNDER' | 'INVESTOR' | 'ADMIN' | string;
   hasUsedTrial?: boolean;
   onStartFreeTrial?: () => void;
   initialTab?: string;
@@ -256,6 +256,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [activeTab, setActiveTab] = useState(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [localProfile, setLocalProfile] = useState(userProfile);
+  const normalizedRole = String(userProfile?.role || role || '').trim().toUpperCase();
+  const isInvestor = normalizedRole === 'INVESTOR';
+  const isAdminRole = normalizedRole === 'ADMIN';
+  const roleLabel = isInvestor ? 'Investor' : isAdminRole ? 'Admin' : 'Founder';
+  const titleFieldLabel = isInvestor ? 'Investor title' : isAdminRole ? 'Title' : 'Founder title';
+  const titlePlaceholder = isInvestor
+    ? 'Partner, Venture Fund'
+    : isAdminRole
+      ? 'Administrator'
+      : 'Founder & CEO';
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -685,7 +695,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                     <div className="space-y-1.5">
                       <label htmlFor="settings-title" className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 block">
-                        {role === 'investor' ? 'Professional title' : 'Founder title'}
+                        {titleFieldLabel}
                       </label>
                       <div className="relative">
                         <Briefcase size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
@@ -694,7 +704,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           type="text"
                           value={localProfile.title || ''}
                           onChange={(e) => setLocalProfile({ ...localProfile, title: e.target.value })}
-                          placeholder={role === 'investor' ? 'Partner, Venture Fund' : 'Founder & CEO'}
+                          placeholder={titlePlaceholder}
                           className={`${inputBaseClass} pl-9`}
                         />
                       </div>
@@ -2198,7 +2208,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5 font-mono">
-                {currentPlanLabel} · {role === 'investor' ? 'Investor' : 'Founder'}
+                {isAdminRole ? currentPlanLabel : `${currentPlanLabel} · ${roleLabel}`}
               </p>
             </div>
             <ProgressRing percent={profileCompleteness.percent} size={28} strokeWidth={2.5} />

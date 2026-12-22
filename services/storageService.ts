@@ -3137,13 +3137,26 @@ export const StorageService = {
               console.warn("Could not update chat timestamp (not critical):", chatUpdateError);
           }
 
-          // Send email notification via server-side recipient lookup & template
+          // Send email notification only when the recipient appears offline.
+          // Server (/api/send-email) also enforces this authoritatively.
           (async () => {
               try {
+                  const ONLINE_THRESHOLD_MS = 5 * 60 * 1000; // Matches StatusIndicator online window
                   const { data: chat } = await supabase.from('chats').select('startup_id, investor_id').eq('id', chatId).maybeSingle();
                   if (chat) {
                       const recipientId = chat.startup_id === userId ? chat.investor_id : chat.startup_id;
                       if (recipientId && recipientId !== userId) {
+                          const { data: recipientProfile } = await supabase
+                              .from('profiles')
+                              .select('last_seen')
+                              .eq('id', recipientId)
+                              .maybeSingle();
+                          if (recipientProfile?.last_seen) {
+                              const lastSeenMs = new Date(recipientProfile.last_seen).getTime();
+                              if (Number.isFinite(lastSeenMs) && (Date.now() - lastSeenMs) < ONLINE_THRESHOLD_MS) {
+                                  return; // Recipient is online; skip chat email notification
+                              }
+                          }
                           const preview = message.text?.startsWith('E2EE::') ? '' : (message.text || '');
                           await StorageService.sendNotificationEmail({
                               type: 'message',

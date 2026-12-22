@@ -1419,9 +1419,15 @@ async function startServer() {
 
         const { data: recipientProfile } = await dbSupabase
           .from('profiles')
-          .select('email')
+          .select('email, last_seen')
           .eq('id', recipientId)
           .maybeSingle();
+        if (type === 'message' && recipientProfile?.last_seen) {
+          const lastSeenMs = new Date(recipientProfile.last_seen).getTime();
+          if (Number.isFinite(lastSeenMs) && (Date.now() - lastSeenMs) < 5 * 60 * 1000) {
+            return res.status(200).json({ success: true, skipped: true, reason: 'recipient_online' });
+          }
+        }
         if (!recipientProfile?.email) {
           if (!adminSupabase) {
             return res.status(503).json({

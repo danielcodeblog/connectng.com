@@ -495,14 +495,26 @@ const App = () => {
     };
   }, [verifiedAdmin, role]);
 
-  // Presence Update Interval - ONLY during MAIN_APP
+  // Presence Update Interval - ONLY during MAIN_APP while tab is visible
   useEffect(() => {
     if (appState !== 'MAIN_APP' || !currentUserId) return;
 
-    const update = () => StorageService.updatePresence();
-    update();
-    const interval = setInterval(update, 60000); // 1 minute
-    return () => clearInterval(interval);
+    const updateIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        StorageService.updatePresence();
+      }
+    };
+
+    updateIfVisible();
+    const interval = setInterval(updateIfVisible, 60000); // 1 minute
+    document.addEventListener('visibilitychange', updateIfVisible);
+    window.addEventListener('focus', updateIfVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', updateIfVisible);
+      window.removeEventListener('focus', updateIfVisible);
+    };
   }, [appState, currentUserId]);
 
   const [selectedCommunityProfileId, setSelectedCommunityProfileId] = useState<string | null>(null);

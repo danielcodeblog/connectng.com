@@ -23,7 +23,7 @@ export default async function handler(req: any, res: any) {
       req,
       res,
       'auth_code_req',
-      10,
+      25,
       15 * 60 * 1000,
       'Too many verification code requests. Please wait a few minutes and try again.'
     )

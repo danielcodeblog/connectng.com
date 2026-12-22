@@ -274,22 +274,37 @@ const cleanSupabaseEnvVal = (val: string | undefined): string => {
   if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
     s = s.slice(1, -1).trim();
   }
-  return s;
+  if (s.startsWith('=')) {
+    s = s.slice(1).trim();
+  }
+  return s.replace(/,+$/, '').trim();
+};
+
+const readFirstSupabaseEnv = (keys: string[]): string => {
+  for (const key of keys) {
+    const val = cleanSupabaseEnvVal(process.env[key] ?? process.env[`${key}=`]);
+    if (val) return val;
+  }
+  return '';
 };
 
 export const getSupabaseConfig = () => {
-  const rawUrl = cleanSupabaseEnvVal(
-    process.env.VITE_SUPABASE_URL ||
-      process.env.SUPABASE_URL ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL
-  );
-  const anonKey = cleanSupabaseEnvVal(
-    process.env.VITE_SUPABASE_ANON_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.SUPABASE_KEY ||
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  );
-  const serviceRoleKey = cleanSupabaseEnvVal(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const rawUrl = readFirstSupabaseEnv([
+    'VITE_SUPABASE_URL',
+    'SUPABASE_URL',
+    'NEXT_PUBLIC_SUPABASE_URL',
+  ]);
+  const anonKey = readFirstSupabaseEnv([
+    'VITE_SUPABASE_ANON_KEY',
+    'SUPABASE_ANON_KEY',
+    'SUPABASE_KEY',
+    'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+  ]);
+  const serviceRoleKey = readFirstSupabaseEnv([
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'SUPABASE_SERVICE_KEY',
+    'SUPABASE_SECRET_KEY',
+  ]);
 
   const keyRef = getProjectRefFromKey(serviceRoleKey) || getProjectRefFromKey(anonKey);
   let supabaseUrl = rawUrl;
@@ -523,9 +538,9 @@ export const sendSmtpEmail = async (opts: {
         port,
         secure: port === 465,
         requireTLS: port === 587,
-        connectionTimeout: 3500,
-        greetingTimeout: 3500,
-        socketTimeout: 7000,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: cfg.smtpUser,
           pass: cfg.smtpPassword,

@@ -22,7 +22,7 @@ export default async function handler(req: any, res: any) {
       req,
       res,
       'auth_code_verify',
-      15,
+      30,
       15 * 60 * 1000,
       'Too many verification attempts. Please wait before trying again.'
     )
@@ -216,12 +216,31 @@ export default async function handler(req: any, res: any) {
         });
 
         if (signUpErr || !signUpData?.user) {
+          const code = String((signUpErr as any)?.code || '').toLowerCase();
+          const status = Number((signUpErr as any)?.status || 0);
           const msg = (signUpErr?.message || '').toLowerCase();
-          if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+          console.warn(`[Auth] Serverless Supabase signUp error (code=${code || 'none'}, status=${status}):`, signUpErr?.message || 'Unknown');
+          if (code === 'user_already_exists' || msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
             return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
           }
-          if (msg.includes('rate limit') || msg.includes('too many')) {
-            return res.status(429).json({ error: 'Too many signup attempts. Please wait a minute and try again.' });
+          if (
+            code === 'over_email_send_rate_limit' ||
+            msg.includes('email rate limit') ||
+            (msg.includes('email') && msg.includes('rate limit'))
+          ) {
+            console.warn('[Auth] Supabase built-in email confirmation rate limit reached because SUPABASE_SERVICE_ROLE_KEY is missing.');
+            return res.status(503).json({
+              error: 'The email confirmation service temporarily reached its hourly sending limit. Please try again shortly.',
+              code: 'over_email_send_rate_limit',
+            });
+          }
+          if (msg.includes('only request this after')) {
+            return res.status(429).json({
+              error: signUpErr?.message || 'Please wait a moment before trying again.',
+            });
+          }
+          if (status === 429 || code === 'over_request_rate_limit' || msg.includes('rate limit') || msg.includes('too many')) {
+            return res.status(429).json({ error: 'Signup is temporarily busy. Please wait a minute and try again.' });
           }
           return res.status(400).json({ error: 'Failed to create account.' });
         }

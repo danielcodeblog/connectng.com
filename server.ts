@@ -276,19 +276,25 @@ const accountLifecycleLimiter = limitRate('account_lifecycle', {
 
 const authCodeRequestLimiter = limitRate('auth_code_req', {
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10,
+  max: 25,
   message: 'Too many verification code requests. Please wait a few minutes and try again.'
+});
+
+const forgotPasswordLimiter = limitRate('forgot_pw_req', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 15,
+  message: 'Too many password reset requests. Please wait a few minutes and try again.'
 });
 
 const authCodeVerifyLimiter = limitRate('auth_code_verify', {
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 15,
+  max: 30,
   message: 'Too many verification attempts. Please wait before trying again.'
 });
 
 const authCodeStatusLimiter = limitRate('auth_code_status', {
   windowMs: 5 * 60 * 1000, // 5 minutes
-  max: 90,
+  max: 120,
   message: 'Too many status checks. Please wait a moment.'
 });
 
@@ -510,13 +516,24 @@ async function startServer() {
     if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
       s = s.slice(1, -1).trim();
     }
-    return s;
+    if (s.startsWith('=')) {
+      s = s.slice(1).trim();
+    }
+    return s.replace(/,+$/, '').trim();
+  };
+
+  const readFirstEnv = (keys: string[]): string => {
+    for (const key of keys) {
+      const val = cleanEnvVal(process.env[key] ?? process.env[`${key}=`]);
+      if (val) return val;
+    }
+    return '';
   };
 
   // Setup basic supabase client for auth verification (never fall back anonKey to service role key)
-  const rawSupabaseUrl = cleanEnvVal(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL);
-  const anonKey = cleanEnvVal(process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-  const serviceRoleKey = cleanEnvVal(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const rawSupabaseUrl = readFirstEnv(['VITE_SUPABASE_URL', 'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL']);
+  const anonKey = readFirstEnv(['VITE_SUPABASE_ANON_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_KEY', 'NEXT_PUBLIC_SUPABASE_ANON_KEY']);
+  const serviceRoleKey = readFirstEnv(['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_SERVICE_KEY', 'SUPABASE_SECRET_KEY']);
   
   // Align URL with key ref if available
   const keyRef = getProjectRefFromKey(serviceRoleKey) || getProjectRefFromKey(anonKey);
@@ -1227,9 +1244,9 @@ async function startServer() {
         port,
         secure: port === 465,
         requireTLS: port === 587,
-        connectionTimeout: 3500,
-        greetingTimeout: 3500,
-        socketTimeout: 7000,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: cfg.smtpUser,
           pass: cfg.smtpPassword,
@@ -2043,12 +2060,31 @@ async function startServer() {
           });
 
           if (signUpErr || !signUpData?.user) {
+            const code = String((signUpErr as any)?.code || '').toLowerCase();
+            const status = Number((signUpErr as any)?.status || 0);
             const msg = (signUpErr?.message || '').toLowerCase();
-            if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
+            console.warn(`[Auth] Supabase signUp error (code=${code || 'none'}, status=${status}):`, signUpErr?.message || 'Unknown');
+            if (code === 'user_already_exists' || msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
               return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
             }
-            if (msg.includes('rate limit') || msg.includes('too many')) {
-              return res.status(429).json({ error: 'Too many signup attempts. Please wait a minute and try again.' });
+            if (
+              code === 'over_email_send_rate_limit' ||
+              msg.includes('email rate limit') ||
+              (msg.includes('email') && msg.includes('rate limit'))
+            ) {
+              console.warn('[Auth] Supabase built-in email confirmation rate limit reached because SUPABASE_SERVICE_ROLE_KEY is missing. Configure SUPABASE_SERVICE_ROLE_KEY (or custom SMTP / disable Confirm Email in Supabase Auth).');
+              return res.status(503).json({
+                error: 'The email confirmation service temporarily reached its hourly sending limit. Please try again shortly.',
+                code: 'over_email_send_rate_limit',
+              });
+            }
+            if (msg.includes('only request this after')) {
+              return res.status(429).json({
+                error: signUpErr?.message || 'Please wait a moment before trying again.',
+              });
+            }
+            if (status === 429 || code === 'over_request_rate_limit' || msg.includes('rate limit') || msg.includes('too many')) {
+              return res.status(429).json({ error: 'Signup is temporarily busy. Please wait a minute and try again.' });
             }
             return res.status(400).json({ error: safeErrorMessage(signUpErr, 'Failed to create account.') });
           }
@@ -2077,7 +2113,7 @@ async function startServer() {
   });
 
   // Fallback password reset email delivery via server admin recovery link + SMTP
-  app.post('/api/auth/forgot-password', authCodeRequestLimiter, async (req, res) => {
+  app.post('/api/auth/forgot-password', forgotPasswordLimiter, async (req, res) => {
     try {
       const { email, redirectTo } = req.body || {};
       const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
@@ -2132,6 +2168,66 @@ async function startServer() {
       return res.json({ success: true });
     } catch (err: any) {
       const formatted = formatSmtpDeliveryError(err, 'Failed to send password reset email.');
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Resend account confirmation / sign-in link via server admin link + Gmail SMTP (bypasses Supabase's 2/hr built-in mailer)
+  app.post('/api/auth/resend-confirmation', forgotPasswordLimiter, async (req, res) => {
+    try {
+      const { email, redirectTo } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!cleanEmail || !emailRegex.test(cleanEmail) || cleanEmail.length > 254) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+
+      const adminSupabase = getAdminSupabase();
+      const smtpCfg = resolveSmtpConfig();
+      if (!adminSupabase || !smtpCfg.smtpHost || !smtpCfg.smtpUser || !smtpCfg.smtpPassword) {
+        return res.status(503).json({ error: 'Server confirmation email delivery is not configured.' });
+      }
+
+      const safeRedirect =
+        sanitizeSafeHttpUrl(redirectTo, 250) ||
+        sanitizeSafeHttpUrl(req.headers.origin, 250) ||
+        sanitizeSafeHttpUrl(process.env.APP_URL, 250) ||
+        undefined;
+
+      const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+        type: 'magiclink',
+        email: cleanEmail,
+        ...(safeRedirect ? { options: { redirectTo: safeRedirect } } : {}),
+      });
+
+      const actionLink = linkData?.properties?.action_link;
+      if (!linkErr && actionLink) {
+        const subject = 'Confirm Your ConnectUp Account';
+        const text = `Welcome to ConnectUp!\n\nClick the link below to confirm your email address and activate your account:\n${actionLink}\n\nIf you did not create an account on ConnectUp, you can safely ignore this email.`;
+        const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
+          <div style="margin-bottom: 24px;">
+            <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
+          </div>
+          <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">Confirm Your Email</h2>
+          <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Click the button below to confirm your email address and access your ConnectUp account:</p>
+          <div style="margin-bottom: 24px;">
+            <a href="${escapeHtml(actionLink)}" style="display: inline-block; background: #eab308; color: #09090b; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 24px;">Confirm Email</a>
+          </div>
+          <p style="margin: 0; font-size: 12px; color: #a1a1aa;">If you did not create an account, you can safely ignore this email.</p>
+        </div>`;
+
+        await sendViaSmtp({
+          to: cleanEmail,
+          subject,
+          text,
+          html,
+        });
+      }
+
+      // Always return generic success to avoid account enumeration
+      return res.json({ success: true });
+    } catch (err: any) {
+      const formatted = formatSmtpDeliveryError(err, 'Failed to send confirmation email.');
       return res.status(formatted.status).json({ error: formatted.message });
     }
   });

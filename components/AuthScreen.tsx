@@ -195,6 +195,9 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
   } | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [needsEmailConfirmation, setNeedsEmailConfirmation] = useState(false);
+  const [confirmationCooldown, setConfirmationCooldown] = useState(0);
+  const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
 
   const pendingSignupFallbackRef = useRef<{
     trimmedName: string;
@@ -209,6 +212,12 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
     return () => clearTimeout(timer);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (confirmationCooldown <= 0) return;
+    const timer = setTimeout(() => setConfirmationCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [confirmationCooldown]);
 
   useEffect(() => {
     if (view !== 'verifyCode' || !pendingChallenge || pendingChallenge.deliveryStatus !== 'sending') {
@@ -289,6 +298,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     setErrorMsg(null);
     setSuccessMsg(null);
     setPasswordError(null);
+    setNeedsEmailConfirmation(false);
   };
 
   const navigateTo = (newView: AuthView, loginState?: boolean) => {
@@ -351,8 +361,20 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     if (lower.includes("network error") || lower.includes("failed to fetch")) {
       return "Network connection issue. Please verify you are online and try again.";
     }
+    const code = String(error.code || '').toLowerCase();
+    if (
+      code === 'over_email_send_rate_limit' ||
+      lower.includes('email rate limit') ||
+      lower.includes('hourly sending limit') ||
+      (lower.includes('email') && lower.includes('rate limit'))
+    ) {
+      return "The email confirmation service temporarily hit its hourly sending limit. Please wait a few minutes and try again.";
+    }
+    if (lower.includes('only request this after')) {
+      return msg;
+    }
     if (lower.includes("too many requests") || lower.includes("rate limit") || lower.includes("over rate limit")) {
-      return "Too many registration or login attempts. Please wait a minute and retry.";
+      return "The service is temporarily busy. Please wait a minute and try again.";
     }
     return msg;
   };
@@ -410,6 +432,8 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
     if (signUpData?.user) {
       navigateTo('auth', true);
+      setNeedsEmailConfirmation(true);
+      setConfirmationCooldown(30);
       setSuccessMsg(
         `Account created for ${trimmedEmail}! Check your email inbox (and spam folder) for the confirmation link to activate your account.`
       );
@@ -551,6 +575,10 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
         const friendly = getFriendlyErrorMessage(err);
         const lower = (err?.message || '').toLowerCase();
+        const isEmailUnconfirmed =
+          err?.status === 403 ||
+          lower.includes('email not confirmed') ||
+          lower.includes('confirm your login email');
         const isWrongCredentials =
           err?.status === 401 ||
           lower.includes('incorrect password') ||
@@ -558,6 +586,9 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
           lower.includes('invalid login credentials') ||
           lower.includes('incorrect email or password');
 
+        if (isEmailUnconfirmed) {
+          setNeedsEmailConfirmation(true);
+        }
         if (isWrongCredentials) {
           setPasswordError('Wrong password or email. Please try again.');
           setPasswordShakeKey((k) => k + 1);
@@ -747,7 +778,9 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               setPendingChallenge(null);
               setVerificationCode('');
               navigateTo('auth', true);
-              setSuccessMsg("Account registration success! Check your email to confirm activation.");
+              setNeedsEmailConfirmation(true);
+              setConfirmationCooldown(30);
+              setSuccessMsg("Account created! Check your email inbox (and spam folder) to confirm activation.");
           } else {
               throw new Error('Could not complete authentication. Please try signing in again.');
           }
@@ -815,6 +848,63 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       }
   };
 
+  const handleResendConfirmation = async () => {
+      if (isResendingConfirmation || confirmationCooldown > 0) return;
+      const trimmedEmail = email.trim();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
+          setErrorMsg("Please enter your email address first.");
+          return;
+      }
+
+      setIsResendingConfirmation(true);
+      setErrorMsg(null);
+      setSuccessMsg(null);
+
+      try {
+          if (StorageService.isMockMode()) {
+              setSuccessMsg("Confirmation email sent (Mock Mode).");
+              setConfirmationCooldown(30);
+              return;
+          }
+
+          // Prefer server-side Gmail SMTP confirmation link so we bypass Supabase's hourly built-in cap
+          try {
+              const res = await fetch('/api/auth/resend-confirmation', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                      email: trimmedEmail,
+                      redirectTo: window.location.origin,
+                  }),
+              });
+              await parseAuthApiResponse(res, 'Failed to resend confirmation email.');
+              setSuccessMsg(`Confirmation link sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
+              setConfirmationCooldown(30);
+              return;
+          } catch (serverErr: any) {
+              if (!isOtpFallbackEligible(serverErr)) {
+                  throw serverErr;
+              }
+          }
+
+          const { error } = await supabase.auth.resend({
+              type: 'signup',
+              email: trimmedEmail,
+              options: {
+                  emailRedirectTo: window.location.origin,
+              },
+          });
+          if (error) throw error;
+          setSuccessMsg(`Confirmation link sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
+          setConfirmationCooldown(30);
+      } catch (err: any) {
+          setErrorMsg(getFriendlyErrorMessage(err));
+      } finally {
+          setIsResendingConfirmation(false);
+      }
+  };
+
   const handleForgotPassword = async (e: React.FormEvent) => {
       e.preventDefault();
       setIsLoading(true);
@@ -835,15 +925,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       }
 
       try {
-          const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-              redirectTo: window.location.origin,
-          });
-          if (!error) {
-              setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
-              return;
-          }
-
-          // Fallback to server-side SMTP recovery link delivery if Supabase mailer fails or is rate-limited
+          // Prefer server-side SMTP recovery link delivery first so Supabase's hourly mailer quota is preserved for confirmations
           try {
               const res = await fetch('/api/auth/forgot-password', {
                   method: 'POST',
@@ -856,9 +938,17 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               await parseAuthApiResponse(res, 'Failed to send reset email.');
               setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
               return;
-          } catch {
-              throw error;
+          } catch (serverErr: any) {
+              if (!isOtpFallbackEligible(serverErr)) {
+                  throw serverErr;
+              }
           }
+
+          const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+              redirectTo: window.location.origin,
+          });
+          if (error) throw error;
+          setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
       } catch (err: any) {
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
@@ -1097,6 +1187,25 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                              {successMsg && (
                                  <div className="p-4 bg-green-500/10 text-green-600 dark:text-green-400 rounded-none text-xs font-semibold flex items-center border border-green-200/50 dark:border-green-800/30 mb-4">
                                      <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
+                                 </div>
+                             )}
+                             {needsEmailConfirmation && (
+                                 <div className="mb-4 -mt-2 flex items-center justify-between text-xs">
+                                     <span className="text-zinc-500">Didn&apos;t receive the email?</span>
+                                     <button
+                                         type="button"
+                                         onClick={handleResendConfirmation}
+                                         disabled={isResendingConfirmation || confirmationCooldown > 0}
+                                         className="font-bold text-brand-primary hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer flex items-center gap-1"
+                                     >
+                                         {isResendingConfirmation ? (
+                                             <><Loader2 size={12} className="animate-spin" /> Sending...</>
+                                         ) : confirmationCooldown > 0 ? (
+                                             `Resend in ${confirmationCooldown}s`
+                                         ) : (
+                                             'Resend confirmation email'
+                                         )}
+                                     </button>
                                  </div>
                              )}
 

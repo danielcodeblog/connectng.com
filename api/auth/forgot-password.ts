@@ -19,8 +19,8 @@ export default async function handler(req: any, res: any) {
     !checkRateLimit(
       req,
       res,
-      'auth_code_req',
-      10,
+      'forgot_pw_req',
+      15,
       15 * 60 * 1000,
       'Too many password reset requests. Please wait a few minutes and try again.'
     )

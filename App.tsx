@@ -185,6 +185,12 @@ const App = () => {
     return cachedRole === UserRole.FOUNDER || cachedRole === UserRole.INVESTOR;
   });
   const [verifiedAdmin, setVerifiedAdmin] = useState<boolean>(false);
+  const pendingAdminRouteRef = useRef<boolean>((() => {
+    const pathname = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    const search = window.location.search.toLowerCase();
+    return pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
+  })());
   const [currentView, setCurrentView] = useState<string>(() => {
     const pathname = window.location.pathname.toLowerCase();
     const hash = window.location.hash.toLowerCase();
@@ -287,6 +293,8 @@ const App = () => {
   // Sync browser URL location state with appState, currentView, and user role
   useEffect(() => {
     if (appState === 'INITIALIZING' || appState === 'SPLASH') return;
+    // Do not overwrite an explicit /admin URL before the DB role check completes
+    if (pendingAdminRouteRef.current) return;
 
     const targetPath = getCanonicalPath(appState, currentView, role);
     const currentPath = window.location.pathname.toLowerCase();
@@ -457,7 +465,7 @@ const App = () => {
       window.removeEventListener('popstate', handleUrlRouteSync);
       window.removeEventListener('hashchange', handleUrlRouteSync);
     };
-  }, []);
+  }, [verifiedAdmin, role]);
 
   // Presence Update Interval - ONLY during MAIN_APP
   useEffect(() => {
@@ -570,11 +578,13 @@ const App = () => {
         try {
           await StorageService.init();
           if (StorageService.isMockMode()) {
+            pendingAdminRouteRef.current = false;
             setCurrentUserId('mock-user-123');
             return;
           }
           const { data: sessionData } = await supabase.auth.getSession();
           if (!sessionData?.session) {
+            pendingAdminRouteRef.current = false;
             console.warn("Session invalid during optimistic load background check. Logging out...");
             handleLogout();
             return;
@@ -603,16 +613,31 @@ const App = () => {
           const pathname = window.location.pathname.toLowerCase();
           const hash = window.location.hash.toLowerCase();
           const search = window.location.search.toLowerCase();
-          const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
+          const isAdminRequested =
+            pendingAdminRouteRef.current ||
+            pathname === '/admin' ||
+            pathname.startsWith('/admin') ||
+            hash === '#admin' ||
+            search.includes('admin=true');
+          pendingAdminRouteRef.current = false;
           if (isAdmin && isAdminRequested) {
             setRole(UserRole.ADMIN);
             setCurrentView('admin');
-          } else if (dbRole) {
-            setRole(dbRole);
+          } else {
+            if (isAdminRequested && !isAdmin) {
+              setCurrentView('home');
+              try {
+                window.history.pushState({}, '', '/home');
+              } catch {}
+            }
+            if (dbRole) {
+              setRole(dbRole);
+            }
           }
           setIsRoleResolved(true);
         } catch (e) {
           console.error("Background session check exception:", e);
+          pendingAdminRouteRef.current = false;
           setIsRoleResolved(true);
         }
       }
@@ -1502,7 +1527,8 @@ const App = () => {
     fetchTransactions();
   }, [currentView, settingsPath, settingsTab, currentUserId, userProfile?.email]);
 
-  const isProCommunityMember = userProfile?.plan === 'pro' || (role === UserRole.ADMIN && verifiedAdmin);
+  const isVerifiedAdmin = role === UserRole.ADMIN && verifiedAdmin;
+  const isProCommunityMember = userProfile?.plan === 'pro' || isVerifiedAdmin;
 
   const mainContent = useMemo(() => {
     if (currentView === 'contact') {

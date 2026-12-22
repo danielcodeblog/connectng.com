@@ -6,6 +6,7 @@ import {
   createUserScopedSupabase,
   isValidUuid,
   parseJsonBody,
+  sanitizeSafeHttpUrl,
   sealChallenge,
   unsealChallenge,
   verifyAuthOtp,
@@ -157,7 +158,7 @@ export default async function handler(req: any, res: any) {
         }
 
         createdUser = created.user;
-        const [{ data: signInData }] = await Promise.all([
+        const [{ data: signInData }, { error: profileUpsertErr }] = await Promise.all([
           ephemeralClient.auth.signInWithPassword({
             email: challenge.email,
             password: signupPassword,
@@ -176,12 +177,37 @@ export default async function handler(req: any, res: any) {
             { onConflict: 'id' }
           ),
         ]);
+        if (profileUpsertErr) {
+          console.warn('[Auth] Serverless profile upsert warning on signup:', profileUpsertErr.message);
+        }
         activeSession = signInData?.session || null;
+
+        if (!activeSession) {
+          const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+            type: 'magiclink',
+            email: challenge.email,
+          });
+          const tokenHash = linkData?.properties?.hashed_token;
+          if (!linkErr && tokenHash) {
+            const { data: otpData } = await ephemeralClient.auth.verifyOtp({
+              token_hash: tokenHash,
+              type: 'magiclink',
+            });
+            if (otpData?.session) {
+              activeSession = otpData.session;
+            }
+          }
+        }
       } else {
+        const safeRedirectTo =
+          sanitizeSafeHttpUrl(req.headers?.origin, 250) ||
+          sanitizeSafeHttpUrl(process.env.APP_URL, 250) ||
+          undefined;
         const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
           email: challenge.email,
           password: signupPassword,
           options: {
+            ...(safeRedirectTo ? { emailRedirectTo: safeRedirectTo } : {}),
             data: {
               ...metadata,
               role: safeRole,
@@ -194,7 +220,14 @@ export default async function handler(req: any, res: any) {
           if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
             return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
           }
+          if (msg.includes('rate limit') || msg.includes('too many')) {
+            return res.status(429).json({ error: 'Too many signup attempts. Please wait a minute and try again.' });
+          }
           return res.status(400).json({ error: 'Failed to create account.' });
+        }
+
+        if (Array.isArray((signUpData.user as any).identities) && (signUpData.user as any).identities.length === 0) {
+          return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
         }
 
         createdUser = signUpData.user;

@@ -223,6 +223,14 @@ const App = () => {
   const [authInitialMode, setAuthInitialMode] = useState<'user' | 'admin'>('user');
   const [authInitialIsSignUp, setAuthInitialIsSignUp] = useState<boolean>(false);
   const [isAccountDeactivated, setIsAccountDeactivated] = useState<boolean>(false);
+  const [isPasswordRecoveryOpen, setIsPasswordRecoveryOpen] = useState<boolean>(() => {
+    const combined = `${window.location.search}&${window.location.hash}`.toLowerCase();
+    return combined.includes('type=recovery');
+  });
+  const [recoveryPassword, setRecoveryPassword] = useState('');
+  const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [isUpdatingRecoveryPassword, setIsUpdatingRecoveryPassword] = useState(false);
 
   const handleLoginClick = useCallback(() => {
     setAuthInitialIsSignUp(false);
@@ -232,6 +240,18 @@ const App = () => {
   const handleSignUpClick = useCallback(() => {
     setAuthInitialIsSignUp(true);
     setAppState('AUTH');
+  }, []);
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryError(null);
+        setIsPasswordRecoveryOpen(true);
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   // Persist view state to localStorage
@@ -559,7 +579,24 @@ const App = () => {
             return;
           }
           setCurrentUserId(sessionData.session.user.id);
-          const dbRole = await StorageService.checkUserRole(sessionData.session.user.id);
+          let dbRole = await StorageService.checkUserRole(sessionData.session.user.id);
+          if (!dbRole) {
+            const meta = sessionData.session.user.user_metadata || {};
+            const metaRole = String(meta.role || '').toUpperCase();
+            const safeFallbackRole = metaRole === 'FOUNDER' ? UserRole.FOUNDER : UserRole.INVESTOR;
+            await StorageService.completeUserProfile(
+              sessionData.session.user.id,
+              sessionData.session.user.email || '',
+              safeFallbackRole,
+              {
+                name: meta.full_name || sessionData.session.user.email?.split('@')[0] || 'Member',
+                title: meta.title || '',
+                location: meta.location || '',
+                age: typeof meta.age === 'number' ? meta.age : undefined,
+              }
+            );
+            dbRole = safeFallbackRole;
+          }
           const isAdmin = dbRole === UserRole.ADMIN;
           setVerifiedAdmin(isAdmin);
           const pathname = window.location.pathname.toLowerCase();
@@ -865,8 +902,25 @@ const App = () => {
           return;
         }
 
-        // Strictly query database for user role
-        const userRole = await StorageService.checkUserRole(sessionData.session.user.id);
+        // Strictly query database for user role, hydrating from confirmed user_metadata if profile row wasn't created yet
+        let userRole = await StorageService.checkUserRole(sessionData.session.user.id);
+        if (!userRole) {
+          const meta = sessionData.session.user.user_metadata || {};
+          const metaRole = String(meta.role || '').toUpperCase();
+          const safeFallbackRole = metaRole === 'FOUNDER' ? UserRole.FOUNDER : UserRole.INVESTOR;
+          await StorageService.completeUserProfile(
+            sessionData.session.user.id,
+            sessionData.session.user.email || '',
+            safeFallbackRole,
+            {
+              name: meta.full_name || sessionData.session.user.email?.split('@')[0] || 'Member',
+              title: meta.title || '',
+              location: meta.location || '',
+              age: typeof meta.age === 'number' ? meta.age : undefined,
+            }
+          );
+          userRole = (await StorageService.checkUserRole(sessionData.session.user.id)) || safeFallbackRole;
+        }
         const isAdmin = userRole === UserRole.ADMIN;
         setVerifiedAdmin(isAdmin);
 
@@ -2061,6 +2115,116 @@ const App = () => {
               </div>
             )}
           </>
+        )}
+
+        {/* Password Recovery Modal (triggered via Forgot Password email link) */}
+        {isPasswordRecoveryOpen && (
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-6">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+              onClick={() => !isUpdatingRecoveryPassword && setIsPasswordRecoveryOpen(false)}
+            />
+            <div className="relative bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 w-full max-w-sm rounded-3xl p-8 shadow-2xl pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => !isUpdatingRecoveryPassword && setIsPasswordRecoveryOpen(false)}
+                className="absolute top-6 right-6 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+              <div className="w-12 h-12 bg-amber-50 dark:bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center mb-5 border border-amber-200/70 dark:border-amber-500/20">
+                <KeyRound size={22} />
+              </div>
+              <h2 className="text-2xl font-display font-bold text-zinc-900 dark:text-white mb-2">
+                Set New Password
+              </h2>
+              <p className="text-zinc-500 dark:text-zinc-400 text-xs mb-6 leading-relaxed">
+                Enter a new password for your ConnectUp account below.
+              </p>
+
+              {recoveryError && (
+                <div className="p-3 bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-2 border border-red-200/50 dark:border-red-800/30 mb-4 rounded-xl">
+                  <AlertCircle size={15} className="shrink-0" />
+                  <span>{recoveryError}</span>
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setRecoveryError(null);
+                  if (!recoveryPassword || recoveryPassword.length < 6) {
+                    setRecoveryError('Password must be at least 6 characters long.');
+                    return;
+                  }
+                  if (recoveryPassword !== recoveryConfirmPassword) {
+                    setRecoveryError('Passwords do not match.');
+                    return;
+                  }
+                  setIsUpdatingRecoveryPassword(true);
+                  try {
+                    const { error } = await supabase.auth.updateUser({ password: recoveryPassword });
+                    if (error) throw error;
+                    setRecoveryPassword('');
+                    setRecoveryConfirmPassword('');
+                    setIsPasswordRecoveryOpen(false);
+                    setNotification({
+                      sender: 'Security',
+                      message: 'Your password has been updated.',
+                      userId: 'system',
+                      type: 'system',
+                    });
+                  } catch (err: any) {
+                    setRecoveryError(err?.message || 'Unable to update password. Please request a fresh reset link.');
+                  } finally {
+                    setIsUpdatingRecoveryPassword(false);
+                  }
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={recoveryPassword}
+                    onChange={(e) => setRecoveryPassword(e.target.value)}
+                    placeholder="At least 6 characters"
+                    className="w-full h-12 px-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={recoveryConfirmPassword}
+                    onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
+                    placeholder="Repeat new password"
+                    className="w-full h-12 px-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  disabled={isUpdatingRecoveryPassword}
+                  variant="primary"
+                  size="lg"
+                  fullWidth={true}
+                >
+                  {isUpdatingRecoveryPassword ? <Loader2 className="animate-spin size-4" /> : 'Update Password'}
+                </Button>
+              </form>
+            </div>
+          </div>
         )}
       </div>
     </div>

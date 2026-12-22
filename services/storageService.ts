@@ -243,12 +243,16 @@ export const StorageService = {
                     await supabase.auth.signOut().catch(() => {});
                 }
 
-                if (profileError.code !== '42P01' && profileError.code !== 'PGRST116') {
+                const isRlsDenied =
+                    profileError.code === '42501' ||
+                    profileError.code === 'PGRST301' ||
+                    errorMsg.includes('permission denied') ||
+                    errorMsg.includes('jwt');
+
+                if (profileError.code !== '42P01' && profileError.code !== 'PGRST116' && !isRlsDenied) {
                      console.warn(`Supabase Connection Warning:`, profileError.message);
-                     if (!profileError.message?.includes('JWT')) {
-                        _isMock = true;
-                        return { success: false, isMock: true }; 
-                     }
+                     _isMock = true;
+                     return { success: false, isMock: true }; 
                 }
             }
 

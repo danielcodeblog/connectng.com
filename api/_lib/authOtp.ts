@@ -255,19 +255,41 @@ const getProjectRefFromKey = (key?: string): string | null => {
   }
 };
 
+export const sanitizeSafeHttpUrl = (rawUrl: unknown, maxLen = 500): string | null => {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > maxLen) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
+
+const cleanSupabaseEnvVal = (val: string | undefined): string => {
+  if (!val) return '';
+  let s = val.replace(/[\r\n]/g, '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+};
+
 export const getSupabaseConfig = () => {
-  const rawUrl =
+  const rawUrl = cleanSupabaseEnvVal(
     process.env.VITE_SUPABASE_URL ||
-    process.env.SUPABASE_URL ||
-    process.env.NEXT_PUBLIC_SUPABASE_URL ||
-    '';
-  const anonKey =
+      process.env.SUPABASE_URL ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL
+  );
+  const anonKey = cleanSupabaseEnvVal(
     process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    '';
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
+  const serviceRoleKey = cleanSupabaseEnvVal(process.env.SUPABASE_SERVICE_ROLE_KEY);
 
   const keyRef = getProjectRefFromKey(serviceRoleKey) || getProjectRefFromKey(anonKey);
   let supabaseUrl = rawUrl;

@@ -196,6 +196,14 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
   const [verificationCode, setVerificationCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
+  const pendingSignupFallbackRef = useRef<{
+    trimmedName: string;
+    parsedAge: number;
+    trimmedEmail: string;
+    password: string;
+    metadata: Record<string, any>;
+  } | null>(null);
+
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
@@ -233,6 +241,25 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
             return;
           }
           if (data?.status === 'failed') {
+            if (challengeMode === 'signup' && pendingSignupFallbackRef.current) {
+              const fb = pendingSignupFallbackRef.current;
+              pendingSignupFallbackRef.current = null;
+              setPendingChallenge(null);
+              setVerificationCode('');
+              try {
+                await completeSignupViaSupabase(
+                  fb.trimmedName,
+                  fb.parsedAge,
+                  fb.trimmedEmail,
+                  fb.password,
+                  fb.metadata
+                );
+              } catch (fbErr: any) {
+                navigateTo('auth', false);
+                setErrorMsg(getFriendlyErrorMessage(fbErr));
+              }
+              return;
+            }
             setPendingChallenge((prev) =>
               prev && prev.challengeId === challengeId ? { ...prev, deliveryStatus: 'failed' } : prev
             );
@@ -330,6 +357,68 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     return msg;
   };
 
+  const isOtpFallbackEligible = (err: any): boolean => {
+    const status = typeof err?.status === 'number' ? err.status : 0;
+    if ([400, 401, 403, 409, 429].includes(status)) return false;
+    if ([404, 405, 500, 502, 503, 504].includes(status)) return true;
+    const lower = String(err?.message || '').toLowerCase();
+    return (
+      lower.includes('unavailable') ||
+      lower.includes('smtp') ||
+      lower.includes('signing secret') ||
+      lower.includes('hostinger') ||
+      lower.includes('timed out') ||
+      lower.includes('unexpected response format') ||
+      lower.includes('failed to fetch') ||
+      lower.includes('network')
+    );
+  };
+
+  const completeSignupViaSupabase = async (
+    trimmedName: string,
+    parsedAge: number,
+    trimmedEmail: string,
+    rawPassword: string,
+    metadata: Record<string, any>
+  ) => {
+    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      email: trimmedEmail,
+      password: rawPassword,
+      options: {
+        emailRedirectTo: window.location.origin,
+        data: metadata,
+      },
+    });
+
+    if (signUpError) {
+      throw signUpError;
+    }
+
+    if (
+      signUpData?.user &&
+      Array.isArray((signUpData.user as any).identities) &&
+      (signUpData.user as any).identities.length === 0
+    ) {
+      throw new Error('This email is already in use. Please sign in instead.');
+    }
+
+    if (signUpData?.session && signUpData?.user?.id) {
+      await attemptProfileSetup(signUpData.user.id, trimmedEmail, parsedAge);
+      onComplete(selectedRole, trimmedEmail);
+      return;
+    }
+
+    if (signUpData?.user) {
+      navigateTo('auth', true);
+      setSuccessMsg(
+        `Account created for ${trimmedEmail}! Check your email inbox (and spam folder) for the confirmation link to activate your account.`
+      );
+      return;
+    }
+
+    throw new Error('Unable to complete account creation. Please try again.');
+  };
+
   const parseAuthApiResponse = async (
     res: Response,
     fallbackMessage: string,
@@ -345,21 +434,22 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       onData(data);
     }
     if (!res.ok) {
-      if (data && typeof data.error === 'string' && data.error.trim()) {
-        const apiError: any = new Error(data.error);
-        apiError.status = res.status;
-        throw apiError;
-      }
-      if (!isJson && (res.status === 404 || res.status === 405)) {
-        throw new Error(`The verification API is unavailable on this host (HTTP ${res.status}). Make sure the backend server is running.`);
-      }
-      if (!isJson && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        throw new Error(`The verification service timed out or is temporarily unavailable (HTTP ${res.status}). Please try again.`);
-      }
-      throw new Error(`${fallbackMessage} (HTTP ${res.status})`);
+      const apiError: any = new Error(
+        data && typeof data.error === 'string' && data.error.trim()
+          ? data.error
+          : !isJson && (res.status === 404 || res.status === 405)
+          ? `The verification API is unavailable on this host (HTTP ${res.status}).`
+          : !isJson && (res.status === 502 || res.status === 503 || res.status === 504)
+          ? `The verification service timed out or is temporarily unavailable (HTTP ${res.status}).`
+          : `${fallbackMessage} (HTTP ${res.status})`
+      );
+      apiError.status = res.status;
+      throw apiError;
     }
     if (!data || typeof data !== 'object') {
-      throw new Error(`${fallbackMessage} (unexpected response format)`);
+      const fmtError: any = new Error(`${fallbackMessage} (unexpected response format)`);
+      fmtError.status = res.status;
+      throw fmtError;
     }
     return data;
   };
@@ -430,6 +520,35 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
             : `We sent a 6-digit login code to ${data.email || trimmedEmail}.`
         );
     } catch (err: any) {
+        if (isOtpFallbackEligible(err)) {
+          try {
+            const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+              email: trimmedEmail,
+              password,
+            });
+            if (authError) throw authError;
+            if (!authData?.user) throw new Error('Unable to sign in. Please try again.');
+
+            let userRole = await StorageService.checkUserRole(authData.user.id);
+            if (!userRole) {
+              const meta = authData.user.user_metadata || {};
+              const rawMetaRole = String(meta.role || '').toUpperCase();
+              const safeFallbackRole = rawMetaRole === 'FOUNDER' ? UserRole.FOUNDER : UserRole.INVESTOR;
+              await StorageService.completeUserProfile(authData.user.id, authData.user.email || trimmedEmail, safeFallbackRole, {
+                name: meta.full_name || trimmedEmail.split('@')[0],
+                title: meta.title || '',
+                location: meta.location || '',
+                age: typeof meta.age === 'number' ? meta.age : undefined,
+              });
+              userRole = safeFallbackRole;
+            }
+            onComplete(userRole, trimmedEmail);
+            return;
+          } catch (directErr: any) {
+            err = directErr;
+          }
+        }
+
         const friendly = getFriendlyErrorMessage(err);
         const lower = (err?.message || '').toLowerCase();
         const isWrongCredentials =
@@ -502,15 +621,15 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
           return;
       }
 
-      try {
-          const metadata = {
-              full_name: trimmedName,
-              role: selectedRole, // FOUNDER or INVESTOR
-              title: title,
-              location: location,
-              age: parsedAge
-          };
+      const metadata = {
+          full_name: trimmedName,
+          role: selectedRole, // FOUNDER or INVESTOR
+          title: title,
+          location: location,
+          age: parsedAge
+      };
 
+      try {
           const res = await fetch('/api/auth/request-code', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -527,6 +646,9 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
           }
 
           const isAsyncSending = data?.delivery === 'sending';
+          pendingSignupFallbackRef.current = isAsyncSending
+            ? { trimmedName, parsedAge, trimmedEmail, password, metadata }
+            : null;
           setPendingChallenge({
               challengeId: data.challengeId,
               challengeToken: typeof data.challengeToken === 'string' ? data.challengeToken : undefined,
@@ -544,6 +666,16 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               : `We sent a 6-digit verification code to ${data.email || trimmedEmail}.`
           );
       } catch (err: any) {
+          if (isOtpFallbackEligible(err)) {
+              try {
+                  await completeSignupViaSupabase(trimmedName, parsedAge, trimmedEmail, password, metadata);
+                  return;
+              } catch (fallbackErr: any) {
+                  console.error("Direct Supabase Signup Fallback Error:", fallbackErr);
+                  setErrorMsg(getFriendlyErrorMessage(fallbackErr));
+                  return;
+              }
+          }
           console.error("Signup Flow Error:", err);
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
@@ -595,6 +727,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               const challengeMode = pendingChallenge.mode;
               const challengeAge = pendingChallenge.parsedAge;
 
+              pendingSignupFallbackRef.current = null;
               setPendingChallenge(null);
               setVerificationCode('');
 
@@ -610,6 +743,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                   }
               }
           } else if (data?.requiresConfirmation) {
+              pendingSignupFallbackRef.current = null;
               setPendingChallenge(null);
               setVerificationCode('');
               navigateTo('auth', true);
@@ -661,6 +795,20 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               : `A new 6-digit code was sent to ${pendingChallenge.email}.`
           );
       } catch (err: any) {
+          if (pendingChallenge.mode === 'signup' && pendingSignupFallbackRef.current && isOtpFallbackEligible(err)) {
+            const fb = pendingSignupFallbackRef.current;
+            pendingSignupFallbackRef.current = null;
+            setPendingChallenge(null);
+            setVerificationCode('');
+            try {
+              await completeSignupViaSupabase(fb.trimmedName, fb.parsedAge, fb.trimmedEmail, fb.password, fb.metadata);
+              return;
+            } catch (fbErr: any) {
+              navigateTo('auth', false);
+              setErrorMsg(getFriendlyErrorMessage(fbErr));
+              return;
+            }
+          }
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
           setIsLoading(false);
@@ -671,6 +819,14 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       e.preventDefault();
       setIsLoading(true);
       clearMessages();
+
+      const trimmedEmail = email.trim();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
+          setErrorMsg("Please enter a valid email address.");
+          setIsLoading(false);
+          return;
+      }
       
       if (StorageService.isMockMode()) {
           setSuccessMsg("Password reset email sent (Mock Mode).");
@@ -679,13 +835,32 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       }
 
       try {
-          const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
               redirectTo: window.location.origin,
           });
-          if (error) throw error;
-          setSuccessMsg("Password reset email sent.");
+          if (!error) {
+              setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
+              return;
+          }
+
+          // Fallback to server-side SMTP recovery link delivery if Supabase mailer fails or is rate-limited
+          try {
+              const res = await fetch('/api/auth/forgot-password', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                      email: trimmedEmail,
+                      redirectTo: window.location.origin,
+                  }),
+              });
+              await parseAuthApiResponse(res, 'Failed to send reset email.');
+              setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
+              return;
+          } catch {
+              throw error;
+          }
       } catch (err: any) {
-          setErrorMsg(err.message || "Failed to send reset email.");
+          setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
           setIsLoading(false);
       }
@@ -917,6 +1092,11 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                              {errorMsg && (
                                  <div className="p-4 bg-red-500/10 text-red-600 dark:text-red-400 rounded-none text-xs font-semibold flex items-center border border-red-200/50 dark:border-red-800/30 mb-4">
                                      <AlertCircle size={16} className="mr-2 shrink-0" /> {errorMsg}
+                                 </div>
+                             )}
+                             {successMsg && (
+                                 <div className="p-4 bg-green-500/10 text-green-600 dark:text-green-400 rounded-none text-xs font-semibold flex items-center border border-green-200/50 dark:border-green-800/30 mb-4">
+                                     <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
                                  </div>
                              )}
 
@@ -1159,6 +1339,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                         type="button"
                         onClick={() => {
                           const wasLogin = pendingChallenge.mode === 'signin';
+                          pendingSignupFallbackRef.current = null;
                           setPendingChallenge(null);
                           setVerificationCode('');
                           navigateTo('auth', wasLogin);

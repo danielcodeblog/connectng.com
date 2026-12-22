@@ -63,11 +63,24 @@ interface PendingAuthChallenge {
 }
 
 const pendingAuthChallenges = new Map<string, PendingAuthChallenge>();
-const otpSecretKey = crypto.randomBytes(32);
+const ephemeralRandomOtpSecret = crypto.randomBytes(32);
+
+function getServerOtpKey(): Buffer {
+  const configured = (
+    process.env.OTP_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.PAYSTACK_SECRET_KEY ||
+    ''
+  ).trim();
+  if (configured) {
+    return crypto.createHash('sha256').update(`connectup-server-otp:${configured}`).digest();
+  }
+  return ephemeralRandomOtpSecret;
+}
 
 function encryptAuthPayload(plaintext: string): SealedPayload {
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', otpSecretKey, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getServerOtpKey(), iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return {
@@ -80,7 +93,7 @@ function encryptAuthPayload(plaintext: string): SealedPayload {
 function decryptAuthPayload(sealed: SealedPayload): string {
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
-    otpSecretKey,
+    getServerOtpKey(),
     Buffer.from(sealed.iv, 'base64')
   );
   decipher.setAuthTag(Buffer.from(sealed.tag, 'base64'));
@@ -92,13 +105,68 @@ function decryptAuthPayload(sealed: SealedPayload): string {
 }
 
 function hashAuthOtp(challengeId: string, code: string): Buffer {
-  return crypto.createHmac('sha256', otpSecretKey).update(`${challengeId}:${code}`).digest();
+  return crypto.createHmac('sha256', getServerOtpKey()).update(`${challengeId}:${code}`).digest();
 }
 
 function verifyAuthOtp(challengeId: string, candidateCode: string, expectedHash: Buffer): boolean {
   const candidateHash = hashAuthOtp(challengeId, candidateCode);
   if (candidateHash.length !== expectedHash.length) return false;
   return crypto.timingSafeEqual(candidateHash, expectedHash);
+}
+
+interface StatelessAuthTokenPayload {
+  challengeId: string;
+  mode: 'signin' | 'signup';
+  email: string;
+  codeHashBase64: string;
+  expiresAt: number;
+  attempts: number;
+  resends: number;
+  lastSentAt: number;
+  sealedPayload: SealedPayload;
+  userId?: string;
+}
+
+function sealStatelessChallengeToken(data: StatelessAuthTokenPayload): string {
+  const sealed = encryptAuthPayload(JSON.stringify(data));
+  return `${sealed.iv}.${sealed.tag}.${sealed.ct}`;
+}
+
+function unsealStatelessChallengeToken(token: unknown): PendingAuthChallenge | null {
+  if (typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const parsed = JSON.parse(
+      decryptAuthPayload({ iv: parts[0], tag: parts[1], ct: parts[2] })
+    ) as StatelessAuthTokenPayload;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof parsed.challengeId !== 'string' ||
+      (parsed.mode !== 'signin' && parsed.mode !== 'signup') ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.codeHashBase64 !== 'string' ||
+      typeof parsed.expiresAt !== 'number'
+    ) {
+      return null;
+    }
+    return {
+      challengeId: parsed.challengeId,
+      mode: parsed.mode,
+      email: parsed.email,
+      codeHash: Buffer.from(parsed.codeHashBase64, 'base64'),
+      expiresAt: parsed.expiresAt,
+      attempts: Number(parsed.attempts || 0),
+      resends: Number(parsed.resends || 0),
+      lastSentAt: Number(parsed.lastSentAt || 0),
+      sealedPayload: parsed.sealedPayload,
+      userId: parsed.userId,
+      deliveryStatus: 'sent',
+    };
+  } catch {
+    return null;
+  }
 }
 
 // Periodic cleanup of expired rate limit and OTP challenge entries every 5 minutes
@@ -436,10 +504,19 @@ async function startServer() {
     return null;
   };
 
+  const cleanEnvVal = (val: string | undefined): string => {
+    if (!val) return '';
+    let s = val.replace(/[\r\n]/g, '').trim();
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  };
+
   // Setup basic supabase client for auth verification (never fall back anonKey to service role key)
-  const rawSupabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const anonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const rawSupabaseUrl = cleanEnvVal(process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const anonKey = cleanEnvVal(process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const serviceRoleKey = cleanEnvVal(process.env.SUPABASE_SERVICE_ROLE_KEY);
   
   // Align URL with key ref if available
   const keyRef = getProjectRefFromKey(serviceRoleKey) || getProjectRefFromKey(anonKey);
@@ -1606,43 +1683,47 @@ async function startServer() {
         deliveryStatus: 'sending',
       };
 
+      const challengeToken = sealStatelessChallengeToken({
+        challengeId,
+        mode,
+        email: cleanEmail,
+        codeHashBase64: challenge.codeHash.toString('base64'),
+        expiresAt: challenge.expiresAt,
+        attempts: 0,
+        resends: 0,
+        lastSentAt: now,
+        sealedPayload,
+        userId,
+      });
+
       pendingAuthChallenges.set(challengeId, challenge);
 
-      // Dispatch email asynchronously so the user reaches the code screen immediately
-      setImmediate(() => {
-        sendAuthCodeEmail(cleanEmail, otpCode, mode)
-          .then(() => {
-            const current = pendingAuthChallenges.get(challengeId);
-            if (current && current.lastSentAt === now) {
-              current.deliveryStatus = 'sent';
-              current.deliveryError = undefined;
-            }
-          })
-          .catch((mailErr: any) => {
-            const meta = mailErr?.smtpMeta || {};
-            console.warn(
-              `[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
-              String(mailErr?.message || '')
-            );
-            const formatted = formatSmtpDeliveryError(
-              mailErr,
-              'Failed to send verification code email. Please check Gmail SMTP configuration and try again.'
-            );
-            const current = pendingAuthChallenges.get(challengeId);
-            if (current && current.lastSentAt === now) {
-              current.deliveryStatus = 'failed';
-              current.deliveryError = formatted.message;
-            }
-          });
-      });
+      try {
+        await sendAuthCodeEmail(cleanEmail, otpCode, mode);
+        challenge.deliveryStatus = 'sent';
+        challenge.deliveryError = undefined;
+      } catch (mailErr: any) {
+        pendingAuthChallenges.delete(challengeId);
+        const meta = mailErr?.smtpMeta || {};
+        console.warn(
+          `[Auth] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
+          String(mailErr?.message || '')
+        );
+        const formatted = formatSmtpDeliveryError(
+          mailErr,
+          'Failed to send verification code email. Please check Gmail SMTP configuration and try again.'
+        );
+        return res.status(formatted.status).json({ error: formatted.message });
+      }
 
       return res.json({
         success: true,
         challengeId,
+        challengeToken,
         mode,
         email: cleanEmail,
         expiresInSeconds: 600,
-        delivery: 'sending',
+        delivery: 'sent',
       });
     } catch (err: any) {
       console.error('Auth request-code error:', err?.message || err);
@@ -1673,12 +1754,18 @@ async function startServer() {
   // Auth Step 1b: Resend 6-digit verification code
   app.post('/api/auth/resend-code', authCodeRequestLimiter, async (req, res) => {
     try {
-      const { challengeId } = req.body || {};
+      const { challengeId, challengeToken } = req.body || {};
       if (!isValidUuid(challengeId)) {
         return res.status(400).json({ error: 'Invalid verification session.' });
       }
 
-      const challenge = pendingAuthChallenges.get(challengeId);
+      let challenge = pendingAuthChallenges.get(challengeId) || null;
+      if (!challenge && challengeToken) {
+        const unsealed = unsealStatelessChallengeToken(challengeToken);
+        if (unsealed && unsealed.challengeId === challengeId) {
+          challenge = unsealed;
+        }
+      }
       const now = Date.now();
       if (!challenge || now > challenge.expiresAt) {
         pendingAuthChallenges.delete(challengeId);
@@ -1703,38 +1790,29 @@ async function startServer() {
       challenge.expiresAt = now + 10 * 60 * 1000;
       challenge.deliveryStatus = 'sending';
       challenge.deliveryError = undefined;
+      pendingAuthChallenges.set(challengeId, challenge);
 
-      setImmediate(() => {
-        sendAuthCodeEmail(challenge.email, newCode, challenge.mode)
-          .then(() => {
-            const current = pendingAuthChallenges.get(challengeId);
-            if (current && current.lastSentAt === now) {
-              current.deliveryStatus = 'sent';
-              current.deliveryError = undefined;
-            }
-          })
-          .catch((err: any) => {
-            const meta = err?.smtpMeta || {};
-            console.warn(
-              `[Auth] Resend SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
-              String(err?.message || '')
-            );
-            const formatted = formatSmtpDeliveryError(
-              err,
-              'Failed to resend verification code email. Please check Gmail SMTP configuration and try again.'
-            );
-            const current = pendingAuthChallenges.get(challengeId);
-            if (current && current.lastSentAt === now) {
-              current.deliveryStatus = 'failed';
-              current.deliveryError = formatted.message;
-            }
-          });
+      const updatedToken = sealStatelessChallengeToken({
+        challengeId,
+        mode: challenge.mode,
+        email: challenge.email,
+        codeHashBase64: challenge.codeHash.toString('base64'),
+        expiresAt: challenge.expiresAt,
+        attempts: challenge.attempts,
+        resends: challenge.resends,
+        lastSentAt: challenge.lastSentAt,
+        sealedPayload: challenge.sealedPayload,
+        userId: challenge.userId,
       });
+
+      await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+      challenge.deliveryStatus = 'sent';
 
       return res.json({
         success: true,
+        challengeToken: updatedToken,
         expiresInSeconds: 600,
-        delivery: 'sending',
+        delivery: 'sent',
       });
     } catch (err: any) {
       const meta = err?.smtpMeta || {};
@@ -1750,14 +1828,22 @@ async function startServer() {
   // Auth Step 2: Verify 6-digit code and issue session for Sign In or create & sign in for Sign Up
   app.post('/api/auth/verify-code', authCodeVerifyLimiter, async (req, res) => {
     try {
-      const { challengeId, code } = req.body || {};
+      const { challengeId, challengeToken, code } = req.body || {};
       const cleanCode = typeof code === 'string' ? code.replace(/\s+/g, '').trim() : '';
 
       if (!isValidUuid(challengeId) || !/^\d{6}$/.test(cleanCode)) {
         return res.status(400).json({ error: 'Please enter the 6-digit verification code sent to your email.' });
       }
 
-      const challenge = pendingAuthChallenges.get(challengeId);
+      let challenge = pendingAuthChallenges.get(challengeId) || null;
+      let usedStatelessFallback = false;
+      if (!challenge && challengeToken) {
+        const unsealed = unsealStatelessChallengeToken(challengeToken);
+        if (unsealed && unsealed.challengeId === challengeId) {
+          challenge = unsealed;
+          usedStatelessFallback = true;
+        }
+      }
       const now = Date.now();
       if (!challenge || now > challenge.expiresAt) {
         pendingAuthChallenges.delete(challengeId);
@@ -1775,7 +1861,25 @@ async function startServer() {
           pendingAuthChallenges.delete(challengeId);
           return res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
         }
-        return res.status(401).json({ error: 'Invalid verification code. Please check your email and try again.' });
+        if (usedStatelessFallback) {
+          pendingAuthChallenges.set(challengeId, challenge);
+        }
+        const nextToken = sealStatelessChallengeToken({
+          challengeId,
+          mode: challenge.mode,
+          email: challenge.email,
+          codeHashBase64: challenge.codeHash.toString('base64'),
+          expiresAt: challenge.expiresAt,
+          attempts: challenge.attempts,
+          resends: challenge.resends,
+          lastSentAt: challenge.lastSentAt,
+          sealedPayload: challenge.sealedPayload,
+          userId: challenge.userId,
+        });
+        return res.status(401).json({
+          error: 'Invalid verification code. Please check your email and try again.',
+          challengeToken: nextToken,
+        });
       }
 
       // Single-use OTP: consume immediately upon verification
@@ -1886,7 +1990,7 @@ async function startServer() {
 
           createdUser = created.user;
 
-          const [{ data: signInData }] = await Promise.all([
+          const [{ data: signInData }, { error: profileUpsertErr }] = await Promise.all([
             ephemeralClient.auth.signInWithPassword({
               email: challenge.email,
               password: signupPassword,
@@ -1903,12 +2007,34 @@ async function startServer() {
               plan: 'free',
             }, { onConflict: 'id' }),
           ]);
+          if (profileUpsertErr) {
+            console.warn('[Auth] Profile upsert warning on signup:', profileUpsertErr.message);
+          }
           activeSession = signInData?.session || null;
+
+          if (!activeSession) {
+            const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+              type: 'magiclink',
+              email: challenge.email,
+            });
+            const tokenHash = linkData?.properties?.hashed_token;
+            if (!linkErr && tokenHash) {
+              const { data: otpData } = await ephemeralClient.auth.verifyOtp({
+                token_hash: tokenHash,
+                type: 'magiclink',
+              });
+              if (otpData?.session) {
+                activeSession = otpData.session;
+              }
+            }
+          }
         } else {
+          const safeRedirectTo = sanitizeSafeHttpUrl(req.headers.origin, 250) || sanitizeSafeHttpUrl(process.env.APP_URL, 250) || undefined;
           const { data: signUpData, error: signUpErr } = await ephemeralClient.auth.signUp({
             email: challenge.email,
             password: signupPassword,
             options: {
+              ...(safeRedirectTo ? { emailRedirectTo: safeRedirectTo } : {}),
               data: {
                 ...metadata,
                 role: safeRole,
@@ -1921,7 +2047,14 @@ async function startServer() {
             if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
               return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
             }
+            if (msg.includes('rate limit') || msg.includes('too many')) {
+              return res.status(429).json({ error: 'Too many signup attempts. Please wait a minute and try again.' });
+            }
             return res.status(400).json({ error: safeErrorMessage(signUpErr, 'Failed to create account.') });
+          }
+
+          if (Array.isArray((signUpData.user as any).identities) && (signUpData.user as any).identities.length === 0) {
+            return res.status(409).json({ error: 'This email is already in use. Please sign in instead.' });
           }
 
           createdUser = signUpData.user;
@@ -1940,6 +2073,66 @@ async function startServer() {
     } catch (err: any) {
       console.error('Auth verify-code error:', err?.message || err);
       return res.status(500).json({ error: safeErrorMessage(err, 'Failed to verify code') });
+    }
+  });
+
+  // Fallback password reset email delivery via server admin recovery link + SMTP
+  app.post('/api/auth/forgot-password', authCodeRequestLimiter, async (req, res) => {
+    try {
+      const { email, redirectTo } = req.body || {};
+      const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+      if (!cleanEmail || !emailRegex.test(cleanEmail) || cleanEmail.length > 254) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+
+      const adminSupabase = getAdminSupabase();
+      const smtpCfg = resolveSmtpConfig();
+      if (!adminSupabase || !smtpCfg.smtpHost || !smtpCfg.smtpUser || !smtpCfg.smtpPassword) {
+        return res.status(503).json({ error: 'Server password reset delivery is not configured.' });
+      }
+
+      const safeRedirect =
+        sanitizeSafeHttpUrl(redirectTo, 250) ||
+        sanitizeSafeHttpUrl(req.headers.origin, 250) ||
+        sanitizeSafeHttpUrl(process.env.APP_URL, 250) ||
+        undefined;
+
+      const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+        type: 'recovery',
+        email: cleanEmail,
+        ...(safeRedirect ? { options: { redirectTo: safeRedirect } } : {}),
+      });
+
+      const actionLink = linkData?.properties?.action_link;
+      if (!linkErr && actionLink) {
+        const subject = 'Reset Your ConnectUp Password';
+        const text = `We received a request to reset your ConnectUp password.\n\nClick the link below to choose a new password:\n${actionLink}\n\nIf you did not request a password reset, you can safely ignore this email.`;
+        const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
+          <div style="margin-bottom: 24px;">
+            <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
+          </div>
+          <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">Reset Your Password</h2>
+          <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Click the button below to choose a new password for your ConnectUp account:</p>
+          <div style="margin-bottom: 24px;">
+            <a href="${escapeHtml(actionLink)}" style="display: inline-block; background: #eab308; color: #09090b; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 24px;">Reset Password</a>
+          </div>
+          <p style="margin: 0; font-size: 12px; color: #a1a1aa;">If you did not request this, you can safely ignore this email.</p>
+        </div>`;
+
+        await sendViaSmtp({
+          to: cleanEmail,
+          subject,
+          text,
+          html,
+        });
+      }
+
+      // Always return generic success to avoid email enumeration
+      return res.json({ success: true });
+    } catch (err: any) {
+      const formatted = formatSmtpDeliveryError(err, 'Failed to send password reset email.');
+      return res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

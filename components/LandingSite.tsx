@@ -247,41 +247,10 @@ export default function LandingSite({
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/40 to-black/60" />
 
-          <div className="max-w-5xl mx-auto px-6 text-center relative z-10 space-y-8">
+          <div className="max-w-5xl mx-auto px-6 text-center relative z-10">
             <h2 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-display font-medium text-white tracking-tight leading-tight drop-shadow-md">
               Build what's next.
             </h2>
-            
-            <div className="max-w-2xl mx-auto pt-4 flex items-center justify-center">
-              <form 
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const target = e.target as HTMLFormElement;
-                  const input = target.querySelector('input') as HTMLInputElement;
-                  const text = input?.value.trim();
-                  if (text) {
-                    const mailtoUrl = `mailto:support@connectupp.com?subject=${encodeURIComponent("Concern Submission")}&body=${encodeURIComponent(text)}`;
-                    window.location.href = mailtoUrl;
-                    input.value = '';
-                  } else {
-                    window.location.href = "mailto:support@connectupp.com";
-                  }
-                }} 
-                className="w-full flex flex-col sm:flex-row items-center gap-2 bg-white/10 backdrop-blur-md p-2 rounded-2xl sm:rounded-full border border-white/30 shadow-2xl"
-              >
-                <input
-                  type="text"
-                  placeholder="Send a concern..."
-                  className="w-full sm:flex-1 bg-transparent text-white placeholder-white/70 px-5 py-3 outline-none text-sm font-medium"
-                />
-                <button
-                  type="submit"
-                  className="w-full sm:w-auto px-6 py-3 bg-white text-zinc-900 hover:bg-zinc-100 font-bold rounded-xl sm:rounded-full shadow-lg transition-all transform hover:-translate-y-0.5 active:translate-y-0 whitespace-nowrap cursor-pointer text-sm"
-                >
-                  Send concern
-                </button>
-              </form>
-            </div>
           </div>
         </section>
       </main>

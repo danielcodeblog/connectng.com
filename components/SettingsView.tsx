@@ -2186,7 +2186,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 {isAdminRole ? currentPlanLabel : `${currentPlanLabel} · ${roleLabel}`}
               </p>
             </div>
-            <ProgressRing percent={profileCompleteness.percent} size={28} strokeWidth={2.5} />
           </button>
 
           {/* Quick Client-Side Filter */}

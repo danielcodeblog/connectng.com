@@ -120,6 +120,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const [isSending, setIsSending] = useState(false);
 
   // Refs
+  const chatRootRef = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +131,10 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const chatsRef = useRef<ChatSession[]>(chats);
   const prevMsgCountRef = useRef<number>(0);
   const prevChatIdForAnimRef = useRef<string | null>(null);
+  const isNearBottomRef = useRef<boolean>(true);
+  const maxViewportHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 0);
+  const isKeyboardOpenRef = useRef<boolean>(false);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
 
   // Keep refs in sync
   useEffect(() => {
@@ -143,62 +149,116 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
   // --- Initialization ---
 
-  // Cleanup & Resize Handler
+  // Stabilize mobile visualViewport height/offset without causing bounce loops
   useEffect(() => {
-    // Preserve original backgrounds
     const originalBodyBg = document.body.style.backgroundColor;
     const originalHtmlBg = document.documentElement.style.backgroundColor;
+    const originalBodyOverflow = document.body.style.overflow;
+    const originalHtmlOverflow = document.documentElement.style.overflow;
 
-    // Apply chat surface background to prevent rubber-band gap matching active theme
     const isDarkActive = document.documentElement.classList.contains('dark');
     document.body.style.backgroundColor = isDarkActive ? '#09090b' : '#F9FAFB';
     document.documentElement.style.backgroundColor = isDarkActive ? '#09090b' : '#F9FAFB';
 
-    // Prevent outer browser window scrolling when keyboard is open or elements shift
-    const preventWindowScroll = () => {
-      if (window.scrollY !== 0 || window.scrollX !== 0) {
-        window.scrollTo(0, 0);
+    let rafId: number | null = null;
+    let lastVh = window.visualViewport?.height ?? window.innerHeight;
+    const desktopMq = window.matchMedia('(min-width: 768px)');
+
+    const applyViewportMetrics = () => {
+      rafId = null;
+      const rootEl = chatRootRef.current;
+      if (!rootEl) return;
+
+      if (desktopMq.matches) {
+        rootEl.style.height = '';
+        rootEl.style.top = '';
+        rootEl.style.bottom = '';
+        document.body.style.overflow = originalBodyOverflow;
+        document.documentElement.style.overflow = originalHtmlOverflow;
+        if (isKeyboardOpenRef.current) {
+          isKeyboardOpenRef.current = false;
+          setIsKeyboardOpen(false);
+        }
+        return;
       }
+
+      document.body.style.overflow = 'hidden';
+      document.documentElement.style.overflow = 'hidden';
+
+      const vv = window.visualViewport;
+      const currentHeight = Math.round(vv ? vv.height : window.innerHeight);
+      const offsetTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+
+      // Track baseline viewport height to distinguish real keyboard opening from small URL bar shifts
+      if (currentHeight > maxViewportHeightRef.current) {
+        maxViewportHeightRef.current = currentHeight;
+      }
+      const heightDrop = maxViewportHeightRef.current - currentHeight;
+      const keyboardNowOpen = heightDrop > 120;
+
+      // Direct style mutation avoids React re-render jank during keyboard animation
+      rootEl.style.top = `${offsetTop}px`;
+      rootEl.style.height = `${currentHeight}px`;
+      rootEl.style.bottom = 'auto';
+
+      const keyboardShrankSignificantly = keyboardNowOpen && lastVh - currentHeight > 40;
+      const keyboardJustOpened = keyboardNowOpen && !isKeyboardOpenRef.current;
+
+      if (keyboardNowOpen !== isKeyboardOpenRef.current) {
+        isKeyboardOpenRef.current = keyboardNowOpen;
+        setIsKeyboardOpen(keyboardNowOpen);
+      }
+
+      // Only pin messages to bottom when keyboard opens or grows while already near bottom
+      if (
+        (keyboardJustOpened || keyboardShrankSignificantly) &&
+        isNearBottomRef.current &&
+        messagesContainerRef.current
+      ) {
+        messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+      }
+
+      lastVh = currentHeight;
     };
 
-    window.addEventListener('scroll', preventWindowScroll, { passive: true });
-
-    // Resize Handler
-    const handleResize = () => {
-      if (window.visualViewport) {
-          const vh = window.visualViewport.height;
-          document.documentElement.style.setProperty('--vh', `${vh}px`);
-          
-          // Force scroll adjustment immediately on resize to keep pace with keyboard
-          if (messagesContainerRef.current) {
-            messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-          }
-      }
+    const scheduleMetrics = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(applyViewportMetrics);
     };
-    
+
+    const handleOrientationChange = () => {
+      maxViewportHeightRef.current = window.innerHeight;
+      scheduleMetrics();
+    };
+
+    applyViewportMetrics();
+    window.addEventListener('resize', scheduleMetrics, { passive: true });
+    window.addEventListener('orientationchange', handleOrientationChange, { passive: true });
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', handleResize);
-      window.visualViewport.addEventListener('scroll', handleResize);
-      handleResize();
+      window.visualViewport.addEventListener('resize', scheduleMetrics, { passive: true });
+      window.visualViewport.addEventListener('scroll', scheduleMetrics, { passive: true });
     }
+    desktopMq.addEventListener?.('change', scheduleMetrics);
 
     return () => {
-        // Restore background styles
-        document.body.style.backgroundColor = originalBodyBg;
-        document.documentElement.style.backgroundColor = originalHtmlBg;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      document.body.style.backgroundColor = originalBodyBg;
+      document.documentElement.style.backgroundColor = originalHtmlBg;
+      document.body.style.overflow = originalBodyOverflow;
+      document.documentElement.style.overflow = originalHtmlOverflow;
 
-        window.removeEventListener('scroll', preventWindowScroll);
+      if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
+      if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      if (peerTypingTimeoutRef.current) clearTimeout(peerTypingTimeoutRef.current);
 
-        // Restore body scroll when chat interface is unmounted
-        if (notificationTimerRef.current) clearTimeout(notificationTimerRef.current);
-        if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-        if (peerTypingTimeoutRef.current) clearTimeout(peerTypingTimeoutRef.current);
-        
-        if (window.visualViewport) {
-            window.visualViewport.removeEventListener('resize', handleResize);
-            window.visualViewport.removeEventListener('scroll', handleResize);
-        }
+      window.removeEventListener('resize', scheduleMetrics);
+      window.removeEventListener('orientationchange', handleOrientationChange);
+      if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', scheduleMetrics);
+        window.visualViewport.removeEventListener('scroll', scheduleMetrics);
+      }
+      desktopMq.removeEventListener?.('change', scheduleMetrics);
     };
   }, []);
 
@@ -437,7 +497,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
             readAt: raw.read_at || null
           }];
         });
-        scrollToBottom();
+        scrollToBottom({ smooth: true, force: raw.sender_id === currentUserId });
       } else if (payload.type === 'UPDATE') {
         const raw = payload.message;
         if (raw.chat_id !== selectedChatId) return;
@@ -470,7 +530,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
         if (peerTypingTimeoutRef.current) clearTimeout(peerTypingTimeoutRef.current);
         if (payload.isTyping) {
           peerTypingTimeoutRef.current = setTimeout(() => setIsPeerTyping(false), 3500);
-          scrollToBottom();
+          scrollToBottom({ smooth: true, force: false });
         }
       } else if (payload.type === 'PRESENCE') {
         const activeChatData = chatsRef.current.find(c => c.id === selectedChatId);
@@ -505,22 +565,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
     };
   }, [selectedChatId, currentUserId, readReceiptsEnabled]);
 
-  const scrollToBottom = () => {
+  const scrollToBottom = (options?: { smooth?: boolean; force?: boolean }) => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    const force = options?.force ?? true;
+    if (!force && !isNearBottomRef.current) return;
+
     if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
-    
-    // Immediate scroll to bottom within the custom container element, completely ignoring screen-level shifts
-    if (messagesContainerRef.current) {
-      messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
-    }
-    
-    scrollTimeoutRef.current = setTimeout(() => {
-      if (messagesContainerRef.current) {
-        messagesContainerRef.current.scrollTo({
-          top: messagesContainerRef.current.scrollHeight,
-          behavior: 'smooth'
-        });
+    const shouldSmooth = Boolean(options?.smooth && !isKeyboardOpenRef.current && !prefersReducedMotion());
+
+    window.requestAnimationFrame(() => {
+      const target = messagesContainerRef.current;
+      if (!target) return;
+      if (shouldSmooth) {
+        target.scrollTo({ top: target.scrollHeight, behavior: 'smooth' });
+      } else {
+        target.scrollTop = target.scrollHeight;
       }
-    }, 50);
+      isNearBottomRef.current = true;
+    });
   };
 
   // --- Actions ---
@@ -573,7 +636,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
     setMessages(prev => [...prev, optimisticMsg]);
     setInput('');
-    scrollToBottom();
+    scrollToBottom({ smooth: true, force: true });
     setIsSending(true);
 
     try {
@@ -717,7 +780,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
   return (
     <div 
-      className="flex font-sans text-zinc-900 dark:text-zinc-100 bg-[#FFFFFF] dark:bg-[#0E0E11] fixed md:relative inset-0 md:inset-auto h-[var(--vh,100dvh)] md:h-screen w-full overflow-hidden select-none select-text-for-messages touch-pan-y transition-colors"
+      ref={chatRootRef}
+      className="flex font-sans text-zinc-900 dark:text-zinc-100 bg-[#FFFFFF] dark:bg-[#0E0E11] fixed md:relative inset-x-0 top-0 md:inset-auto h-[100dvh] md:h-screen w-full overflow-hidden select-none select-text-for-messages touch-pan-y transition-colors"
       style={{ overscrollBehaviorY: 'none' }}
     >
       
@@ -786,7 +850,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
               placeholder="Search conversations..." 
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-white dark:bg-zinc-900/90 border border-zinc-200/80 dark:border-zinc-800 rounded-lg py-2 pl-9 pr-3 text-[13px] font-medium text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors font-sans"
+              className="w-full bg-white dark:bg-zinc-900/90 border border-zinc-200/80 dark:border-zinc-800 rounded-lg py-2 pl-9 pr-3 text-[16px] md:text-[13px] font-medium text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors font-sans"
             />
           </div>
         </div>
@@ -974,8 +1038,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
             {/* Messages Area */}
             <div 
               ref={messagesContainerRef}
-              className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-8 space-y-1 scroll-smooth bg-[#FCFCFD] dark:bg-[#0E0E11] overscroll-contain transition-colors"
-              style={{ WebkitOverflowScrolling: 'touch' }}
+              onScroll={() => {
+                const el = messagesContainerRef.current;
+                if (!el) return;
+                isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+              }}
+              className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-8 space-y-1 bg-[#FCFCFD] dark:bg-[#0E0E11] overscroll-contain transition-colors"
+              style={{ WebkitOverflowScrolling: 'touch', overflowAnchor: 'auto' }}
             >
                {isLoadingMessages ? (
                   <div className="h-full flex flex-col items-center justify-center p-8 text-center select-none">
@@ -1174,20 +1243,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                    </div>
                  </div>
                )}
-               <div className="h-32 sm:h-16 w-full shrink-0" />
+               <div className="h-3 w-full shrink-0" />
                <div ref={messagesEndRef} />
             </div>
 
             {/* Input Area */}
             <div 
-              className="px-3 pt-3 pb-4 sm:px-6 sm:py-3.5 bg-white dark:bg-[#0E0E11] border-t border-zinc-200/70 dark:border-zinc-800/80 shrink-0 w-full z-40 relative transition-colors"
-              style={{ paddingBottom: 'calc(16px + env(safe-area-inset-bottom, 0px))' }}
+              className="px-3 pt-2.5 sm:px-6 sm:py-3.5 bg-white dark:bg-[#0E0E11] border-t border-zinc-200/70 dark:border-zinc-800/80 shrink-0 w-full z-40 relative transition-colors"
+              style={{
+                paddingBottom: isKeyboardOpen
+                  ? '10px'
+                  : 'calc(12px + env(safe-area-inset-bottom, 0px))',
+              }}
             >
               <div className="max-w-4xl mx-auto flex items-center gap-2">
                 <button 
                   type="button"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-10 h-10 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer"
+                  className="w-10 h-10 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer touch-manipulation"
                   title="Attach file"
                   aria-label="Attach file"
                 >
@@ -1195,27 +1269,28 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                 </button>
                 <input type="file" ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
 
-                <div className="flex-1 bg-zinc-50/80 dark:bg-[#141418] border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-3.5 py-1.5 md:py-2 flex items-center gap-2 focus-within:bg-white dark:focus-within:bg-[#141418] focus-within:border-zinc-400 dark:focus-within:border-[#EAB308]/60 transition-colors">
+                <div className="flex-1 min-w-0 bg-zinc-50/80 dark:bg-[#141418] border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-3.5 py-1.5 md:py-2 flex items-center gap-2 focus-within:bg-white dark:focus-within:bg-[#141418] focus-within:border-zinc-400 dark:focus-within:border-[#EAB308]/60 transition-colors">
                   <input 
+                    ref={composerInputRef}
                     type="text" 
                     value={input}
+                    enterKeyHint="send"
+                    autoComplete="off"
+                    autoCapitalize="sentences"
                     onChange={(e) => handleInputChange(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-                    onFocus={() => {
-                      window.scrollTo(0, 0);
-                      scrollToBottom();
-                      // Staggered triggers to scroll exactly as the virtual keyboard transitions on iOS/Android
-                      setTimeout(() => { scrollToBottom(); }, 50);
-                      setTimeout(() => { scrollToBottom(); }, 150);
-                      setTimeout(() => { scrollToBottom(); }, 300);
-                      setTimeout(() => { scrollToBottom(); }, 600);
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSendMessage();
+                      }
                     }}
-                    onClick={() => {
-                      scrollToBottom();
-                      setTimeout(() => { scrollToBottom(); }, 150);
+                    onFocus={() => {
+                      if (isNearBottomRef.current) {
+                        scrollToBottom({ smooth: false, force: true });
+                      }
                     }}
                     placeholder="Write a message..."
-                    className="flex-1 bg-transparent text-[14.5px] text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none py-1"
+                    className="flex-1 min-w-0 bg-transparent text-[16px] md:text-[14.5px] leading-snug text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none py-1 touch-manipulation"
                   />
                   {isSending && (
                     <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-zinc-200 dark:border-zinc-700 border-t-zinc-500 dark:border-t-[#EAB308] shrink-0" />
@@ -1224,9 +1299,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
                 <button 
                   type="button"
-                  onClick={() => handleSendMessage()}
+                  onMouseDown={(e) => {
+                    if (input.trim()) e.preventDefault();
+                  }}
+                  onClick={() => {
+                    handleSendMessage();
+                    composerInputRef.current?.focus({ preventScroll: true });
+                  }}
                   disabled={!input.trim()}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors shrink-0 active:scale-[0.97] cursor-pointer touch-manipulation
                     ${input.trim() 
                       ? 'bg-[#EAB308] text-zinc-950 hover:bg-amber-400' 
                       : 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-400 dark:text-zinc-600 cursor-not-allowed'}`}

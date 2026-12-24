@@ -2194,7 +2194,7 @@ const App = () => {
             {appState === 'MAIN_APP' && currentView !== 'admin' && (
               <div className={`fixed bottom-2 md:bottom-2 left-0 right-0 z-50 pointer-events-auto transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] w-full md:w-fit md:mx-auto flex justify-center pb-safe md:pb-0 px-4 lg:hidden ${
                 currentView === 'messages'
-                  ? `${isChatOpen ? 'translate-y-32 opacity-0' : 'translate-y-0 opacity-100'}`
+                  ? `${isChatOpen ? 'translate-y-32 opacity-0 pointer-events-none' : 'translate-y-0 opacity-100'}`
                   : (isChatOpen || isEditingDeck || isCreatingPost || isMeetingModalOpen || isConfirmingDelete || selectedCommunityProfileId || isCommunityModalOpen
                       ? 'translate-y-32 md:translate-y-32 md:opacity-0 md:pointer-events-none' 
                       : 'translate-y-0 opacity-100')

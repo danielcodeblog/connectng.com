@@ -8,9 +8,10 @@ import { supabase } from '../services/supabaseClient';
 import { StorageService } from '../services/storageService';
 import authImage from '../src/assets/images/com.png';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
+import { AdminAccessState } from '../lib/adminPermissions';
 
 interface AdminAuthScreenProps {
-  onComplete: (role: UserRole, email?: string) => void;
+  onComplete: (role: UserRole, email?: string, access?: AdminAccessState) => void;
   onBackHome: () => void;
 }
 
@@ -209,24 +210,31 @@ export const AdminAuthScreen: React.FC<AdminAuthScreenProps> = ({ onComplete, on
         return;
       }
 
-      // 3. Strictly check role from database table alone
-      const { data: dbProfile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', data.user.id)
-        .maybeSingle();
+      // 3. Strictly check role and delegated staff access from the database
+      const [{ data: dbProfile }, access] = await Promise.all([
+        supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle(),
+        StorageService.getAdminAccess(data.user.id),
+      ]);
 
       const userRole = (dbProfile?.role || '').toUpperCase();
+      const isFullAdmin = userRole === 'ADMIN' || access.isAdmin;
+      const isAuthorizedStaff = access.isStaff && access.permissions.length > 0;
 
-      if (userRole !== 'ADMIN') {
+      if (!isFullAdmin && !isAuthorizedStaff) {
         await supabase.auth.signOut();
-        setErrorMsg(`Access Denied: Account "${cleanEmail}" does not have the ADMIN role in the database.`);
+        setErrorMsg(`Access Denied: Account "${cleanEmail}" does not have admin or active staff access in the database.`);
         setIsLoading(false);
         return;
       }
 
+      const resolvedRole: UserRole = isFullAdmin
+        ? UserRole.ADMIN
+        : userRole === 'FOUNDER'
+          ? UserRole.FOUNDER
+          : UserRole.INVESTOR;
+
       localStorage.setItem('connectup_logged_in', 'true');
-      onComplete(UserRole.ADMIN, cleanEmail);
+      onComplete(resolvedRole, cleanEmail, access);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Authentication error. Please check your credentials.');
     } finally {

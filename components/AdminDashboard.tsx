@@ -8,7 +8,7 @@ import {
   BarChart3, PieChart, ArrowUpRight, ArrowDownRight, CreditCard, Lock,
   UserPlus, Check, Eye, ChevronRight, X, AlertCircle, Clock, Send, FileSpreadsheet,
   Settings, HelpCircle, Bell, LogOut, LayoutGrid, Mic, Play, Copy, ExternalLink,
-  ChevronDown, Sun, Moon, Database, Laptop, Layers,
+  ChevronDown, Sun, Moon, Database, Laptop, Layers, KeyRound,
   CheckCircle2, Info, BellRing, Receipt, Printer, Radio, MessageSquare,
   PauseCircle, PlayCircle, MapPin, Globe, Calendar, Flag, UserCheck, UserX, Briefcase
 } from 'lucide-react';
@@ -22,11 +22,21 @@ import { VideoPlayer } from './VideoPlayer';
 import { StorageService } from '../services/storageService';
 import { supabase, isSupabaseConfigured, createEphemeralSupabaseClient } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
+import { AdminStaffManager, AdminStaffRecord } from './AdminStaffManager';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
 import { safeHttpUrl } from '../lib/urlSafety';
+import {
+  AdminAccessState,
+  AdminFeaturePermission,
+  AdminTabId,
+  FULL_ADMIN_ACCESS,
+  canAccessAdminFeature,
+  sanitizeAdminPermissions,
+} from '../lib/adminPermissions';
 
 interface AdminDashboardProps {
   userProfile?: any;
+  adminAccess?: AdminAccessState;
   onNavigateHome?: () => void;
 }
 
@@ -206,11 +216,11 @@ const ActivityChartTooltip: React.FC<ActivityTooltipProps> = ({ active, payload,
   const ratio = growthVal > 0 ? (actionsVal / growthVal).toFixed(1) : null;
 
   return (
-    <div className="bg-[#0B0B0E]/95 backdrop-blur-xl border border-zinc-800/90 rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.45)] px-3.5 py-2.5 min-w-[184px] text-zinc-100">
-      <div className="flex items-center justify-between gap-4 pb-2 mb-2 border-b border-zinc-800/80">
-        <span className="text-[11px] font-semibold tracking-tight text-white">{label}</span>
+    <div className="bg-white/95 dark:bg-[#141418]/95 backdrop-blur-md border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-lg px-3.5 py-2.5 min-w-[180px] text-zinc-900 dark:text-zinc-100">
+      <div className="flex items-center justify-between gap-4 pb-2 mb-2 border-b border-zinc-100 dark:border-zinc-800/80">
+        <span className="text-[11px] font-semibold tracking-tight text-zinc-950 dark:text-white">{label}</span>
         {ratio && (
-          <span className="text-[10px] font-mono tabular-nums text-amber-400/90">
+          <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
             {ratio}x / user
           </span>
         )}
@@ -218,25 +228,25 @@ const ActivityChartTooltip: React.FC<ActivityTooltipProps> = ({ active, payload,
 
       <div className="space-y-1.5 text-xs">
         <div className="flex items-center justify-between gap-5">
-          <span className="flex items-center gap-2 text-zinc-400">
-            <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]" />
+          <span className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+            <span className="w-2 h-0.5 rounded-full bg-amber-500" />
             <span>Actions</span>
           </span>
-          <span className="font-mono tabular-nums font-bold text-white">{actionsVal}</span>
+          <span className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-white">{actionsVal}</span>
         </div>
         <div className="flex items-center justify-between gap-5">
-          <span className="flex items-center gap-2 text-zinc-400">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.55)]" />
+          <span className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+            <span className="w-2 h-0.5 rounded-full bg-emerald-500" />
             <span>New Users</span>
           </span>
-          <span className="font-mono tabular-nums font-bold text-white">{growthVal}</span>
+          <span className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-white">{growthVal}</span>
         </div>
       </div>
 
       {volumeVal > 0 && (
-        <div className="mt-2 pt-1.5 border-t border-zinc-800/80 flex items-center justify-between text-[11px]">
-          <span className="text-zinc-500">Revenue</span>
-          <span className="font-mono tabular-nums font-semibold text-zinc-200">
+        <div className="mt-2 pt-1.5 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between text-[11px]">
+          <span className="text-zinc-500 dark:text-zinc-400">Revenue</span>
+          <span className="font-mono tabular-nums font-semibold text-zinc-900 dark:text-zinc-100">
             ${volumeVal.toLocaleString()}
           </span>
         </div>
@@ -245,14 +255,37 @@ const ActivityChartTooltip: React.FC<ActivityTooltipProps> = ({ active, payload,
   );
 };
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onNavigateHome }) => {
-  const [activeTab, setActiveTab] = useState<'dashboards' | 'users' | 'subscriptions' | 'reports' | 'townhall' | 'blogs' | 'logs' | 'settings'>('dashboards');
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adminAccess, onNavigateHome }) => {
+  const effectiveAccess: AdminAccessState = adminAccess || FULL_ADMIN_ACCESS;
+  const isFullAdmin = effectiveAccess.isAdmin;
+  const [activeTab, setActiveTab] = useState<AdminTabId>(() => {
+    const order: AdminTabId[] = ['dashboards', 'users', 'subscriptions', 'reports', 'townhall', 'blogs', 'staff', 'logs', 'settings'];
+    return order.find((t) => canAccessAdminFeature(effectiveAccess, t)) || 'dashboards';
+  });
+  const [staffRecords, setStaffRecords] = useState<AdminStaffRecord[]>([]);
+  const [isFetchingStaff, setIsFetchingStaff] = useState(false);
+  const [staffSchemaMissing, setStaffSchemaMissing] = useState(false);
   const mainViewportRef = useRef<HTMLElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const kpiUsersRef = useRef<HTMLDivElement>(null);
   const kpiMrrRef = useRef<HTMLDivElement>(null);
   const mobileTabIndicatorRef = useRef<HTMLSpanElement>(null);
   const mobileTabBtnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const mobileTabMountedRef = useRef(false);
+
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        if (searchInputRef.current) {
+          e.preventDefault();
+          searchInputRef.current.focus();
+          searchInputRef.current.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [subscriptions, setSubscriptions] = useState<AdminSubscription[]>([]);
   const [reports, setReports] = useState<AdminReport[]>([]);
@@ -1021,6 +1054,116 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
     }
   };
 
+  const fetchStaff = async (): Promise<AdminStaffRecord[]> => {
+    if (!isFullAdmin) {
+      setStaffRecords([]);
+      return [];
+    }
+    setIsFetchingStaff(true);
+    try {
+      const { data, error } = await supabase
+        .from('admin_staff')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (error) {
+        const msg = String(error.message || '').toLowerCase();
+        const code = String((error as any).code || '');
+        if (code === '42P01' || code === 'PGRST205' || msg.includes('admin_staff')) {
+          setStaffSchemaMissing(true);
+        }
+        return [];
+      }
+      setStaffSchemaMissing(false);
+      const mapped: AdminStaffRecord[] = (data || []).map((row: any) => ({
+        userId: row.user_id,
+        title: row.title || 'Staff Member',
+        permissions: sanitizeAdminPermissions(row.permissions),
+        isActive: row.is_active !== false,
+        notes: row.notes || null,
+        assignedBy: row.assigned_by || null,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }));
+      setStaffRecords(mapped);
+      return mapped;
+    } catch (err) {
+      console.warn('fetchStaff error:', err);
+      return [];
+    } finally {
+      setIsFetchingStaff(false);
+    }
+  };
+
+  const handleSaveStaff = async (payload: {
+    userId: string;
+    title: string;
+    permissions: AdminFeaturePermission[];
+    notes: string;
+    isActive: boolean;
+  }) => {
+    await runAdminRpc('admin_upsert_staff', {
+      target_user_id: payload.userId,
+      staff_title: payload.title,
+      staff_permissions: payload.permissions,
+      staff_notes: payload.notes || null,
+      staff_active: payload.isActive,
+    });
+    const targetUser = users.find((u) => u.id === payload.userId);
+    await recordLog(
+      'STAFF_ACCESS_UPDATED',
+      `Set ${targetUser?.email || payload.userId} as "${payload.title}" (${payload.isActive ? 'active' : 'suspended'}) with access to: ${payload.permissions.join(', ')}`
+    );
+    showToast(
+      `Saved ${payload.title} permissions for ${targetUser?.name || 'staff member'}.`,
+      'success',
+      'Staff Access Saved'
+    );
+    await fetchStaff();
+  };
+
+  const handleToggleStaffActive = async (userId: string, setActive: boolean) => {
+    try {
+      await runAdminRpc('admin_set_staff_active', {
+        target_user_id: userId,
+        set_active: setActive,
+      });
+      const targetUser = users.find((u) => u.id === userId);
+      await recordLog(
+        setActive ? 'STAFF_REACTIVATED' : 'STAFF_SUSPENDED',
+        `${setActive ? 'Restored' : 'Suspended'} admin console access for ${targetUser?.email || userId}`
+      );
+      showToast(
+        `${targetUser?.name || 'Staff member'} access ${setActive ? 'restored' : 'suspended'}.`,
+        'success',
+        setActive ? 'Access Restored' : 'Access Suspended'
+      );
+      await fetchStaff();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to update staff status.', 'error', 'Update Failed');
+    }
+  };
+
+  const handleRemoveStaff = async (userId: string) => {
+    try {
+      await runAdminRpc('admin_remove_staff', {
+        target_user_id: userId,
+      });
+      const targetUser = users.find((u) => u.id === userId);
+      await recordLog(
+        'STAFF_REMOVED',
+        `Revoked all admin console access for ${targetUser?.email || userId}`
+      );
+      showToast(
+        `Removed staff access for ${targetUser?.name || 'member'}.`,
+        'success',
+        'Staff Removed'
+      );
+      await fetchStaff();
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to remove staff member.', 'error', 'Remove Failed');
+    }
+  };
+
   const refreshAllData = async () => {
     setIsRefreshing(true);
     try {
@@ -1029,7 +1172,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
         fetchSubscriptions(fetchedUsers),
         fetchReports(),
         fetchDashboardCounts(),
-        fetchLogs()
+        fetchLogs(),
+        fetchStaff()
       ]);
       showToast("Console telemetry refreshed", "success", "Console Notification");
     } catch (e) {
@@ -1049,7 +1193,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
           fetchSubscriptions(fetchedUsers),
           fetchReports(),
           fetchDashboardCounts(),
-          fetchLogs()
+          fetchLogs(),
+          fetchStaff()
         ]);
       } catch (err) {
         console.error('Initialization error:', err);
@@ -1061,12 +1206,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   }, []);
 
   useEffect(() => {
+    if (!canAccessAdminFeature(effectiveAccess, activeTab)) {
+      const order: AdminTabId[] = ['dashboards', 'users', 'subscriptions', 'reports', 'townhall', 'blogs', 'staff', 'logs', 'settings'];
+      const fallback = order.find((t) => canAccessAdminFeature(effectiveAccess, t));
+      if (fallback) setActiveTab(fallback);
+      return;
+    }
     if (activeTab === 'logs') {
       fetchLogs();
     } else if (activeTab === 'subscriptions') {
       fetchSubscriptions();
+    } else if (activeTab === 'staff' && isFullAdmin) {
+      fetchStaff();
     }
-  }, [activeTab]);
+  }, [activeTab, effectiveAccess, isFullAdmin]);
 
   const copyUserField = (key: string, value: string) => {
     try {
@@ -1332,6 +1485,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   const investorsCount = useMemo(() => users.filter(u => u.role === 'INVESTOR').length, [users]);
   const adminsCount = useMemo(() => users.filter(u => u.role === 'ADMIN').length, [users]);
   const activeUsersCount = useMemo(() => users.filter(u => u.isActive).length, [users]);
+  const newUsers30dCount = useMemo(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return users.filter(u => {
+      const ts = u.joinedAt ? new Date(u.joinedAt).getTime() : NaN;
+      return Number.isFinite(ts) && ts >= cutoff;
+    }).length;
+  }, [users]);
+  const activeStaffCount = useMemo(() => staffRecords.filter(s => s.isActive).length, [staffRecords]);
   const deactivatedUsersCount = useMemo(() => users.filter(u => !u.isActive).length, [users]);
   const proSubscribersCount = useMemo(() => users.filter(u => u.plan === 'pro').length, [users]);
 
@@ -1770,31 +1931,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
   }, [activeTab, users.length, subMetrics.mrr]);
 
   return (
-    <div className="h-[100dvh] w-full bg-[#F7F7F8] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 flex flex-col font-sans transition-colors duration-300 overflow-hidden">
+    <div className="admin-console h-[100dvh] w-full bg-[#F6F6F7] dark:bg-[#09090B] text-zinc-900 dark:text-zinc-100 flex flex-col transition-colors duration-200 overflow-hidden">
       
-      {/* SaaS-Grade Floating Toast Notification */}
+      {/* Floating Toast Notification */}
       <AnimatePresence>
         {activeToast && (
           <motion.div 
-            initial={{ opacity: 0, y: -24, scale: 0.95 }}
+            initial={{ opacity: 0, y: -18, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 450, damping: 32 }}
+            exit={{ opacity: 0, y: -14, scale: 0.97 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             onMouseEnter={() => setIsToastPaused(true)}
             onMouseLeave={() => setIsToastPaused(false)}
-            className="fixed top-3 inset-x-3 sm:inset-x-auto sm:top-5 sm:right-5 z-[9999] sm:w-[390px] rounded-2xl bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl border border-zinc-200/90 dark:border-zinc-800/90 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.18)] dark:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] overflow-hidden pointer-events-auto select-none"
+            className="fixed top-3 inset-x-3 sm:inset-x-auto sm:top-5 sm:right-5 z-[9999] sm:w-[372px] rounded-xl bg-white/95 dark:bg-[#131317]/95 backdrop-blur-xl border border-zinc-200/90 dark:border-zinc-800/90 shadow-[0_16px_44px_-16px_rgba(0,0,0,0.18)] dark:shadow-[0_20px_50px_-16px_rgba(0,0,0,0.75)] overflow-hidden pointer-events-auto select-none"
           >
-            <div className="p-4">
+            <div className="px-4 py-3.5">
               <div className="flex items-start gap-3">
-                {/* Status Indicator Icon Pill */}
-                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                <div className={`mt-0.5 shrink-0 ${
                   activeToast.type === 'error'
-                    ? 'bg-rose-500/10 text-rose-500 border-rose-500/20'
+                    ? 'text-rose-500'
                     : activeToast.type === 'warning'
-                    ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                    ? 'text-amber-500'
                     : activeToast.type === 'info'
-                    ? 'bg-sky-500/10 text-sky-500 border-sky-500/20'
-                    : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
+                    ? 'text-sky-500'
+                    : 'text-emerald-500'
                 }`}>
                   {activeToast.type === 'error' ? (
                     <AlertCircle size={16} />
@@ -1807,72 +1967,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   )}
                 </div>
 
-                {/* Content */}
-                <div className="flex-1 min-w-0 pr-1">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className={`text-[9px] font-mono uppercase tracking-wider font-extrabold px-1.5 py-0.5 rounded ${
-                        activeToast.category === 'SECURITY'
-                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                          : activeToast.category === 'BILLING'
-                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                          : activeToast.category === 'USER'
-                          ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
-                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                      }`}>
-                        {activeToast.category}
-                      </span>
-                      <span className="text-[10px] text-zinc-400 font-mono">
-                        {activeToast.timestamp}
-                      </span>
-                    </div>
-
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-zinc-950 dark:text-white leading-tight">
+                      {activeToast.title}
+                    </h4>
                     <button
                       onClick={() => setActiveToast(null)}
-                      className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-0.5 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                      className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 -mr-1 -mt-0.5 p-1 rounded-md hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
                       title="Dismiss notification"
                     >
-                      <X size={14} />
+                      <X size={13} />
                     </button>
                   </div>
-
-                  <h4 className="text-xs font-bold text-zinc-950 dark:text-white leading-tight">
-                    {activeToast.title}
-                  </h4>
                   <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-snug mt-0.5 break-words">
                     {activeToast.message}
                   </p>
-
-                  {activeToast.actionLabel && activeToast.onAction && (
-                    <button
-                      onClick={() => {
-                        activeToast.onAction!();
-                        setActiveToast(null);
-                      }}
-                      className="mt-2.5 text-[11px] font-bold text-amber-500 hover:text-amber-600 dark:hover:text-amber-400 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <span>{activeToast.actionLabel}</span>
-                      <ChevronRight size={12} />
-                    </button>
-                  )}
+                  <div className="flex items-center justify-between gap-2 mt-1.5">
+                    <span className="text-[10px] text-zinc-400 font-mono tabular-nums">
+                      {activeToast.category.charAt(0) + activeToast.category.slice(1).toLowerCase()} · {activeToast.timestamp}
+                    </span>
+                    {activeToast.actionLabel && activeToast.onAction && (
+                      <button
+                        onClick={() => {
+                          activeToast.onAction!();
+                          setActiveToast(null);
+                        }}
+                        className="text-[11px] font-semibold text-amber-600 dark:text-[#EAB308] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <span>{activeToast.actionLabel}</span>
+                        <ChevronRight size={11} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Linear Progress Timer Bar */}
             <motion.div 
               initial={{ scaleX: 1 }}
               animate={{ scaleX: 0 }}
               transition={{ duration: 4.5, ease: "linear" }}
               style={{ originX: 0 }}
-              className={`h-0.5 w-full ${
+              className={`h-[2px] w-full ${
                 activeToast.type === 'error'
-                  ? 'bg-rose-500'
+                  ? 'bg-rose-500/80'
                   : activeToast.type === 'warning'
-                  ? 'bg-amber-500'
+                  ? 'bg-amber-500/80'
                   : activeToast.type === 'info'
-                  ? 'bg-sky-500'
-                  : 'bg-emerald-500'
+                  ? 'bg-sky-500/80'
+                  : 'bg-emerald-500/80'
               }`}
             />
           </motion.div>
@@ -1881,46 +2025,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
       <div className="flex-1 flex overflow-hidden">
         
-        {/* EXECUTIVE ENTERPRISE SIDEBAR */}
-        <aside className="w-[248px] bg-white dark:bg-[#0B0B0E] border-r border-zinc-200/80 dark:border-zinc-800/80 hidden md:flex flex-col justify-between shrink-0 select-none transition-colors duration-200 relative z-20">
+        {/* MODERN WORKSPACE SIDEBAR */}
+        <aside className="w-[240px] bg-white dark:bg-[#0B0B0E] border-r border-zinc-200/75 dark:border-zinc-800/75 hidden md:flex flex-col justify-between shrink-0 select-none transition-colors duration-200 relative z-20">
           
           <div className="flex flex-col">
-            {/* Workspace Header */}
-            <div className="px-5 py-4 border-b border-zinc-200/60 dark:border-zinc-800/60">
-              <div className="flex items-center justify-between gap-2 select-none">
-                <div className="flex items-center gap-2">
-                  <ConnectUpIcon className="w-5 h-5" />
-                  <span className="font-bold text-[17px] tracking-[-0.03em] text-zinc-950 dark:text-white">
-                    connect<span className="text-[#EAB308]">up</span>
-                  </span>
-                </div>
-                <span className="text-[10px] font-mono uppercase tracking-[0.06em] text-zinc-400">
-                  Admin
+            {/* Brand Zone */}
+            <div className="h-14 px-5 flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-800/60">
+              <div className="flex items-center gap-2 select-none">
+                <ConnectUpIcon className="w-5 h-5" />
+                <span className="font-bold text-[16px] tracking-[-0.03em] text-zinc-950 dark:text-white">
+                  connect<span className="text-[#EAB308]">up</span>
                 </span>
               </div>
+              <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                {isFullAdmin ? 'Admin' : 'Staff'}
+              </span>
             </div>
 
             {/* Navigation Groups */}
-            <div className="p-3 space-y-5">
+            <div className="px-3 py-4 space-y-6">
               <div>
                 <div className="px-2.5 pb-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500">
                   Management
                 </div>
                 <nav className="space-y-0.5">
-                  {[
-                    { id: 'dashboards', label: 'Overview', icon: LayoutGrid, count: null },
-                    { id: 'users', label: 'Users', icon: Users, count: users.length },
-                    { id: 'subscriptions', label: 'Transaction History', icon: Receipt, count: subscriptions.length },
-                    { id: 'reports', label: 'Reports', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
-                    { id: 'townhall', label: 'Town Hall Boards', icon: Radio, count: townhallBoards.length },
-                    { id: 'blogs', label: 'Blog & Editorial', icon: FileText, count: null }
-                  ].map(tab => {
+                  {([
+                    { id: 'dashboards' as AdminTabId, label: 'Overview', icon: LayoutGrid, count: null },
+                    { id: 'users' as AdminTabId, label: 'Users', icon: Users, count: users.length },
+                    { id: 'subscriptions' as AdminTabId, label: 'Transaction History', icon: Receipt, count: subscriptions.length },
+                    { id: 'reports' as AdminTabId, label: 'Reports', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
+                    { id: 'townhall' as AdminTabId, label: 'Town Hall Boards', icon: Radio, count: townhallBoards.length },
+                    { id: 'blogs' as AdminTabId, label: 'Blog & Editorial', icon: FileText, count: null }
+                  ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
                     return (
                       <button
                         key={tab.id}
-                        onClick={() => setActiveTab(tab.id as any)}
+                        onClick={() => setActiveTab(tab.id)}
                         className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                           isActive 
                             ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
@@ -1946,176 +2088,199 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </nav>
               </div>
 
-              <div>
-                <div className="px-2.5 pb-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500">
-                  System
+              {(['staff', 'logs', 'settings'] as AdminTabId[]).some(t => canAccessAdminFeature(effectiveAccess, t)) && (
+                <div>
+                  <div className="px-2.5 pb-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500">
+                    System
+                  </div>
+                  <nav className="space-y-0.5">
+                    {([
+                      { id: 'staff' as AdminTabId, label: 'Staff & Access', icon: KeyRound, count: isFullAdmin ? staffRecords.length : null },
+                      { id: 'logs' as AdminTabId, label: 'Audit Logs', icon: Clock, count: null },
+                      { id: 'settings' as AdminTabId, label: 'Settings', icon: Settings, count: null }
+                    ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
+                      const Icon = tab.icon;
+                      const isActive = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          onClick={() => setActiveTab(tab.id)}
+                          className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
+                            isActive 
+                              ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
+                              : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50 font-medium'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'}`} strokeWidth={isActive ? 2.1 : 1.75} />
+                            <span className="truncate">{tab.label}</span>
+                          </div>
+                          {tab.count !== null && tab.count > 0 && (
+                            <span className={`text-[11px] font-mono tabular-nums ${
+                              isActive
+                                ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                : 'text-zinc-400 dark:text-zinc-500'
+                            }`}>
+                              {tab.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
                 </div>
-                <nav className="space-y-0.5">
-                  {[
-                    { id: 'logs', label: 'Audit Logs', icon: Clock },
-                    { id: 'settings', label: 'Settings', icon: Settings }
-                  ].map(tab => {
-                    const Icon = tab.icon;
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        onClick={() => setActiveTab(tab.id as any)}
-                        className={`relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
-                          isActive 
-                            ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
-                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50 font-medium'
-                        }`}
-                      >
-                        <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'}`} strokeWidth={isActive ? 2.1 : 1.75} />
-                        <span className="truncate">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
+              )}
             </div>
           </div>
 
-          {/* Sidebar Footer with Admin Profile & Return to App */}
-          <div className="p-2.5 space-y-1.5">
-            <div className="flex items-center justify-between p-1.5 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/60 dark:border-zinc-800/50">
-              <div className="flex items-center gap-2 min-w-0">
-                <img 
-                  src={adminProfileState.avatarUrl || userProfile?.avatarUrl || "https://api.dicebear.com/7.x/initials/svg?seed=Admin"} 
-                  alt="Admin" 
-                  className="w-7 h-7 rounded-md object-cover bg-zinc-200 dark:bg-zinc-800"
-                />
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-zinc-950 dark:text-white truncate leading-tight">
-                    {adminProfileState.fullName || userProfile?.name || 'Admin'}
-                  </div>
-                  <div className="text-[9px] text-zinc-400 truncate font-mono leading-tight">
-                    {adminProfileState.email || userProfile?.email || 'admin@connectup.com'}
-                  </div>
+          {/* Sidebar Footer */}
+          <div className="p-3 border-t border-zinc-200/60 dark:border-zinc-800/60 space-y-2">
+            <div className="flex items-center gap-2.5 px-2 py-1.5 min-w-0">
+              <img 
+                src={adminProfileState.avatarUrl || userProfile?.avatarUrl || "https://api.dicebear.com/7.x/initials/svg?seed=Admin"} 
+                alt="Admin" 
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-full object-cover bg-zinc-200 dark:bg-zinc-800 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-zinc-950 dark:text-white truncate leading-tight">
+                  {adminProfileState.fullName || userProfile?.name || (isFullAdmin ? 'Admin' : 'Staff')}
+                </div>
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate leading-tight mt-0.5">
+                  {isFullAdmin ? (adminProfileState.email || userProfile?.email || 'Administrator') : (effectiveAccess.staffTitle || 'Staff Member')}
                 </div>
               </div>
             </div>
+            {onNavigateHome && (
+              <button
+                type="button"
+                onClick={onNavigateHome}
+                className="w-full h-8 px-2.5 rounded-lg text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800/70 flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <LogOut size={14} strokeWidth={1.8} />
+                <span>Return to ConnectUp</span>
+              </button>
+            )}
           </div>
         </aside>
 
         {/* MAIN CANVASES */}
         <div className="flex-1 flex flex-col min-w-0 overflow-y-auto overflow-x-hidden custom-scrollbar scroll-smooth overscroll-contain">
           
-          {/* SAAS TOP BAR CONTRACT */}
-          <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0B0B0E]/95 backdrop-blur-xl border-b border-zinc-200/80 dark:border-zinc-800/80 w-full shrink-0">
-            <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3 sm:gap-4 transition-colors duration-200">
+          {/* MODERN TOP BAR */}
+          <header className="sticky top-0 z-30 bg-[#F6F6F7]/90 dark:bg-[#09090B]/90 backdrop-blur-xl border-b border-zinc-200/75 dark:border-zinc-800/75 w-full shrink-0">
+            <div className="w-full max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4">
             
             {/* Zone 1: Contextual Breadcrumb */}
-            <div className="flex items-center gap-2 text-[13px] min-w-0">
-              <span className="text-zinc-400 dark:text-zinc-500 font-medium hidden sm:inline">Admin</span>
+            <div className="flex items-center gap-2 text-[13px] min-w-0 shrink-0">
+              <span className="text-zinc-400 dark:text-zinc-500 font-medium hidden sm:inline">
+                {isFullAdmin ? 'Admin' : 'Staff'}
+              </span>
               <span className="text-zinc-300 dark:text-zinc-700 hidden sm:inline">/</span>
-              <h1 className="text-zinc-950 dark:text-zinc-100 font-semibold text-sm tracking-[-0.015em] capitalize truncate">
+              <h1 className="text-zinc-950 dark:text-zinc-100 font-semibold text-sm tracking-[-0.015em] truncate">
                 {activeTab === 'dashboards' ? 'Overview' :
                  activeTab === 'subscriptions' ? 'Transactions' :
                  activeTab === 'users' ? 'Users' :
                  activeTab === 'reports' ? 'Safety' :
                  activeTab === 'townhall' ? 'Town Hall' :
                  activeTab === 'blogs' ? 'Editorial' :
+                 activeTab === 'staff' ? 'Staff & Access' :
                  activeTab === 'logs' ? 'Audit Logs' : 'Settings'}
               </h1>
             </div>
 
-            {/* Zone 2: Search with hotkey decoration & clear button */}
-            <div className="flex-1 max-w-sm md:max-w-md lg:max-w-lg hidden sm:block">
-              <div className="relative flex items-center">
-                <Search size={14} className="absolute left-3 text-zinc-400 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="Search users, emails, startups..."
-                  value={userSearch}
-                  onChange={(e) => {
-                    setUserSearch(e.target.value);
-                    if (activeTab !== 'users' && e.target.value) setActiveTab('users');
-                  }}
-                  className="w-full h-9 pl-9 pr-14 text-xs bg-zinc-100/90 dark:bg-zinc-900/90 border border-zinc-200/90 dark:border-zinc-800 rounded-xl text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 dark:focus:border-amber-400 focus:ring-2 focus:ring-amber-400/10 transition-all font-medium"
-                />
-                {userSearch ? (
-                  <button 
-                    onClick={() => setUserSearch('')}
-                    className="absolute right-2.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
-                  >
-                    <X size={12} />
-                  </button>
-                ) : (
-                  <span className="absolute right-2.5 px-1.5 py-0.5 text-[9px] font-mono font-bold text-zinc-400 bg-zinc-200/70 dark:bg-zinc-800 rounded pointer-events-none">
-                    ⌘K
-                  </span>
-                )}
+            {/* Zone 2: Global Search (Cmd+K wired) */}
+            {canAccessAdminFeature(effectiveAccess, 'users') && (
+              <div className="flex-1 max-w-md hidden sm:block">
+                <div className="relative flex items-center">
+                  <Search size={14} className="absolute left-3 text-zinc-400 pointer-events-none" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    placeholder="Search users, emails, locations..."
+                    value={userSearch}
+                    onChange={(e) => {
+                      setUserSearch(e.target.value);
+                      if (activeTab !== 'users' && e.target.value) setActiveTab('users');
+                    }}
+                    className="w-full h-9 pl-9 pr-14 text-xs bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-lg text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
+                  />
+                  {userSearch ? (
+                    <button 
+                      onClick={() => setUserSearch('')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 p-0.5 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  ) : (
+                    <kbd className="absolute right-2.5 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800/80 border border-zinc-200/70 dark:border-zinc-700/70 rounded pointer-events-none">
+                      ⌘K
+                    </kbd>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Zone 3: Primary Actions, Theme Toggle & Notification Center */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5 relative shrink-0">
-
-              {/* Theme Toggle (Dark / Light) */}
+            {/* Zone 3: Calm Utility Controls + Single Primary Action */}
+            <div className="flex items-center gap-1 sm:gap-1.5 relative shrink-0">
               <button
                 onClick={toggleAdminTheme}
                 title={isDarkTheme ? "Switch to Light Mode" : "Switch to Dark Mode"}
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer shadow-2xs shrink-0"
+                className="w-8 h-8 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
                 {isDarkTheme ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} />}
               </button>
 
-              {/* Refresh Data button */}
               <button
                 onClick={refreshAllData}
                 disabled={isRefreshing}
                 title="Refresh dashboard data"
-                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 shadow-2xs shrink-0"
+                className="w-8 h-8 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
               </button>
 
-              {/* SaaS Notification Center Bell */}
+              {/* Notification Center */}
               <div className="relative">
                 <button
                   onClick={() => setIsNotificationsOpen(prev => !prev)}
                   title="Notifications"
-                  className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border transition-all flex items-center justify-center cursor-pointer shadow-2xs shrink-0 ${
+                  className={`relative w-8 h-8 rounded-lg transition-colors flex items-center justify-center cursor-pointer shrink-0 ${
                     isNotificationsOpen 
-                      ? 'border-amber-400 bg-amber-400/15 text-amber-500 shadow-xs' 
-                      : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                      ? 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-950 dark:text-white' 
+                      : 'hover:bg-zinc-200/60 dark:hover:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
                   }`}
                 >
-                  <Bell size={15} className={unreadCount > 0 ? 'text-zinc-900 dark:text-zinc-100' : ''} />
+                  <Bell size={15} />
                   {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-[#EAB308] text-[9px] font-semibold font-mono tabular-nums text-zinc-950 ring-2 ring-white dark:ring-[#09090B]">
+                    <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-zinc-950 dark:bg-[#EAB308] text-[9px] font-semibold font-mono tabular-nums text-white dark:text-zinc-950 ring-2 ring-[#F6F6F7] dark:ring-[#09090B]">
                       {unreadCount}
                     </span>
                   )}
                 </button>
 
-                {/* SaaS Notification Popover Dropdown */}
                 <AnimatePresence>
                   {isNotificationsOpen && (
                     <>
-                      {/* Invisible backdrop click-catcher */}
                       <div 
                         className="fixed inset-0 z-40" 
                         onClick={() => setIsNotificationsOpen(false)} 
                       />
 
                       <motion.div
-                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                        initial={{ opacity: 0, y: 8, scale: 0.97 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 8, scale: 0.95 }}
-                        transition={{ type: "spring", stiffness: 450, damping: 32 }}
-                        className="fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:right-0 sm:top-11 sm:mt-2 z-50 sm:w-96 rounded-2xl bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 shadow-[0_20px_50px_rgba(0,0,0,0.2)] overflow-hidden font-sans"
+                        exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                        className="fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:right-0 sm:top-10 sm:mt-1.5 z-50 sm:w-96 rounded-xl bg-white dark:bg-[#121216] border border-zinc-200 dark:border-zinc-800 shadow-[0_20px_50px_-15px_rgba(0,0,0,0.22)] overflow-hidden font-sans"
                       >
-                        {/* Header */}
-                        <div className="p-3.5 border-b border-zinc-150 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <BellRing size={14} className="text-amber-500" />
-                            <span className="text-xs font-bold text-zinc-950 dark:text-white">Notifications</span>
+                        <div className="px-4 py-3 border-b border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-semibold text-zinc-950 dark:text-white">Notifications</span>
                             {unreadCount > 0 && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 rounded-full">
-                                {unreadCount} new
+                              <span className="text-[11px] font-mono tabular-nums text-zinc-400">
+                                {unreadCount} unread
                               </span>
                             )}
                           </div>
@@ -2123,23 +2288,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           {unreadCount > 0 && (
                             <button
                               onClick={markAllNotificationsAsRead}
-                              className="text-[11px] font-semibold text-zinc-500 hover:text-zinc-950 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                              className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
                             >
-                              Mark all as read
+                              Mark all read
                             </button>
                           )}
                         </div>
 
-                        {/* Filter pills */}
-                        <div className="px-3 pt-2.5 pb-2 flex items-center gap-1.5 border-b border-zinc-100 dark:border-zinc-800/40 text-[11px]">
+                        <div className="px-3 py-2 flex items-center gap-1 border-b border-zinc-100 dark:border-zinc-800/60 text-[11px]">
                           {(['all', 'security', 'billing'] as const).map(tab => (
                             <button
                               key={tab}
                               onClick={() => setNotificationsFilter(tab)}
-                              className={`px-2.5 py-1 rounded-lg font-medium capitalize transition-colors cursor-pointer ${
+                              className={`px-2.5 py-1 rounded-md font-medium capitalize transition-colors cursor-pointer ${
                                 notificationsFilter === tab
-                                  ? 'bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold'
-                                  : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/50'
+                                  ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-950 dark:text-white'
+                                  : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                               }`}
                             >
                               {tab}
@@ -2147,84 +2311,76 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           ))}
                         </div>
 
-                        {/* Notifications List */}
-                        <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/60 no-scrollbar">
+                        <div className="max-h-80 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/60 custom-scrollbar">
                           {filteredNotifications.map(n => {
                             const isUnread = !readNotificationIds.includes(n.id);
                             return (
                               <div
                                 key={n.id}
                                 onClick={() => markNotificationAsRead(n.id)}
-                                className={`p-3.5 flex items-start gap-3 hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer ${
-                                  isUnread ? 'bg-amber-500/[0.03]' : ''
+                                className={`px-4 py-3 flex items-start gap-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer ${
+                                  isUnread ? 'bg-amber-500/[0.025]' : ''
                                 }`}
                               >
-                                <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs mt-0.5 ${
+                                <div className={`mt-0.5 shrink-0 ${
                                   n.category === 'security'
-                                    ? 'bg-rose-500/10 text-rose-500'
+                                    ? 'text-rose-500'
                                     : n.category === 'billing'
-                                    ? 'bg-emerald-500/10 text-emerald-500'
-                                    : 'bg-amber-500/10 text-amber-500'
+                                    ? 'text-emerald-500'
+                                    : 'text-amber-500'
                                 }`}>
                                   {n.category === 'security' ? <ShieldAlert size={14} /> : n.category === 'billing' ? <CreditCard size={14} /> : <Activity size={14} />}
                                 </div>
 
                                 <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between gap-1 mb-0.5">
-                                    <h5 className={`text-xs leading-snug truncate ${isUnread ? 'font-bold text-zinc-950 dark:text-white' : 'font-medium text-zinc-700 dark:text-zinc-300'}`}>
+                                  <div className="flex items-center justify-between gap-2 mb-0.5">
+                                    <h5 className={`text-xs leading-snug truncate ${isUnread ? 'font-semibold text-zinc-950 dark:text-white' : 'font-medium text-zinc-700 dark:text-zinc-300'}`}>
                                       {n.title}
                                     </h5>
-                                    {isUnread && (
-                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                                    )}
+                                    <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                      {n.time}
+                                    </span>
                                   </div>
 
                                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
                                     {n.message}
                                   </p>
 
-                                  <div className="flex items-center justify-between mt-2 pt-1">
-                                    <span className="text-[10px] font-mono text-zinc-400">
-                                      {n.time}
-                                    </span>
-
-                                    {n.actionTab && (
-                                      <button
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          markNotificationAsRead(n.id);
-                                          setActiveTab(n.actionTab!);
-                                          setIsNotificationsOpen(false);
-                                        }}
-                                        className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 cursor-pointer"
-                                      >
-                                        <span>{n.actionLabel || 'View'}</span>
-                                        <ChevronRight size={10} />
-                                      </button>
-                                    )}
-                                  </div>
+                                  {n.actionTab && (
+                                    <button
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        markNotificationAsRead(n.id);
+                                        setActiveTab(n.actionTab!);
+                                        setIsNotificationsOpen(false);
+                                      }}
+                                      className="mt-1.5 text-[11px] font-medium text-amber-600 dark:text-[#EAB308] hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                                    >
+                                      <span>{n.actionLabel || 'Open'}</span>
+                                      <ChevronRight size={10} />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             );
                           })}
 
                           {filteredNotifications.length === 0 && (
-                            <div className="p-8 text-center text-xs text-zinc-400 flex flex-col items-center justify-center gap-2">
-                              <ShieldCheck size={24} className="text-zinc-300 dark:text-zinc-700" />
-                              <p className="font-medium">No notifications</p>
-                              <span className="text-[10px]">Everything is working normally.</span>
+                            <div className="p-8 text-center text-xs text-zinc-400 flex flex-col items-center justify-center gap-1.5">
+                              <ShieldCheck size={20} className="text-zinc-300 dark:text-zinc-700" />
+                              <p className="font-medium text-zinc-600 dark:text-zinc-300">All caught up</p>
+                              <span className="text-[11px]">No unread notifications.</span>
                             </div>
                           )}
                         </div>
 
-                        {/* Footer Quick Action */}
-                        <div className="p-2.5 border-t border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 text-center">
+                        <div className="px-4 py-2.5 border-t border-zinc-100 dark:border-zinc-800/80 text-center">
                           <button
                             onClick={() => {
                               setActiveTab('logs');
                               setIsNotificationsOpen(false);
                             }}
-                            className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
+                            className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
                           >
                             View audit logs →
                           </button>
@@ -2235,28 +2391,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                 </AnimatePresence>
               </div>
 
-              <button
-                onClick={() => {
-                  setAddUserError(null);
-                  setIsAddUserModalOpen(true);
-                }}
-                title="Add User"
-                className="h-8 w-8 sm:w-auto sm:h-9 sm:px-3.5 rounded-lg bg-[#EAB308] hover:bg-amber-400 active:scale-[0.98] text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus size={15} strokeWidth={2.5} />
-                <span className="hidden sm:inline">Add User</span>
-              </button>
-
-              {/* Exit Admin Button */}
               {onNavigateHome && (
                 <button
                   onClick={onNavigateHome}
-                  title="Exit Admin Panel & Return to App"
-                  className="h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl border border-rose-200/80 dark:border-rose-900/50 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap shrink-0"
+                  title="Return to ConnectUp"
+                  className="md:hidden w-8 h-8 rounded-lg hover:bg-zinc-200/60 dark:hover:bg-zinc-800/70 text-zinc-600 dark:text-zinc-400 flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 >
-                  <LogOut size={14} className="stroke-[2.5]" />
-                  <span className="hidden sm:inline">Exit Admin</span>
-                  <span className="sm:hidden text-[11px]">Exit</span>
+                  <LogOut size={15} />
+                </button>
+              )}
+
+              {isFullAdmin && (
+                <button
+                  onClick={() => {
+                    setAddUserError(null);
+                    setIsAddUserModalOpen(true);
+                  }}
+                  title="Add User"
+                  className="ml-1 h-8 w-8 sm:w-auto sm:px-3.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-[#EAB308] dark:hover:bg-amber-400 text-white dark:text-zinc-950 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus size={14} strokeWidth={2.25} />
+                  <span className="hidden sm:inline">Add User</span>
                 </button>
               )}
             </div>
@@ -2264,17 +2419,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
           </header>
 
           {/* MOBILE TABS NAVIGATION BAR (md:hidden) */}
-          <div className="md:hidden flex items-center gap-1.5 overflow-x-auto px-3 sm:px-4 py-2 bg-white dark:bg-[#0B0B0E] border-b border-zinc-200 dark:border-zinc-800 shrink-0 no-scrollbar select-none scroll-px-3">
-            {[
-              { id: 'dashboards', label: 'Overview', icon: LayoutGrid, count: null },
-              { id: 'users', label: 'Users', icon: Users, count: users.length },
-              { id: 'subscriptions', label: 'Transactions', icon: Receipt, count: subscriptions.length },
-              { id: 'reports', label: 'Safety', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
-              { id: 'townhall', label: 'Town Hall', icon: Radio, count: townhallBoards.length },
-              { id: 'blogs', label: 'Blogs', icon: FileText, count: null },
-              { id: 'logs', label: 'Audit', icon: Clock, count: null },
-              { id: 'settings', label: 'Settings', icon: Settings, count: null },
-            ].map(tab => {
+          <div className="md:hidden relative flex items-center gap-1 overflow-x-auto px-3 sm:px-4 bg-white dark:bg-[#0B0B0E] border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0 no-scrollbar select-none scroll-px-3">
+            {([
+              { id: 'dashboards' as AdminTabId, label: 'Overview', icon: LayoutGrid, count: null },
+              { id: 'users' as AdminTabId, label: 'Users', icon: Users, count: users.length },
+              { id: 'subscriptions' as AdminTabId, label: 'Transactions', icon: Receipt, count: subscriptions.length },
+              { id: 'reports' as AdminTabId, label: 'Safety', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
+              { id: 'townhall' as AdminTabId, label: 'Town Hall', icon: Radio, count: townhallBoards.length },
+              { id: 'blogs' as AdminTabId, label: 'Editorial', icon: FileText, count: null },
+              { id: 'staff' as AdminTabId, label: 'Staff', icon: KeyRound, count: isFullAdmin ? staffRecords.length : null },
+              { id: 'logs' as AdminTabId, label: 'Audit', icon: Clock, count: null },
+              { id: 'settings' as AdminTabId, label: 'Settings', icon: Settings, count: null },
+            ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -2282,18 +2438,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   key={tab.id}
                   ref={(el) => { mobileTabBtnRefs.current[tab.id] = el; }}
                   onClick={() => setActiveTab(tab.id as any)}
-                  className={`relative z-10 flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-lg text-xs whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                  className={`relative z-10 flex items-center gap-1.5 px-2.5 h-10 text-xs whitespace-nowrap transition-colors cursor-pointer shrink-0 border-b-2 ${
                     isActive
-                      ? 'bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 font-medium'
+                      ? 'border-[#EAB308] text-zinc-950 dark:text-white font-semibold'
+                      : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-medium'
                   }`}
                 >
-                  <Icon size={14} className={isActive ? 'text-amber-600 dark:text-[#EAB308]' : ''} />
+                  <Icon size={13} className={isActive ? 'text-amber-600 dark:text-[#EAB308]' : ''} />
                   <span>{tab.label}</span>
                   {tab.count !== null && tab.count > 0 && (
-                    <span className={`text-[10px] font-mono tabular-nums ${
-                      isActive ? 'text-amber-700 dark:text-amber-400 font-semibold' : 'text-zinc-400'
-                    }`}>
+                    <span className="text-[10px] font-mono tabular-nums text-zinc-400">
                       {tab.count}
                     </span>
                   )}
@@ -2303,82 +2457,205 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             <span ref={mobileTabIndicatorRef} aria-hidden="true" className="hidden" />
           </div>
 
-          {/* TAB CONTENT VIEWPORT - MODERN EXECUTIVE DASHBOARD */}
-          <main ref={mainViewportRef} className="flex-1 p-4 sm:p-6 pb-24 sm:pb-20 space-y-5 max-w-7xl w-full mx-auto transition-colors duration-200">
+          {/* TAB CONTENT VIEWPORT */}
+          <main ref={mainViewportRef} className="flex-1 p-4 sm:p-6 lg:px-8 pb-24 sm:pb-20 space-y-6 max-w-[1360px] w-full mx-auto transition-colors duration-200">
             
-            {/* TAB 1: OVERVIEW & BENTO METRICS */}
-            {activeTab === 'dashboards' && (
-              <div className="space-y-4 sm:space-y-5">
+            {/* TAB 1: OVERVIEW */}
+            {activeTab === 'dashboards' && canAccessAdminFeature(effectiveAccess, 'dashboards') && (
+              <div className="space-y-6">
                 
-                {/* Executive KPI Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                {/* Overview Context Header & Quick Actions */}
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-[22px] sm:text-2xl font-semibold tracking-[-0.03em] text-zinc-950 dark:text-white leading-tight">
+                      Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}
+                      {(adminProfileState.fullName || userProfile?.name)
+                        ? `, ${(adminProfileState.fullName || userProfile?.name).split(' ')[0]}`
+                        : ''}
+                    </h2>
+                    <p className="text-[13px] text-zinc-500 dark:text-zinc-400">
+                      {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+                      <span aria-hidden="true" className="mx-1.5 text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="admin-num text-zinc-700 dark:text-zinc-300 font-medium">{activeUsersCount.toLocaleString()}</span> active members
+                      {reports.filter(r => r.status === 'pending').length > 0 && (
+                        <>
+                          <span aria-hidden="true" className="mx-1.5 text-zinc-300 dark:text-zinc-700">·</span>
+                          <span className="admin-num text-amber-600 dark:text-amber-400 font-medium">
+                            {reports.filter(r => r.status === 'pending').length} pending report{reports.filter(r => r.status === 'pending').length === 1 ? '' : 's'}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {canAccessAdminFeature(effectiveAccess, 'staff') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('staff')}
+                        className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <KeyRound size={13} className="text-zinc-400" />
+                        <span>Manage Staff</span>
+                      </button>
+                    )}
+                    {canAccessAdminFeature(effectiveAccess, 'reports') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('reports')}
+                        className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <ShieldAlert size={13} className="text-zinc-400" />
+                        <span>Safety Queue</span>
+                      </button>
+                    )}
+                    {canAccessAdminFeature(effectiveAccess, 'subscriptions') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('subscriptions')}
+                        className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <Receipt size={13} className="text-zinc-400" />
+                        <span>Ledger</span>
+                      </button>
+                    )}
+                    {canAccessAdminFeature(effectiveAccess, 'blogs') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('blogs')}
+                        className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <FileText size={13} className="text-zinc-400" />
+                        <span>Editorial</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Unified Single-Elevation KPI Strip */}
+                <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-zinc-200/75 dark:divide-zinc-800/75">
                   
                   {/* Metric 1: Total Users */}
-                  <div data-admin-kpi className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl transition-colors hover:border-zinc-300 dark:hover:border-zinc-700">
-                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-                      <span className="truncate font-medium">Total Users</span>
-                      <UsersKpiGlyph className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <button
+                    type="button"
+                    data-admin-kpi
+                    onClick={() => canAccessAdminFeature(effectiveAccess, 'users') && setActiveTab('users')}
+                    className={`group p-5 sm:p-6 text-left transition-colors sm:border-b lg:border-b-0 sm:border-r lg:border-r-0 border-zinc-200/75 dark:border-zinc-800/75 ${
+                      canAccessAdminFeature(effectiveAccess, 'users') ? 'hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+                      <span className="font-medium">Total Users</span>
+                      {canAccessAdminFeature(effectiveAccess, 'users') && (
+                        <ArrowUpRight size={14} className="text-zinc-300 dark:text-zinc-600 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors" />
+                      )}
                     </div>
-                    <div ref={kpiUsersRef} className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] font-mono tabular-nums text-zinc-950 dark:text-white leading-none">
+                    <div ref={kpiUsersRef} className="admin-num text-[30px] sm:text-[32px] font-semibold text-zinc-950 dark:text-white leading-none">
                       {users.length.toLocaleString()}
                     </div>
-                    <div className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums">+14%</span>
-                      <span>vs last month</span>
+                    <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                      <span className="admin-num text-emerald-600 dark:text-emerald-400 font-medium">{activeUsersCount.toLocaleString()} active</span>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="admin-num">{newUsers30dCount.toLocaleString()} new (30d)</span>
                     </div>
-                  </div>
+                  </button>
 
-                  {/* Metric 2: MRR */}
-                  <div data-admin-kpi className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl transition-colors hover:border-zinc-300 dark:hover:border-zinc-700">
-                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-                      <span className="truncate font-medium">Monthly Revenue</span>
-                      <RevenueKpiGlyph className="w-4 h-4 text-zinc-400 shrink-0" />
+                  {/* Metric 2: Monthly Revenue */}
+                  <button
+                    type="button"
+                    data-admin-kpi
+                    onClick={() => canAccessAdminFeature(effectiveAccess, 'subscriptions') && setActiveTab('subscriptions')}
+                    className={`group p-5 sm:p-6 text-left transition-colors sm:border-b lg:border-b-0 border-zinc-200/75 dark:border-zinc-800/75 ${
+                      canAccessAdminFeature(effectiveAccess, 'subscriptions') ? 'hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+                      <span className="font-medium">Monthly Revenue</span>
+                      {canAccessAdminFeature(effectiveAccess, 'subscriptions') && (
+                        <ArrowUpRight size={14} className="text-zinc-300 dark:text-zinc-600 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors" />
+                      )}
                     </div>
-                    <div ref={kpiMrrRef} className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] font-mono tabular-nums text-zinc-950 dark:text-white leading-none truncate">
+                    <div ref={kpiMrrRef} className="admin-num text-[30px] sm:text-[32px] font-semibold text-zinc-950 dark:text-white leading-none truncate">
                       ${subMetrics.mrr.toLocaleString()}
                     </div>
-                    <div className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                      <span className="font-mono tabular-nums text-zinc-700 dark:text-zinc-300 font-medium">ARR ~${subMetrics.arr.toLocaleString()}</span>
-                      <span>·</span>
-                      <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400 font-semibold">{proSubscribersCount} Pro</span>
+                    <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="admin-num text-zinc-700 dark:text-zinc-300 font-medium">~${subMetrics.arr.toLocaleString()} ARR</span>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="admin-num text-amber-600 dark:text-amber-400 font-medium">{proSubscribersCount} Pro</span>
                     </div>
-                  </div>
+                  </button>
 
-                  {/* Metric 3: Moderation Health */}
-                  <div data-admin-kpi className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl transition-colors hover:border-zinc-300 dark:hover:border-zinc-700">
-                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-                      <span className="truncate font-medium">Pending Reports</span>
-                      <ModerationKpiGlyph className="w-4 h-4 text-zinc-400 shrink-0" />
+                  {/* Metric 3: Pending Reports */}
+                  <button
+                    type="button"
+                    data-admin-kpi
+                    onClick={() => canAccessAdminFeature(effectiveAccess, 'reports') && setActiveTab('reports')}
+                    className={`group p-5 sm:p-6 text-left transition-colors sm:border-r lg:border-r-0 border-zinc-200/75 dark:border-zinc-800/75 ${
+                      canAccessAdminFeature(effectiveAccess, 'reports') ? 'hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+                      <span className="font-medium">Pending Reports</span>
+                      {canAccessAdminFeature(effectiveAccess, 'reports') && (
+                        <ArrowUpRight size={14} className="text-zinc-300 dark:text-zinc-600 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors" />
+                      )}
                     </div>
-                    <div className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] font-mono tabular-nums text-zinc-950 dark:text-white leading-none truncate">
-                      {reports.filter(r => r.status === 'pending').length === 0 ? 'All clear' : `${reports.filter(r => r.status === 'pending').length} Pending`}
+                    <div className="admin-num text-[30px] sm:text-[32px] font-semibold text-zinc-950 dark:text-white leading-none truncate">
+                      {reports.filter(r => r.status === 'pending').length === 0
+                        ? '0'
+                        : reports.filter(r => r.status === 'pending').length.toLocaleString()}
                     </div>
-                    <div className="mt-2.5 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${reports.filter(r => r.status === 'pending').length === 0 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                      <span className="truncate font-mono tabular-nums">{reports.length} total reports</span>
+                    <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                      <span className={reports.filter(r => r.status === 'pending').length === 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-amber-600 dark:text-amber-400 font-medium'}>
+                        {reports.filter(r => r.status === 'pending').length === 0 ? 'All clear' : 'Needs review'}
+                      </span>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="admin-num truncate">{reports.length} logged</span>
                     </div>
-                  </div>
+                  </button>
+
+                  {/* Metric 4: Team & Staff */}
+                  <button
+                    type="button"
+                    data-admin-kpi
+                    onClick={() => canAccessAdminFeature(effectiveAccess, 'staff') && setActiveTab('staff')}
+                    className={`group p-5 sm:p-6 text-left transition-colors ${
+                      canAccessAdminFeature(effectiveAccess, 'staff') ? 'hover:bg-zinc-50/70 dark:hover:bg-zinc-900/50 cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+                      <span className="font-medium">Team &amp; Staff</span>
+                      {canAccessAdminFeature(effectiveAccess, 'staff') && (
+                        <ArrowUpRight size={14} className="text-zinc-300 dark:text-zinc-600 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors" />
+                      )}
+                    </div>
+                    <div className="admin-num text-[30px] sm:text-[32px] font-semibold text-zinc-950 dark:text-white leading-none truncate">
+                      {(adminsCount + activeStaffCount).toLocaleString()}
+                    </div>
+                    <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                      <span className="admin-num text-zinc-700 dark:text-zinc-300 font-medium">{adminsCount} admin</span>
+                      <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                      <span className="admin-num text-amber-600 dark:text-amber-400 font-medium">{activeStaffCount} staff</span>
+                    </div>
+                  </button>
 
                 </div>
 
-                {/* Primary Activity Chart & Location Breakdown */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* Primary Activity Chart & Audience Distribution */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
                   
-                  {/* Chart View (2 cols) */}
-                  <div data-admin-bento className="p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl lg:col-span-2 flex flex-col justify-between">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <TelemetryHeaderGlyph className="w-6 h-6 text-zinc-700 dark:text-zinc-300 shrink-0" />
-                        <div className="min-w-0">
-                          <h2 className="text-sm font-bold tracking-tight text-zinc-950 dark:text-white leading-tight">
-                            Platform Activity
-                          </h2>
-                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                            {chartRange === 'months'
-                              ? 'Actions & member velocity across all 12 months'
-                              : 'Actions & member velocity across recent days'}
-                          </p>
-                        </div>
+                  {/* Chart Card (2 cols) */}
+                  <div data-admin-bento className="p-5 sm:p-6 bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl lg:col-span-2 flex flex-col justify-between">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white leading-tight">
+                          Platform Activity
+                        </h2>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                          {chartRange === 'months'
+                            ? 'Member velocity and actions across 12 months'
+                            : 'Member velocity and actions across recent days'}
+                        </p>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
@@ -2386,7 +2663,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           <select
                             value={selectedChartYear}
                             onChange={(e) => setSelectedChartYear(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                            className="h-8 px-2.5 text-xs font-medium bg-zinc-100/90 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border border-zinc-200/70 dark:border-zinc-800 rounded-xl focus:outline-none cursor-pointer"
+                            className="h-8 px-2.5 text-xs font-medium bg-zinc-100/90 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border border-zinc-200/70 dark:border-zinc-800 rounded-lg focus:outline-none cursor-pointer"
                             aria-label="Filter months by year"
                           >
                             <option value="all">All Years</option>
@@ -2396,24 +2673,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           </select>
                         )}
 
-                        <div className="flex items-center gap-1 bg-zinc-100/90 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/70 dark:border-zinc-800">
+                        <div className="flex items-center p-0.5 bg-zinc-100 dark:bg-zinc-900 rounded-lg border border-zinc-200/60 dark:border-zinc-800">
                           <button
                             type="button"
                             onClick={() => setChartRange('months')}
-                            className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                            className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
                               chartRange === 'months'
-                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-2xs font-medium'
                                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                             }`}
                           >
-                            All Months
+                            12M
                           </button>
                           <button
                             type="button"
                             onClick={() => setChartRange('days')}
-                            className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                            className={`px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
                               chartRange === 'days'
-                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-2xs font-medium'
                                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                             }`}
                           >
@@ -2421,13 +2698,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-1 bg-zinc-100/90 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/70 dark:border-zinc-800">
+                        <div className="flex items-center p-0.5 bg-zinc-100 dark:bg-zinc-900 rounded-lg border border-zinc-200/60 dark:border-zinc-800">
                           <button
                             type="button"
                             onClick={() => setChartType('area')}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
                               chartType === 'area'
-                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-2xs font-medium'
                                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                             }`}
                           >
@@ -2437,9 +2714,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                           <button
                             type="button"
                             onClick={() => setChartType('bar')}
-                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition-colors cursor-pointer ${
                               chartType === 'bar'
-                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs font-semibold'
+                                ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-2xs font-medium'
                                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                             }`}
                           >
@@ -2450,85 +2727,75 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       </div>
                     </div>
 
-                    {/* Executive Telemetry Strip */}
-                    <div className="grid grid-cols-3 gap-3 py-3 my-3 border-y border-zinc-100 dark:border-zinc-800/70">
-                      <div className="min-w-0">
-                        <p className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 dark:text-zinc-500">
-                          Total Actions
-                        </p>
-                        <div className="flex items-baseline gap-2 mt-0.5">
-                          <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-zinc-950 dark:text-white">
-                            {activitySummary.totalActions}
+                    {/* Clean Unboxed Summary Row */}
+                    <div className="flex flex-wrap items-center gap-x-8 gap-y-3 py-4 mt-3 mb-2 border-t border-zinc-100 dark:border-zinc-800/70">
+                      <div>
+                        <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Total Actions</p>
+                        <div className="flex items-baseline gap-2 mt-1">
+                          <span className="admin-num text-xl font-semibold text-zinc-950 dark:text-white leading-none">
+                            {activitySummary.totalActions.toLocaleString()}
                           </span>
-                          <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400 hidden sm:inline">
-                            Avg {activitySummary.avgActions}
+                          <span className="admin-num text-[11px] text-zinc-400">
+                            avg {activitySummary.avgActions}
                           </span>
                         </div>
                       </div>
-                      <div className="min-w-0 pl-3 border-l border-zinc-100 dark:border-zinc-800/70">
-                        <p className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 dark:text-zinc-500">
-                          New Signups
-                        </p>
-                        <div className="flex items-baseline gap-2 mt-0.5">
-                          <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-zinc-950 dark:text-white">
-                            {activitySummary.totalNewUsers}
+                      <div>
+                        <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">New Signups</p>
+                        <div className="flex items-baseline gap-2 mt-1">
+                          <span className="admin-num text-xl font-semibold text-zinc-950 dark:text-white leading-none">
+                            {activitySummary.totalNewUsers.toLocaleString()}
                           </span>
-                          <span className="text-[10px] font-mono tabular-nums text-emerald-600 dark:text-emerald-400 hidden sm:inline">
+                          <span className="admin-num text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
                             {chartRange === 'months' ? '12 months' : `${activityStats.length} days`}
                           </span>
                         </div>
                       </div>
-                      <div className="min-w-0 pl-3 border-l border-zinc-100 dark:border-zinc-800/70">
-                        <p className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 dark:text-zinc-500">
-                          Peak Period
-                        </p>
-                        <div className="flex items-baseline gap-2 mt-0.5">
-                          <span className="text-base sm:text-lg font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate">
-                            {activitySummary.peakPoint.activity}
+                      <div>
+                        <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Peak Period</p>
+                        <div className="flex items-baseline gap-2 mt-1">
+                          <span className="admin-num text-xl font-semibold text-zinc-950 dark:text-white leading-none">
+                            {activitySummary.peakPoint.activity.toLocaleString()}
                           </span>
-                          <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 truncate hidden sm:inline">
+                          <span className="text-[11px] text-zinc-400">
                             {activitySummary.peakPoint.date}
                           </span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="h-56 sm:h-64 w-full min-w-0">
+                    <div className="h-60 sm:h-64 w-full min-w-0">
                       <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                         {chartType === 'area' ? (
-                          <AreaChart data={activityStats} margin={{ top: 14, right: 14, left: -16, bottom: 4 }}>
+                          <AreaChart data={activityStats} margin={{ top: 10, right: 10, left: -18, bottom: 2 }}>
                             <defs>
                               <linearGradient id="cuAreaActionsGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#F59E0B" stopOpacity={0.34} />
-                                <stop offset="55%" stopColor="#FACC15" stopOpacity={0.12} />
-                                <stop offset="100%" stopColor="#FACC15" stopOpacity={0.0} />
+                                <stop offset="0%" stopColor="#EAB308" stopOpacity={0.22} />
+                                <stop offset="100%" stopColor="#EAB308" stopOpacity={0.0} />
                               </linearGradient>
                               <linearGradient id="cuAreaGrowthGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#10B981" stopOpacity={0.22} />
+                                <stop offset="0%" stopColor="#10B981" stopOpacity={0.18} />
                                 <stop offset="100%" stopColor="#10B981" stopOpacity={0.0} />
                               </linearGradient>
-                              <filter id="cuAmberGlow" x="-10%" y="-10%" width="120%" height="130%">
-                                <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#F59E0B" floodOpacity="0.28" />
-                              </filter>
                             </defs>
-                            <CartesianGrid strokeDasharray="2 4" vertical={false} stroke="currentColor" className="text-zinc-200/80 dark:text-zinc-800/80" />
+                            <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="currentColor" className="text-zinc-200/75 dark:text-zinc-800/75" />
                             <XAxis
                               dataKey="date"
                               axisLine={false}
                               tickLine={false}
                               interval={chartRange === 'months' ? 0 : 'preserveEnd'}
-                              tick={{ fontSize: 11, fill: '#71717a' }}
+                              tick={{ fontSize: 11, fill: '#71717a', fontFamily: 'DM Sans, sans-serif' }}
                               dy={8}
                             />
                             <YAxis
                               axisLine={false}
                               tickLine={false}
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: '#71717a' }}
+                              tick={{ fontSize: 11, fill: '#71717a', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
                               dx={-4}
                             />
                             <Tooltip
-                              cursor={{ stroke: '#F59E0B', strokeWidth: 1, strokeDasharray: '4 4', strokeOpacity: 0.55 }}
+                              cursor={{ stroke: '#a1a1aa', strokeWidth: 1, strokeDasharray: '3 3', strokeOpacity: 0.6 }}
                               content={<ActivityChartTooltip />}
                             />
                             {visibleSeries.activity && activitySummary.avgActions > 0 && (
@@ -2536,13 +2803,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                 y={activitySummary.avgActions}
                                 stroke="#a1a1aa"
                                 strokeDasharray="3 4"
-                                strokeOpacity={0.55}
-                                label={{
-                                  value: `Avg ${activitySummary.avgActions}`,
-                                  position: 'insideTopRight',
-                                  fill: '#a1a1aa',
-                                  fontSize: 10,
-                                }}
+                                strokeOpacity={0.45}
                               />
                             )}
                             {visibleSeries.activity && (
@@ -2550,24 +2811,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                 type="monotone"
                                 dataKey="activity"
                                 name="Actions"
-                                stroke="#F59E0B"
-                                strokeWidth={2.5}
+                                stroke="#EAB308"
+                                strokeWidth={2}
                                 fillOpacity={1}
                                 fill="url(#cuAreaActionsGrad)"
-                                filter="url(#cuAmberGlow)"
-                                dot={(dotProps: any) => {
-                                  const isPeak =
-                                    activitySummary.peakPoint.activity > 0 &&
-                                    dotProps?.payload?.date === activitySummary.peakPoint.date;
-                                  if (!isPeak) return <g key={`dot-${dotProps.index}`} />;
-                                  return (
-                                    <g key={`peak-${dotProps.index}`}>
-                                      <circle cx={dotProps.cx} cy={dotProps.cy} r={6} fill="#F59E0B" fillOpacity={0.2} />
-                                      <circle cx={dotProps.cx} cy={dotProps.cy} r={3.2} fill="#F59E0B" stroke="#ffffff" strokeWidth={1.5} />
-                                    </g>
-                                  );
-                                }}
-                                activeDot={{ r: 5.5, fill: '#F59E0B', stroke: '#ffffff', strokeWidth: 2 }}
+                                activeDot={{ r: 4.5, fill: '#EAB308', stroke: isDarkTheme ? '#101013' : '#ffffff', strokeWidth: 2 }}
                               />
                             )}
                             {visibleSeries.growth && (
@@ -2576,75 +2824,55 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                 dataKey="growth"
                                 name="New Users"
                                 stroke="#10B981"
-                                strokeWidth={2}
+                                strokeWidth={1.75}
                                 fillOpacity={1}
                                 fill="url(#cuAreaGrowthGrad)"
-                                activeDot={{ r: 4.5, fill: '#10B981', stroke: '#ffffff', strokeWidth: 2 }}
+                                activeDot={{ r: 4, fill: '#10B981', stroke: isDarkTheme ? '#101013' : '#ffffff', strokeWidth: 2 }}
                               />
                             )}
                           </AreaChart>
                         ) : (
                           <BarChart
                             data={activityStats}
-                            margin={{ top: 14, right: 14, left: -16, bottom: 4 }}
-                            barGap={6}
-                            barCategoryGap="24%"
+                            margin={{ top: 10, right: 10, left: -18, bottom: 2 }}
+                            barGap={5}
+                            barCategoryGap="26%"
                             onMouseLeave={() => setHoveredBarIndex(null)}
                           >
-                            <defs>
-                              <linearGradient id="cuBarActionsGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#FDE047" />
-                                <stop offset="55%" stopColor="#F59E0B" />
-                                <stop offset="100%" stopColor="#D97706" />
-                              </linearGradient>
-                              <linearGradient id="cuBarGrowthGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#34D399" />
-                                <stop offset="100%" stopColor="#059669" />
-                              </linearGradient>
-                            </defs>
-                            <CartesianGrid strokeDasharray="2 4" vertical={false} stroke="currentColor" className="text-zinc-200/80 dark:text-zinc-800/80" />
+                            <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="currentColor" className="text-zinc-200/75 dark:text-zinc-800/75" />
                             <XAxis
                               dataKey="date"
                               axisLine={false}
                               tickLine={false}
                               interval={chartRange === 'months' ? 0 : 'preserveEnd'}
-                              tick={{ fontSize: 11, fill: '#71717a' }}
+                              tick={{ fontSize: 11, fill: '#71717a', fontFamily: 'DM Sans, sans-serif' }}
                               dy={8}
                             />
                             <YAxis
                               axisLine={false}
                               tickLine={false}
                               allowDecimals={false}
-                              tick={{ fontSize: 11, fill: '#71717a' }}
+                              tick={{ fontSize: 11, fill: '#71717a', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
                               dx={-4}
                             />
                             <Tooltip
-                              cursor={{ fill: 'rgba(245, 158, 11, 0.06)', radius: 8 }}
+                              cursor={{ fill: isDarkTheme ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.03)', radius: 6 }}
                               content={<ActivityChartTooltip />}
                             />
-                            {visibleSeries.activity && activitySummary.avgActions > 0 && (
-                              <ReferenceLine
-                                y={activitySummary.avgActions}
-                                stroke="#a1a1aa"
-                                strokeDasharray="3 4"
-                                strokeOpacity={0.55}
-                              />
-                            )}
                             {visibleSeries.activity && (
                               <Bar
                                 dataKey="activity"
                                 name="Actions"
-                                fill="url(#cuBarActionsGrad)"
-                                radius={[6, 6, 2, 2]}
-                                maxBarSize={26}
-                                background={{ fill: 'rgba(161, 161, 170, 0.08)', radius: 6 }}
+                                fill="#EAB308"
+                                radius={[5, 5, 0, 0]}
+                                maxBarSize={24}
                                 onMouseEnter={(_, index) => setHoveredBarIndex(index)}
                               >
                                 {activityStats.map((_, idx) => (
                                   <Cell
                                     key={`act-cell-${idx}`}
-                                    fill="url(#cuBarActionsGrad)"
-                                    fillOpacity={hoveredBarIndex === null || hoveredBarIndex === idx ? 1 : 0.45}
+                                    fill="#EAB308"
+                                    fillOpacity={hoveredBarIndex === null || hoveredBarIndex === idx ? 0.95 : 0.35}
                                   />
                                 ))}
                               </Bar>
@@ -2653,16 +2881,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                               <Bar
                                 dataKey="growth"
                                 name="New Users"
-                                fill="url(#cuBarGrowthGrad)"
-                                radius={[6, 6, 2, 2]}
-                                maxBarSize={26}
+                                fill="#10B981"
+                                radius={[5, 5, 0, 0]}
+                                maxBarSize={24}
                                 onMouseEnter={(_, index) => setHoveredBarIndex(index)}
                               >
                                 {activityStats.map((_, idx) => (
                                   <Cell
                                     key={`gro-cell-${idx}`}
-                                    fill="url(#cuBarGrowthGrad)"
-                                    fillOpacity={hoveredBarIndex === null || hoveredBarIndex === idx ? 1 : 0.45}
+                                    fill="#10B981"
+                                    fillOpacity={hoveredBarIndex === null || hoveredBarIndex === idx ? 0.9 : 0.35}
                                   />
                                 ))}
                               </Bar>
@@ -2673,8 +2901,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                     </div>
 
                     {/* Interactive Series Legend */}
-                    <div className="flex flex-wrap items-center justify-between gap-4 mt-4 pt-3 border-t border-zinc-200/80 dark:border-zinc-800/60 text-xs">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-4 mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800/70 text-xs">
+                      <div className="flex items-center gap-4">
                         <button
                           type="button"
                           onClick={() =>
@@ -2682,14 +2910,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                               prev.activity && !prev.growth ? prev : { ...prev, activity: !prev.activity }
                             )
                           }
-                          className={`inline-flex items-center gap-2 px-2 py-1 rounded-md transition-opacity cursor-pointer ${
+                          className={`inline-flex items-center gap-2 transition-opacity cursor-pointer ${
                             visibleSeries.activity ? 'opacity-100' : 'opacity-40 hover:opacity-75'
                           }`}
                         >
-                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0" />
+                          <span className="w-2.5 h-0.5 rounded-full bg-amber-500 shrink-0" />
                           <span className="text-zinc-600 dark:text-zinc-300 font-medium">Actions</span>
-                          <span className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-white">
-                            {activitySummary.totalActions}
+                          <span className="admin-num font-semibold text-zinc-950 dark:text-white">
+                            {activitySummary.totalActions.toLocaleString()}
                           </span>
                         </button>
                         <button
@@ -2699,211 +2927,240 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                               prev.growth && !prev.activity ? prev : { ...prev, growth: !prev.growth }
                             )
                           }
-                          className={`inline-flex items-center gap-2 px-2 py-1 rounded-md transition-opacity cursor-pointer ${
+                          className={`inline-flex items-center gap-2 transition-opacity cursor-pointer ${
                             visibleSeries.growth ? 'opacity-100' : 'opacity-40 hover:opacity-75'
                           }`}
                         >
-                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span className="w-2.5 h-0.5 rounded-full bg-emerald-500 shrink-0" />
                           <span className="text-zinc-600 dark:text-zinc-300 font-medium">New Users</span>
-                          <span className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-white">
-                            {activitySummary.totalNewUsers}
+                          <span className="admin-num font-semibold text-zinc-950 dark:text-white">
+                            {activitySummary.totalNewUsers.toLocaleString()}
                           </span>
                         </button>
                       </div>
-                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500 font-mono">
-                        Click series to toggle
+                      <span className="text-[11px] text-zinc-400">
+                        Click legend to toggle
                       </span>
                     </div>
                   </div>
 
-                  {/* Demographic & Geographic Breakdown */}
-                  <div data-admin-bento className="p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl flex flex-col justify-between space-y-4">
+                  {/* Audience & Geography Breakdown */}
+                  <div data-admin-bento className="p-5 sm:p-6 bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl flex flex-col justify-between gap-6">
                     <div>
-                      <h2 className="text-sm font-bold text-zinc-950 dark:text-white">User Breakdown</h2>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">Roles and active community distribution</p>
+                      <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">
+                        Audience Breakdown
+                      </h2>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 mb-4">
+                        Distribution by member role
+                      </p>
 
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between text-xs py-1.5 border-b border-zinc-100 dark:border-zinc-800/60">
-                          <span className="text-zinc-700 dark:text-zinc-300 font-medium">Founders</span>
-                          <span className="font-mono font-bold text-zinc-950 dark:text-white">{foundersCount}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs py-1.5 border-b border-zinc-100 dark:border-zinc-800/60">
-                          <span className="text-zinc-700 dark:text-zinc-300 font-medium">Investors &amp; VCs</span>
-                          <span className="font-mono font-bold text-zinc-950 dark:text-white">{investorsCount}</span>
-                        </div>
-                        <div className="flex items-center justify-between text-xs py-1.5">
-                          <span className="text-zinc-700 dark:text-zinc-300 font-medium">Admins</span>
-                          <span className="font-mono font-bold text-zinc-950 dark:text-white">{adminsCount}</span>
-                        </div>
-                      </div>
-                    </div>
+                      {/* Proportional Segmented Bar */}
+                      {(() => {
+                        const total = Math.max(users.length, 1);
+                        const fPct = Math.round((foundersCount / total) * 100);
+                        const iPct = Math.round((investorsCount / total) * 100);
+                        const aPct = Math.max(0, 100 - fPct - iPct);
+                        return (
+                          <div className="space-y-4">
+                            <div className="flex h-2 w-full rounded-full overflow-hidden bg-zinc-100 dark:bg-zinc-800 gap-0.5">
+                              {foundersCount > 0 && (
+                                <div className="bg-amber-400 transition-all" style={{ width: `${(foundersCount / total) * 100}%` }} />
+                              )}
+                              {investorsCount > 0 && (
+                                <div className="bg-emerald-500 transition-all" style={{ width: `${(investorsCount / total) * 100}%` }} />
+                              )}
+                              {adminsCount > 0 && (
+                                <div className="bg-zinc-900 dark:bg-zinc-300 transition-all" style={{ width: `${(adminsCount / total) * 100}%` }} />
+                              )}
+                            </div>
 
-                    <div className="pt-3 border-t border-zinc-150 dark:border-zinc-800/60">
-                      <div className="text-[10px] font-mono uppercase text-zinc-400 mb-2">Top Locations</div>
-                      <div className="space-y-1.5">
-                        {locationStats.map((loc, idx) => (
-                          <div key={idx} className="flex items-center justify-between text-xs">
-                            <span className="text-zinc-600 dark:text-zinc-400 truncate max-w-[140px]">{loc.name}</span>
-                            <span className="font-mono tabular-nums text-zinc-950 dark:text-white font-medium">{loc.count}</span>
+                            <div className="space-y-2.5 text-xs">
+                              <div className="flex items-center justify-between">
+                                <span className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 font-medium">
+                                  <span className="w-2 h-2 rounded-xs bg-amber-400 shrink-0" />
+                                  <span>Founders</span>
+                                </span>
+                                <span className="admin-num flex items-center gap-2">
+                                  <span className="text-zinc-400 text-[11px]">{fPct}%</span>
+                                  <span className="font-semibold text-zinc-950 dark:text-white w-8 text-right">{foundersCount.toLocaleString()}</span>
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 font-medium">
+                                  <span className="w-2 h-2 rounded-xs bg-emerald-500 shrink-0" />
+                                  <span>Investors &amp; VCs</span>
+                                </span>
+                                <span className="admin-num flex items-center gap-2">
+                                  <span className="text-zinc-400 text-[11px]">{iPct}%</span>
+                                  <span className="font-semibold text-zinc-950 dark:text-white w-8 text-right">{investorsCount.toLocaleString()}</span>
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 font-medium">
+                                  <span className="w-2 h-2 rounded-xs bg-zinc-900 dark:bg-zinc-300 shrink-0" />
+                                  <span>Admins</span>
+                                </span>
+                                <span className="admin-num flex items-center gap-2">
+                                  <span className="text-zinc-400 text-[11px]">{aPct}%</span>
+                                  <span className="font-semibold text-zinc-950 dark:text-white w-8 text-right">{adminsCount.toLocaleString()}</span>
+                                </span>
+                              </div>
+                            </div>
                           </div>
-                        ))}
-                      </div>
+                        );
+                      })()}
                     </div>
 
+                    <div className="pt-4 border-t border-zinc-100 dark:border-zinc-800/70">
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="text-xs font-semibold text-zinc-950 dark:text-white">Top Locations</span>
+                        <span className="text-[11px] text-zinc-400">Members</span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {(() => {
+                          const maxLoc = Math.max(...locationStats.map(l => l.count), 1);
+                          return locationStats.slice(0, 5).map((loc, idx) => (
+                            <div key={idx} className="space-y-1">
+                              <div className="flex items-center justify-between text-xs gap-2">
+                                <span className="text-zinc-700 dark:text-zinc-300 truncate">{loc.name}</span>
+                                <span className="admin-num text-zinc-950 dark:text-white font-semibold shrink-0">{loc.count.toLocaleString()}</span>
+                              </div>
+                              <div className="h-1 w-full rounded-full bg-zinc-100 dark:bg-zinc-800/80 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-zinc-400/70 dark:bg-zinc-500/80 transition-all"
+                                  style={{ width: `${Math.max(6, (loc.count / maxLoc) * 100)}%` }}
+                                />
+                              </div>
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                    </div>
                   </div>
 
                 </div>
 
-                {/* DUAL WIDGETS: RECENT TRANSACTIONS & RECENT AUDIT ACTIVITY */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 mb-4">
+                {/* DUAL FEEDS: RECENT TRANSACTIONS & RECENT ACTIVITY */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   
-                  {/* WIDGET 1: RECENT TRANSACTIONS */}
-                  <div data-admin-bento className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden flex flex-col justify-between">
-                    <div>
-                      {/* Header */}
-                      <div className="px-3.5 py-2.5 border-b border-zinc-150 dark:border-zinc-800/80 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-5 h-5 rounded bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0 border border-amber-500/20">
-                            <Receipt size={12} />
-                          </div>
-                          <span className="text-xs font-bold text-zinc-950 dark:text-white">Recent Transactions</span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
-                            {subscriptions.length}
-                          </span>
-                        </div>
+                  {/* Recent Transactions */}
+                  <div data-admin-bento className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden flex flex-col">
+                    <div className="px-5 py-4 border-b border-zinc-100 dark:border-zinc-800/70 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-[14px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">
+                          Recent Transactions
+                        </h3>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 admin-num">
+                          {formatCurrency(subMetrics.totalRevenue, subMetrics.primaryCurrency)} total · {formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)} MRR · {proSubscribersCount} Pro
+                        </p>
+                      </div>
+                      {canAccessAdminFeature(effectiveAccess, 'subscriptions') && (
                         <button
                           onClick={() => setActiveTab('subscriptions')}
-                          className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 cursor-pointer"
+                          className="text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white inline-flex items-center gap-0.5 transition-colors cursor-pointer shrink-0"
                         >
-                          <span>Full Ledger</span>
-                          <ChevronRight size={11} />
+                          <span>View all</span>
+                          <ChevronRight size={13} />
                         </button>
-                      </div>
+                      )}
+                    </div>
 
-                      {/* Financial Ticker Strip */}
-                      <div className="px-3.5 py-2 bg-zinc-50/70 dark:bg-zinc-900/40 border-b border-zinc-150 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-500">
-                        <div>
-                          <span className="text-zinc-400">Total: </span>
-                          <span className="font-mono font-bold text-zinc-900 dark:text-white">
-                            {formatCurrency(subMetrics.totalRevenue, subMetrics.primaryCurrency)}
-                          </span>
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 max-h-[280px] overflow-y-auto custom-scrollbar">
+                      {subscriptions.length === 0 ? (
+                        <div className="p-8 text-center text-zinc-400 text-xs">
+                          No transactions recorded yet
                         </div>
-                        <div>
-                          <span className="text-zinc-400">MRR: </span>
-                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            {formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)}
-                          </span>
-                        </div>
-                        <div className="font-mono text-[10px] text-amber-500 font-semibold">
-                          {proSubscribersCount} Pro Members
-                        </div>
-                      </div>
-
-                      {/* Compact Transaction List */}
-                      <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 max-h-[220px] overflow-y-auto custom-scrollbar">
-                        {subscriptions.length === 0 ? (
-                          <div className="p-6 text-center text-zinc-400 text-xs">
-                            No transactions recorded yet
-                          </div>
-                        ) : (
-                          subscriptions.slice(0, 5).map(s => (
-                            <div key={s.id} className="px-3.5 py-1.5 flex items-center justify-between gap-2.5 hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors text-xs">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div className="w-5 h-5 rounded bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center font-bold text-[9px] uppercase text-zinc-700 dark:text-zinc-300 shrink-0 border border-zinc-200/60 dark:border-zinc-700/60">
-                                  {s.userName ? s.userName.charAt(0) : 'U'}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="font-semibold text-zinc-950 dark:text-white truncate text-xs leading-tight">
-                                    {s.userName}
-                                  </div>
-                                  <div className="text-[10px] text-zinc-400 truncate leading-tight">
-                                    {s.plan?.toUpperCase()} · {s.billingCycle} · {s.createdAt}
-                                  </div>
-                                </div>
+                      ) : (
+                        subscriptions.slice(0, 6).map(s => (
+                          <div
+                            key={s.id}
+                            onClick={() => setSelectedTransactionDetail(s)}
+                            className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40 transition-colors cursor-pointer text-xs"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center font-semibold text-[11px] uppercase text-zinc-700 dark:text-zinc-300 shrink-0">
+                                {s.userName ? s.userName.charAt(0) : 'U'}
                               </div>
-
-                              <div className="flex items-center gap-2 shrink-0">
-                                <div className="text-right">
-                                  <div className="font-mono font-bold text-xs text-zinc-950 dark:text-white tabular-nums leading-tight">
-                                    {formatCurrency(s.amount, s.currency)}
-                                  </div>
-                                  <span className={`text-[9px] font-semibold uppercase px-1 py-0.2 rounded ${
-                                    s.status === 'completed' ? 'bg-emerald-500/10 text-emerald-600' :
-                                    s.status === 'refunded' ? 'bg-amber-500/10 text-amber-600' :
-                                    'bg-zinc-100 text-zinc-500'
-                                  }`}>
-                                    {s.status || 'completed'}
-                                  </span>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-zinc-950 dark:text-white truncate leading-tight">
+                                  {s.userName}
                                 </div>
-
-                                <button
-                                  onClick={() => setSelectedTransactionDetail(s)}
-                                  title="View Receipt"
-                                  className="p-1 rounded text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
-                                >
-                                  <Receipt size={12} />
-                                </button>
+                                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                                  <span className="capitalize">{s.plan}</span> · <span className="capitalize">{s.billingCycle}</span> · {s.createdAt}
+                                </div>
                               </div>
                             </div>
-                          ))
-                        )}
-                      </div>
+
+                            <div className="text-right shrink-0">
+                              <div className="admin-num font-semibold text-[13px] text-zinc-950 dark:text-white leading-tight">
+                                {formatCurrency(s.amount, s.currency)}
+                              </div>
+                              <div className={`text-[11px] capitalize mt-0.5 font-medium ${
+                                s.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
+                                s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
+                                'text-zinc-400'
+                              }`}>
+                                {s.status || 'completed'}
+                              </div>
+                            </div>
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
 
-                  {/* WIDGET 2: RECENT AUDIT & SYSTEM LOGS */}
-                  <div data-admin-bento className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden flex flex-col justify-between">
-                    <div>
-                      {/* Header */}
-                      <div className="px-3.5 py-2.5 border-b border-zinc-150 dark:border-zinc-800/80 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-5 h-5 rounded bg-zinc-500/10 text-zinc-500 flex items-center justify-center shrink-0 border border-zinc-500/20">
-                            <Activity size={12} />
-                          </div>
-                          <span className="text-xs font-bold text-zinc-950 dark:text-white">Recent System Activity</span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
-                            {auditLogs.length}
-                          </span>
-                        </div>
+                  {/* Recent System Activity */}
+                  <div data-admin-bento className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden flex flex-col">
+                    <div className="px-5 py-4 border-b border-zinc-100 dark:border-zinc-800/70 flex items-center justify-between">
+                      <div>
+                        <h3 className="text-[14px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">
+                          Recent Activity
+                        </h3>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 admin-num">
+                          {auditLogs.length} logged event{auditLogs.length === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                      {canAccessAdminFeature(effectiveAccess, 'logs') && (
                         <button
                           onClick={() => setActiveTab('logs')}
-                          className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:underline flex items-center gap-1 cursor-pointer"
+                          className="text-xs font-medium text-zinc-500 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white inline-flex items-center gap-0.5 transition-colors cursor-pointer shrink-0"
                         >
-                          <span>All Logs</span>
-                          <ChevronRight size={11} />
+                          <span>All logs</span>
+                          <ChevronRight size={13} />
                         </button>
-                      </div>
+                      )}
+                    </div>
 
-                      {/* Activity List */}
-                      <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 max-h-[260px] overflow-y-auto custom-scrollbar">
-                        {auditLogs.length === 0 ? (
-                          <div className="p-6 text-center text-zinc-400 text-xs">
-                            No recent logs recorded
-                          </div>
-                        ) : (
-                          auditLogs.slice(0, 5).map(log => (
-                            <div key={log.id} className="px-3.5 py-2 flex items-start justify-between gap-2.5 hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition-colors text-xs">
-                              <div className="space-y-0.5 min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className={`px-1.5 py-0.2 text-[9px] font-bold font-mono rounded ${
-                                    log.action.includes('USER') ? 'bg-purple-500/10 text-purple-600' :
-                                    log.action.includes('SUBSCRIPTION') ? 'bg-emerald-500/10 text-emerald-600' :
-                                    'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400'
-                                  }`}>
-                                    {log.action}
-                                  </span>
-                                  <span className="text-[10px] text-zinc-400 font-mono">
-                                    {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                  </span>
-                                </div>
-                                <p className="text-zinc-700 dark:text-zinc-300 text-[11px] line-clamp-2 sm:truncate leading-snug">
-                                  {log.details}
-                                </p>
-                              </div>
+                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 max-h-[280px] overflow-y-auto custom-scrollbar">
+                      {auditLogs.length === 0 ? (
+                        <div className="p-8 text-center text-zinc-400 text-xs">
+                          No recent activity logged
+                        </div>
+                      ) : (
+                        auditLogs.slice(0, 6).map(log => (
+                          <div key={log.id} className="px-5 py-3 hover:bg-zinc-50/70 dark:hover:bg-zinc-900/40 transition-colors text-xs">
+                            <div className="flex items-center justify-between gap-2 mb-0.5">
+                              <span className={`text-[11px] font-semibold ${
+                                log.action.includes('DELETE') || log.action.includes('REMOVE')
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : log.action.includes('SUBSCRIPTION')
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : log.action.includes('STAFF')
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-zinc-800 dark:text-zinc-200'
+                              }`}>
+                                {log.action.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase())}
+                              </span>
+                              <span className="text-[11px] text-zinc-400 admin-num shrink-0">
+                                {new Date(log.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
                             </div>
-                          ))
-                        )}
-                      </div>
+                            <p className="text-zinc-500 dark:text-zinc-400 text-xs line-clamp-1 leading-snug">
+                              {log.details}
+                            </p>
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
 
@@ -2912,30 +3169,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               </div>
             )}
 
-            {/* TAB 2: USER DIRECTORY (HIGH DENSITY ENTERPRISE GRID) */}
-            {activeTab === 'users' && (
-              <div className="space-y-3.5 sm:space-y-4">
-                {/* Live Directory Summary Strip */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* TAB 2: USER DIRECTORY */}
+            {activeTab === 'users' && canAccessAdminFeature(effectiveAccess, 'users') && (
+              <div className="space-y-5">
+                {/* Unified Directory Metric Strip */}
+                <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/75 dark:divide-zinc-800/75">
                   {[
-                    { label: 'Total Accounts', value: users.length, icon: Users, accent: 'text-zinc-950 dark:text-white' },
-                    { label: 'Active', value: activeUsersCount, icon: UserCheck, accent: 'text-emerald-600 dark:text-emerald-400' },
-                    { label: 'Deactivated', value: deactivatedUsersCount, icon: UserX, accent: deactivatedUsersCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400' },
-                    { label: 'Pro Members', value: proSubscribersCount, icon: ShieldCheck, accent: 'text-amber-600 dark:text-[#EAB308]' },
-                  ].map((stat) => {
-                    const StatIcon = stat.icon;
-                    return (
-                      <div key={stat.label} className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-                        <div>
-                          <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">{stat.label}</div>
-                          <div className={`text-xl font-bold tabular-nums tracking-tight mt-0.5 ${stat.accent}`}>
-                            {stat.value}
-                          </div>
-                        </div>
-                        <StatIcon size={18} className="text-zinc-400 dark:text-zinc-600 shrink-0" />
+                    { label: 'Total Accounts', value: users.length, accent: 'text-zinc-950 dark:text-white' },
+                    { label: 'Active', value: activeUsersCount, accent: 'text-emerald-600 dark:text-emerald-400' },
+                    { label: 'Deactivated', value: deactivatedUsersCount, accent: deactivatedUsersCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400' },
+                    { label: 'Pro Members', value: proSubscribersCount, accent: 'text-zinc-950 dark:text-white' },
+                  ].map((stat, idx) => (
+                    <div
+                      key={stat.label}
+                      className={`px-5 py-4 ${idx % 2 === 0 ? 'border-r lg:border-r-0 border-zinc-200/75 dark:border-zinc-800/75' : ''}`}
+                    >
+                      <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{stat.label}</div>
+                      <div className={`admin-num text-2xl font-semibold mt-1 leading-none ${stat.accent}`}>
+                        {stat.value.toLocaleString()}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
 
                 {/* Control bar */}
@@ -3198,16 +3452,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                               {u.age ? (
                                 <>
                                   <span aria-hidden="true" className="mx-1 text-zinc-300 dark:text-zinc-700">·</span>
-                                  <span className="font-mono tabular-nums text-[11px]">{u.age}</span>
+                                  <span className="admin-num text-xs">{u.age}</span>
                                 </>
                               ) : null}
                             </td>
 
-                            <td className="py-2.5 px-3.5 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-[11px]">
+                            <td className="py-2.5 px-3.5 admin-num text-zinc-500 dark:text-zinc-400 text-xs">
                               {u.lastActive}
                             </td>
 
-                            <td className="py-2.5 px-3.5 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-[11px]">
+                            <td className="py-2.5 px-3.5 admin-num text-zinc-500 dark:text-zinc-400 text-xs">
                               {u.joinedDate}
                             </td>
 
@@ -3270,7 +3524,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             )}
 
             {/* TAB 3: BILLING & SUBSCRIPTIONS */}
-            {activeTab === 'subscriptions' && (
+            {activeTab === 'subscriptions' && canAccessAdminFeature(effectiveAccess, 'subscriptions') && (
               <div className="space-y-4 sm:space-y-6">
                 
                 {/* Header with Grant Premium Trigger */}
@@ -3306,23 +3560,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
                 </div>
 
-                {/* Metrics */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
-                    <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Total Settled</span>
-                    <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white truncate block">{formatCurrency(subMetrics.totalRevenue, subMetrics.primaryCurrency)}</span>
+                {/* Unified Revenue Metric Strip */}
+                <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/75 dark:divide-zinc-800/75">
+                  <div className="px-5 py-4 border-r lg:border-r-0 border-zinc-200/75 dark:border-zinc-800/75">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block truncate">Total Settled</span>
+                    <span className="admin-num text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white truncate block mt-1 leading-none">{formatCurrency(subMetrics.totalRevenue, subMetrics.primaryCurrency)}</span>
                   </div>
-                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
-                    <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Monthly Recurring</span>
-                    <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 truncate block">{formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)}</span>
+                  <div className="px-5 py-4">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block truncate">Monthly Recurring</span>
+                    <span className="admin-num text-xl sm:text-2xl font-semibold text-emerald-600 dark:text-emerald-400 truncate block mt-1 leading-none">{formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)}</span>
                   </div>
-                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
-                    <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Transactions</span>
-                    <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-white block">{subscriptions.length}</span>
+                  <div className="px-5 py-4 border-r lg:border-r-0 border-zinc-200/75 dark:border-zinc-800/75">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block truncate">Transactions</span>
+                    <span className="admin-num text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white block mt-1 leading-none">{subscriptions.length.toLocaleString()}</span>
                   </div>
-                  <div className="p-4 sm:p-5 bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl">
-                    <span className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 block mb-1 truncate">Active Pro</span>
-                    <span className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-amber-500 block">{proSubscribersCount}</span>
+                  <div className="px-5 py-4">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block truncate">Active Pro</span>
+                    <span className="admin-num text-xl sm:text-2xl font-semibold text-amber-600 dark:text-[#EAB308] block mt-1 leading-none">{proSubscribersCount.toLocaleString()}</span>
                   </div>
                 </div>
 
@@ -3562,29 +3816,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                                   <span className="capitalize text-zinc-500 dark:text-zinc-400 text-[11px]">{s.billingCycle}</span>
                                 </div>
                               </td>
-                              <td className="py-2 px-3.5 font-mono tabular-nums font-bold text-zinc-950 dark:text-white">
-                                {formatCurrency(s.amount, s.currency)} <span className="text-[10px] font-normal text-zinc-400 font-sans">{s.currency || 'USD'}</span>
+                              <td className="py-2.5 px-3.5 admin-num font-semibold text-zinc-950 dark:text-white text-[13px]">
+                                {formatCurrency(s.amount, s.currency)} <span className="text-[11px] font-normal text-zinc-400">{s.currency || 'USD'}</span>
                               </td>
-                              <td className="py-2 px-3.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                              <td className="py-2.5 px-3.5 text-xs text-zinc-500 dark:text-zinc-400">
                                 {s.provider || 'Paystack'}
                               </td>
-                              <td className="py-2 px-3.5">
-                                <span className="inline-flex items-center gap-1.5 text-xs">
-                                  <span className={`w-1.5 h-1.5 rounded-full ${
-                                    s.status === 'completed' ? 'bg-emerald-500' :
-                                    s.status === 'refunded' ? 'bg-amber-500' :
-                                    'bg-zinc-400'
-                                  }`} />
-                                  <span className={`capitalize font-medium text-[11px] ${
-                                    s.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
-                                    s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
-                                    'text-zinc-500'
-                                  }`}>
-                                    {s.status || 'completed'}
-                                  </span>
+                              <td className="py-2.5 px-3.5">
+                                <span className={`capitalize font-medium text-xs ${
+                                  s.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
+                                  s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
+                                  'text-zinc-500'
+                                }`}>
+                                  {s.status || 'completed'}
                                 </span>
                               </td>
-                              <td className="py-2 px-3.5 font-mono tabular-nums text-zinc-500 dark:text-zinc-400 text-[11px]">
+                              <td className="py-2.5 px-3.5 admin-num text-zinc-500 dark:text-zinc-400 text-xs">
                                 {s.createdAt}
                               </td>
                               <td className="py-2 px-3.5 text-right">
@@ -3641,7 +3888,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             )}
 
             {/* TAB 4: TRUST & SAFETY REPORTS */}
-            {activeTab === 'reports' && (
+            {activeTab === 'reports' && canAccessAdminFeature(effectiveAccess, 'reports') && (
               <div className="space-y-4 sm:space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
                   <div>
@@ -3673,25 +3920,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                         )}
 
                         <div className="space-y-1 min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase font-bold ${
-                              r.severity === 'high' ? 'bg-rose-500/10 text-rose-600 border border-rose-500/20' :
-                              r.severity === 'medium' ? 'bg-amber-500/10 text-amber-600 border border-amber-500/20' :
-                              'bg-zinc-500/10 text-zinc-600 border border-zinc-500/20'
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                            <span className={`font-semibold capitalize ${
+                              r.severity === 'high' ? 'text-rose-600 dark:text-rose-400' :
+                              r.severity === 'medium' ? 'text-amber-600 dark:text-amber-400' :
+                              'text-zinc-600 dark:text-zinc-400'
                             }`}>
-                              {r.severity}
+                              {r.severity} priority
                             </span>
-                            <span className="text-zinc-400 font-mono text-[11px] capitalize">Reason: {r.reason}</span>
-                            <span className="text-zinc-300 dark:text-zinc-700">·</span>
-                            <span className="text-zinc-500 text-[11px]">By {r.reporterName}</span>
+                            <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                            <span className="text-zinc-500 dark:text-zinc-400 capitalize">{r.reason}</span>
+                            <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                            <span className="text-zinc-500 dark:text-zinc-400">Reported by {r.reporterName}</span>
                           </div>
 
-                          <p className="text-xs font-semibold text-zinc-950 dark:text-zinc-100 line-clamp-2 sm:truncate max-w-xl break-words">
+                          <p className="text-[13px] font-medium text-zinc-950 dark:text-zinc-100 line-clamp-2 sm:truncate max-w-xl break-words">
                             {r.targetContent}
                           </p>
 
-                          <div className="text-[10px] font-mono text-zinc-400">
-                            Logged: {new Date(r.createdAt).toLocaleString()}
+                          <div className="admin-num text-[11px] text-zinc-400">
+                            {new Date(r.createdAt).toLocaleString()}
                           </div>
                         </div>
                       </div>
@@ -3735,19 +3983,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             )}
 
             {/* TAB: TOWN HALL BOARDS MANAGEMENT (ADMIN EXCLUSIVE) */}
-            {activeTab === 'townhall' && (
+            {activeTab === 'townhall' && canAccessAdminFeature(effectiveAccess, 'townhall') && (
               <div className="space-y-4 sm:space-y-6">
                 
                 {/* Header & Controls */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white">Town Hall Stage &amp; Salon Boards</h2>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-amber-400 text-zinc-950">
-                        Admin Exclusive
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    <h2 className="text-lg font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">Town Hall Stage &amp; Salon Boards</h2>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                       Schedule live sessions, activate community stage broadcasts, and moderate Town Hall question queues.
                     </p>
                   </div>
@@ -3820,22 +4063,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                       >
                         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
                           <div className="space-y-2 max-w-2xl min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                               {board.isActiveStage && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-amber-400 text-zinc-950 shadow-xs">
-                                  <span>Active Community Stage</span>
-                                </span>
+                                <>
+                                  <span className="font-semibold text-amber-600 dark:text-[#EAB308]">
+                                    Active stage
+                                  </span>
+                                  <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                                </>
                               )}
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+                              <span className={`font-medium capitalize ${
                                 board.status === 'live'
-                                  ? 'bg-red-500/15 text-red-500 border border-red-500/30'
+                                  ? 'text-rose-600 dark:text-rose-400 font-semibold'
                                   : board.status === 'completed'
-                                    ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-400'
-                                    : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                    ? 'text-zinc-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
                               }`}>
-                                {board.status === 'live' ? '● Broadcasting Live' : board.status}
+                                {board.status === 'live' ? 'Broadcasting live' : board.status}
                               </span>
-                              <span className="font-mono text-xs text-amber-600 dark:text-amber-400 font-semibold">
+                              <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                              <span className="text-zinc-500 dark:text-zinc-400">
                                 {board.episodeTag}
                               </span>
                             </div>
@@ -3988,7 +4235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             )}
 
             {/* TAB: BLOG MANAGEMENT (ADMIN EXCLUSIVE) */}
-            {activeTab === 'blogs' && (
+            {activeTab === 'blogs' && canAccessAdminFeature(effectiveAccess, 'blogs') && (
               <AdminBlogManager 
                 onNavigateToPublicBlog={() => {
                   try {
@@ -4004,8 +4251,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
               />
             )}
 
+            {/* TAB: STAFF & DELEGATED FEATURE ACCESS (FULL ADMIN ONLY) */}
+            {activeTab === 'staff' && isFullAdmin && (
+              <AdminStaffManager
+                staffRecords={staffRecords}
+                users={users}
+                isLoading={isFetchingStaff}
+                schemaMissing={staffSchemaMissing}
+                isFullAdmin={isFullAdmin}
+                onRefresh={() => {
+                  fetchStaff();
+                }}
+                onSaveStaff={handleSaveStaff}
+                onToggleStaffActive={handleToggleStaffActive}
+                onRemoveStaff={handleRemoveStaff}
+                onOpenCreateUser={() => {
+                  setAddUserError(null);
+                  setIsAddUserModalOpen(true);
+                }}
+              />
+            )}
+
             {/* TAB 5: AUDIT LOGS */}
-            {activeTab === 'logs' && (
+            {activeTab === 'logs' && canAccessAdminFeature(effectiveAccess, 'logs') && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
@@ -4080,37 +4348,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
                   </div>
                 </div>
 
-                <div className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl overflow-hidden shadow-xs divide-y divide-zinc-100 dark:divide-zinc-800/60 font-mono text-xs max-h-[480px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
+                <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden divide-y divide-zinc-100 dark:divide-zinc-800/60 text-xs max-h-[520px] overflow-y-auto custom-scrollbar scroll-smooth overscroll-contain">
                   {isFetchingLogs && filteredAuditLogs.length === 0 ? (
-                    <div className="p-8 text-center text-zinc-400 font-sans flex items-center justify-center gap-2">
+                    <div className="p-8 text-center text-zinc-400 flex items-center justify-center gap-2">
                       <RefreshCw size={15} className="animate-spin text-amber-500" />
                       <span>Fetching audit logs...</span>
                     </div>
                   ) : (
                     filteredAuditLogs.map(log => (
-                      <div key={log.id} className="py-2.5 px-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
+                      <div key={log.id} className="py-3 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-zinc-50/60 dark:hover:bg-zinc-900/40 transition-colors">
                         <div className="flex flex-wrap sm:flex-nowrap items-start sm:items-center gap-2 min-w-0">
-                          <span className={`px-2 py-0.5 text-[10px] font-bold rounded shrink-0 ${
-                            log.action === 'USER_DELETION' ? 'bg-rose-500/10 text-rose-600' :
-                            log.action.includes('ROLE') || log.action.includes('USER') ? 'bg-purple-500/10 text-purple-600' :
-                            log.action.includes('SUBSCRIPTION') ? 'bg-emerald-500/10 text-emerald-600' :
-                            log.action.includes('POLICY') ? 'bg-amber-500/10 text-amber-600' :
-                            'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400'
+                          <span className={`text-[11px] font-semibold shrink-0 whitespace-nowrap ${
+                            log.action.includes('DELETE') || log.action.includes('REMOVE') ? 'text-rose-600 dark:text-rose-400' :
+                            log.action.includes('STAFF') ? 'text-amber-600 dark:text-amber-400' :
+                            log.action.includes('SUBSCRIPTION') ? 'text-emerald-600 dark:text-emerald-400' :
+                            log.action.includes('POLICY') ? 'text-amber-600 dark:text-amber-400' :
+                            'text-zinc-700 dark:text-zinc-300'
                           }`}>
-                            {log.action}
+                            {log.action.replace(/_/g, ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase())}
                           </span>
-                          <span className="font-sans text-xs text-zinc-800 dark:text-zinc-200 break-words">{log.details}</span>
+                          <span aria-hidden="true" className="hidden sm:inline text-zinc-300 dark:text-zinc-700">·</span>
+                          <span className="text-xs text-zinc-600 dark:text-zinc-400 break-words">{log.details}</span>
                         </div>
-                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 text-[11px] text-zinc-400 tabular-nums w-full sm:w-auto shrink-0">
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 text-[11px] text-zinc-400 w-full sm:w-auto shrink-0">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="text-[10px] text-zinc-500 font-sans truncate max-w-[140px]">{log.adminEmail}</span>
-                            <span>·</span>
-                            <span className="text-[10px] sm:text-[11px]">{new Date(log.timestamp).toLocaleString()}</span>
+                            <span className="text-zinc-500 dark:text-zinc-400 truncate max-w-[150px]">{log.adminEmail}</span>
+                            <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
+                            <span className="admin-num whitespace-nowrap">{new Date(log.timestamp).toLocaleString()}</span>
                           </div>
                           <button
                             onClick={() => handleDeleteLog(log.id)}
                             title="Remove log entry"
-                            className="p-1.5 rounded text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -4129,18 +4398,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
             )}
 
             {/* TAB 6: SETTINGS */}
-            {activeTab === 'settings' && (
+            {activeTab === 'settings' && canAccessAdminFeature(effectiveAccess, 'settings') && (
               <div className="space-y-4 sm:space-y-6 max-w-5xl">
                 <div>
                   <h2 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white">Settings</h2>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">Manage authentication and system preferences</p>
                 </div>
 
-                <div className="bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 rounded-xl p-4 sm:p-6 space-y-6 shadow-xs">
+                <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl p-5 sm:p-6 space-y-6">
                   
                   {/* General Configuration */}
                   <div className="space-y-4">
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-400">Authentication</h3>
+                    <h3 className="text-xs font-semibold text-zinc-950 dark:text-white">Authentication</h3>
                     
                     <div className="flex items-center justify-between gap-4 py-2 border-b border-zinc-150 dark:border-zinc-800/60">
                       <div className="min-w-0">
@@ -4181,7 +4450,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, onN
 
                   {/* Admin Profile */}
                   <div className="space-y-4 pt-2">
-                    <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-400">Admin Profile</h3>
+                    <h3 className="text-xs font-semibold text-zinc-950 dark:text-white">Admin Profile</h3>
                     
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>

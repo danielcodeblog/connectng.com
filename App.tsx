@@ -5,6 +5,7 @@ import {
   Lock, Bell, Languages, ChevronLeft, User, KeyRound, Shield,  MapPin, Mail, Loader2, Check, Building2, Receipt, Download, Banknote, ArrowRight, Calendar, Clock, X, UserMinus, AlertTriangle, AlertCircle, Compass, Inbox, ScrollText, Home, Search, Plus, Power, Award, BellRing, Eye, LifeBuoy, BadgeCheck, Sun, Moon
 } from 'lucide-react';
 import { UserRole, AppState, Startup } from './types';
+import { AdminAccessState, EMPTY_ADMIN_ACCESS, FULL_ADMIN_ACCESS } from './lib/adminPermissions';
 import { motion, AnimatePresence } from 'motion/react';
 import { SplashScreen } from './components/SplashScreen';
 import { Button } from './components/Button';
@@ -213,6 +214,7 @@ const App = () => {
     return cachedRole === UserRole.FOUNDER || cachedRole === UserRole.INVESTOR;
   });
   const [verifiedAdmin, setVerifiedAdmin] = useState<boolean>(false);
+  const [adminAccess, setAdminAccess] = useState<AdminAccessState>(EMPTY_ADMIN_ACCESS);
   const pendingAdminRouteRef = useRef<boolean>((() => {
     const pathname = window.location.pathname.toLowerCase();
     const hash = window.location.hash.toLowerCase();
@@ -347,7 +349,8 @@ const App = () => {
       const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
 
       if (isAdminRequested) {
-        if (isLoggedIn && verifiedAdmin && role === UserRole.ADMIN) {
+        const hasStaffConsoleAccess = adminAccess.isStaff && adminAccess.permissions.length > 0;
+        if (isLoggedIn && ((verifiedAdmin && role === UserRole.ADMIN) || hasStaffConsoleAccess)) {
           setAppState('MAIN_APP');
           setCurrentView('admin');
         } else if (isLoggedIn) {
@@ -493,7 +496,7 @@ const App = () => {
       window.removeEventListener('popstate', handleUrlRouteSync);
       window.removeEventListener('hashchange', handleUrlRouteSync);
     };
-  }, [verifiedAdmin, role]);
+  }, [verifiedAdmin, role, adminAccess]);
 
   // Presence Update Interval - ONLY during MAIN_APP while tab is visible
   useEffect(() => {
@@ -662,7 +665,12 @@ const App = () => {
             dbRole = safeFallbackRole;
           }
           const isAdmin = dbRole === UserRole.ADMIN;
+          const dbAccess = isAdmin
+            ? FULL_ADMIN_ACCESS
+            : await StorageService.getAdminAccess(sessionData.session.user.id);
+          const hasConsoleAccess = isAdmin || (dbAccess.isStaff && dbAccess.permissions.length > 0);
           setVerifiedAdmin(isAdmin);
+          setAdminAccess(dbAccess);
           const pathname = window.location.pathname.toLowerCase();
           const hash = window.location.hash.toLowerCase();
           const search = window.location.search.toLowerCase();
@@ -673,11 +681,15 @@ const App = () => {
             hash === '#admin' ||
             search.includes('admin=true');
           pendingAdminRouteRef.current = false;
-          if (isAdmin && isAdminRequested) {
-            setRole(UserRole.ADMIN);
+          if (hasConsoleAccess && isAdminRequested) {
+            if (isAdmin) {
+              setRole(UserRole.ADMIN);
+            } else if (dbRole) {
+              setRole(dbRole);
+            }
             setCurrentView('admin');
           } else {
-            if (isAdminRequested && !isAdmin) {
+            if (isAdminRequested && !hasConsoleAccess) {
               setCurrentView('home');
               try {
                 window.history.pushState({}, '', '/home');
@@ -991,7 +1003,12 @@ const App = () => {
           userRole = (await StorageService.checkUserRole(sessionData.session.user.id)) || safeFallbackRole;
         }
         const isAdmin = userRole === UserRole.ADMIN;
+        const dbAccess = isAdmin
+          ? FULL_ADMIN_ACCESS
+          : await StorageService.getAdminAccess(sessionData.session.user.id);
+        const hasConsoleAccess = isAdmin || (dbAccess.isStaff && dbAccess.permissions.length > 0);
         setVerifiedAdmin(isAdmin);
+        setAdminAccess(dbAccess);
 
         if (userRole) {
           setRole(userRole);
@@ -1004,7 +1021,7 @@ const App = () => {
           setAppState('MAIN_APP');
 
           if (isAdminRequested) {
-            if (isAdmin) {
+            if (hasConsoleAccess) {
               setCurrentView('admin');
             } else {
               setCurrentView('home');
@@ -1048,10 +1065,17 @@ const App = () => {
     }
   }, []);
 
-  const handleAuthComplete = useCallback(async (selectedRole: UserRole, email?: string) => {
+  const handleAuthComplete = useCallback(async (selectedRole: UserRole, email?: string, accessOverride?: AdminAccessState) => {
     setRole(selectedRole);
     setIsRoleResolved(true);
-    setVerifiedAdmin(selectedRole === UserRole.ADMIN);
+    const isAdminUser = selectedRole === UserRole.ADMIN;
+    setVerifiedAdmin(isAdminUser);
+    const resolvedAccess = accessOverride
+      ? accessOverride
+      : isAdminUser
+        ? FULL_ADMIN_ACCESS
+        : EMPTY_ADMIN_ACCESS;
+    setAdminAccess(resolvedAccess);
     if (email) {
       setUserProfile(prev => ({ ...prev, email, role: selectedRole }));
     } else {
@@ -1069,7 +1093,8 @@ const App = () => {
 
     localStorage.setItem('connectup_logged_in', 'true');
     setAppState('MAIN_APP');
-    const targetView = selectedRole === UserRole.ADMIN ? 'admin' : 'home';
+    const canOpenAdmin = isAdminUser || (resolvedAccess.isStaff && resolvedAccess.permissions.length > 0);
+    const targetView = canOpenAdmin ? 'admin' : 'home';
     setCurrentView(targetView);
     localStorage.setItem('connectup_current_view', targetView === 'admin' ? 'home' : targetView);
   }, []);
@@ -1087,6 +1112,7 @@ const App = () => {
     clearSwipeDeckCache();
     setCurrentUserId(null);
     setVerifiedAdmin(false);
+    setAdminAccess(EMPTY_ADMIN_ACCESS);
     setIsRoleResolved(false);
     localStorage.removeItem('connectup_logged_in');
     localStorage.removeItem('connectup_cached_profile');
@@ -1656,8 +1682,9 @@ const App = () => {
     if (currentView === 'admin') {
       const userEmail = userProfile?.email?.toLowerCase() || '';
       const isAdmin = role === UserRole.ADMIN && verifiedAdmin;
+      const isStaffAllowed = adminAccess.isStaff && adminAccess.permissions.length > 0;
 
-      if (!isAdmin) {
+      if (!isAdmin && !isStaffAllowed) {
         return (
           <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-white dark:bg-zinc-950 text-center font-sans">
             <div className="w-16 h-16 bg-red-100 dark:bg-red-950/50 text-red-600 rounded-full flex items-center justify-center mb-4 border border-red-200 dark:border-red-900/50 shadow-inner">
@@ -1665,7 +1692,7 @@ const App = () => {
             </div>
             <h2 className="text-2xl font-black text-zinc-900 dark:text-white mb-2 tracking-tight">Access Restricted</h2>
             <p className="text-zinc-500 dark:text-zinc-400 max-w-md mb-6 text-sm font-medium leading-relaxed">
-              Account <strong>{userEmail || 'Your account'}</strong> does not have administrator privileges in the database.
+              Account <strong>{userEmail || 'Your account'}</strong> does not have administrator or staff privileges in the database.
             </p>
             <button 
               onClick={() => setCurrentView('home')} 
@@ -1677,9 +1704,12 @@ const App = () => {
         );
       }
 
+      const effectiveAccess: AdminAccessState = isAdmin ? FULL_ADMIN_ACCESS : adminAccess;
+
       return (
         <AdminDashboard 
           userProfile={userProfile} 
+          adminAccess={effectiveAccess}
           onNavigateHome={() => setCurrentView('home')} 
         />
       );

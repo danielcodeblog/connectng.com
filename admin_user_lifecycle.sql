@@ -493,4 +493,382 @@ REVOKE ALL ON FUNCTION public.admin_delete_user(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_delete_user(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_user(UUID) TO service_role;
 
+-- 11. Staff & Delegated Feature Access (RBAC)
+CREATE TABLE IF NOT EXISTS public.admin_staff (
+    user_id UUID PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT 'Staff Member',
+    permissions TEXT[] NOT NULL DEFAULT ARRAY['dashboards']::TEXT[],
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    notes TEXT,
+    assigned_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+ALTER TABLE public.admin_staff ENABLE ROW LEVEL SECURITY;
+
+-- Helper: true if caller is a full ADMIN OR an active staff member with required_perm
+CREATE OR REPLACE FUNCTION public.has_admin_permission(required_perm TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT public.is_caller_admin() OR EXISTS (
+        SELECT 1
+        FROM public.admin_staff s
+        WHERE s.user_id = auth.uid()
+          AND s.is_active = true
+          AND LOWER(BTRIM(COALESCE(required_perm, ''))) = ANY (s.permissions)
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.has_admin_permission(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.has_admin_permission(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.has_admin_permission(TEXT) TO service_role;
+
+-- Helper: returns the authenticated caller's own admin / staff access descriptor
+CREATE OR REPLACE FUNCTION public.get_my_admin_access()
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    caller_id UUID := auth.uid();
+    caller_is_admin BOOLEAN := false;
+    staff_row RECORD;
+BEGIN
+    IF caller_id IS NULL THEN
+        RETURN jsonb_build_object(
+            'is_admin', false,
+            'is_staff', false,
+            'staff_title', NULL,
+            'permissions', '[]'::jsonb
+        );
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE p.id = caller_id AND UPPER(COALESCE(p.role, '')) = 'ADMIN'
+    ) INTO caller_is_admin;
+
+    IF caller_is_admin THEN
+        RETURN jsonb_build_object(
+            'is_admin', true,
+            'is_staff', false,
+            'staff_title', 'Administrator',
+            'permissions', jsonb_build_array('dashboards','users','subscriptions','reports','townhall','blogs','staff','logs','settings')
+        );
+    END IF;
+
+    SELECT s.title, s.permissions, s.is_active
+    INTO staff_row
+    FROM public.admin_staff s
+    WHERE s.user_id = caller_id AND s.is_active = true;
+
+    IF FOUND THEN
+        RETURN jsonb_build_object(
+            'is_admin', false,
+            'is_staff', true,
+            'staff_title', COALESCE(NULLIF(BTRIM(staff_row.title), ''), 'Staff Member'),
+            'permissions', to_jsonb(COALESCE(staff_row.permissions, ARRAY[]::TEXT[]))
+        );
+    END IF;
+
+    RETURN jsonb_build_object(
+        'is_admin', false,
+        'is_staff', false,
+        'staff_title', NULL,
+        'permissions', '[]'::jsonb
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_admin_access() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_my_admin_access() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_my_admin_access() TO service_role;
+
+-- RLS policies on public.admin_staff
+DROP POLICY IF EXISTS "Users can view own staff access" ON public.admin_staff;
+CREATE POLICY "Users can view own staff access"
+ON public.admin_staff FOR SELECT
+TO authenticated
+USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Admins can manage all staff" ON public.admin_staff;
+CREATE POLICY "Admins can manage all staff"
+ON public.admin_staff FOR ALL
+TO authenticated
+USING (public.is_caller_admin())
+WITH CHECK (public.is_caller_admin());
+
+-- Extend read/write RLS for delegated staff permissions
+DROP POLICY IF EXISTS "Admins can view all transactions" ON public.subscription_transactions;
+CREATE POLICY "Admins can view all transactions"
+ON public.subscription_transactions FOR SELECT
+TO authenticated
+USING (public.has_admin_permission('subscriptions'));
+
+DROP POLICY IF EXISTS "Admins can view all reports" ON public.reports;
+CREATE POLICY "Admins can view all reports"
+ON public.reports FOR SELECT
+TO authenticated
+USING (public.has_admin_permission('reports'));
+
+DROP POLICY IF EXISTS "Admins can delete reports" ON public.reports;
+CREATE POLICY "Admins can delete reports"
+ON public.reports FOR DELETE
+TO authenticated
+USING (public.has_admin_permission('reports'));
+
+-- Allow staff with 'reports' permission to resolve reports
+CREATE OR REPLACE FUNCTION public.admin_resolve_report(
+    target_report_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF auth.role() <> 'service_role' THEN
+        IF auth.uid() IS NULL THEN
+            RAISE EXCEPTION 'Unauthorized: authentication required';
+        END IF;
+
+        IF NOT public.has_admin_permission('reports') THEN
+            RAISE EXCEPTION 'Forbidden: reports moderation permission required';
+        END IF;
+    END IF;
+
+    DELETE FROM public.reports WHERE id = target_report_id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'report_id', target_report_id
+    );
+END;
+$$;
+
+-- Allow staff with 'users' permission to deactivate/reactivate non-admin accounts
+CREATE OR REPLACE FUNCTION public.admin_set_user_active(
+    target_user_id UUID,
+    set_active BOOLEAN,
+    reason TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    target_role TEXT;
+    clean_reason TEXT;
+    now_ts TIMESTAMP WITH TIME ZONE := timezone('utc'::text, now());
+BEGIN
+    IF auth.role() <> 'service_role' THEN
+        IF auth.uid() IS NULL THEN
+            RAISE EXCEPTION 'Unauthorized: authentication required';
+        END IF;
+
+        IF NOT public.has_admin_permission('users') THEN
+            RAISE EXCEPTION 'Forbidden: user management permission required';
+        END IF;
+
+        IF auth.uid() = target_user_id AND set_active = false THEN
+            RAISE EXCEPTION 'Cannot deactivate your own account';
+        END IF;
+
+        SELECT UPPER(COALESCE(role, '')) INTO target_role
+        FROM public.profiles
+        WHERE id = target_user_id;
+
+        IF target_role = 'ADMIN' AND NOT public.is_caller_admin() THEN
+            RAISE EXCEPTION 'Forbidden: only full administrators can modify admin accounts';
+        END IF;
+    END IF;
+
+    IF set_active THEN
+        clean_reason := NULL;
+    ELSE
+        clean_reason := LEFT(COALESCE(NULLIF(BTRIM(reason), ''), 'Deactivated by staff'), 500);
+    END IF;
+
+    UPDATE public.profiles
+    SET
+        is_active = set_active,
+        deactivated_at = CASE WHEN set_active THEN NULL ELSE now_ts END,
+        deactivation_reason = clean_reason,
+        updated_at = now_ts
+    WHERE id = target_user_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'User profile not found';
+    END IF;
+
+    UPDATE public.pitches
+    SET
+        is_active = set_active,
+        updated_at = now_ts
+    WHERE user_id = target_user_id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'user_id', target_user_id,
+        'is_active', set_active,
+        'deactivated_at', CASE WHEN set_active THEN NULL ELSE now_ts END,
+        'deactivation_reason', clean_reason
+    );
+END;
+$$;
+
+-- Staff Management RPCs (strictly full ADMIN only)
+CREATE OR REPLACE FUNCTION public.admin_upsert_staff(
+    target_user_id UUID,
+    staff_title TEXT,
+    staff_permissions TEXT[],
+    staff_notes TEXT DEFAULT NULL,
+    staff_active BOOLEAN DEFAULT true
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    allowed_perms CONSTANT TEXT[] := ARRAY['dashboards','users','subscriptions','reports','townhall','blogs','logs','settings'];
+    clean_perms TEXT[];
+    clean_title TEXT := LEFT(COALESCE(NULLIF(BTRIM(staff_title), ''), 'Staff Member'), 80);
+    clean_notes TEXT := NULLIF(LEFT(BTRIM(COALESCE(staff_notes, '')), 500), '');
+    now_ts TIMESTAMP WITH TIME ZONE := timezone('utc'::text, now());
+BEGIN
+    IF auth.role() <> 'service_role' THEN
+        IF auth.uid() IS NULL THEN
+            RAISE EXCEPTION 'Unauthorized: authentication required';
+        END IF;
+
+        IF NOT public.is_caller_admin() THEN
+            RAISE EXCEPTION 'Forbidden: administrator privileges required to manage staff';
+        END IF;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = target_user_id) THEN
+        RAISE EXCEPTION 'Target user profile not found';
+    END IF;
+
+    SELECT COALESCE(ARRAY_AGG(DISTINCT LOWER(BTRIM(p))), ARRAY[]::TEXT[])
+    INTO clean_perms
+    FROM unnest(COALESCE(staff_permissions, ARRAY[]::TEXT[])) AS p
+    WHERE LOWER(BTRIM(p)) = ANY (allowed_perms);
+
+    IF array_length(clean_perms, 1) IS NULL THEN
+        RAISE EXCEPTION 'Select at least one valid feature permission for this staff member';
+    END IF;
+
+    INSERT INTO public.admin_staff (
+        user_id, title, permissions, is_active, notes, assigned_by, created_at, updated_at
+    ) VALUES (
+        target_user_id, clean_title, clean_perms, COALESCE(staff_active, true), clean_notes, auth.uid(), now_ts, now_ts
+    )
+    ON CONFLICT (user_id) DO UPDATE SET
+        title = EXCLUDED.title,
+        permissions = EXCLUDED.permissions,
+        is_active = EXCLUDED.is_active,
+        notes = EXCLUDED.notes,
+        assigned_by = EXCLUDED.assigned_by,
+        updated_at = now_ts;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'user_id', target_user_id,
+        'title', clean_title,
+        'permissions', to_jsonb(clean_perms),
+        'is_active', COALESCE(staff_active, true),
+        'notes', clean_notes,
+        'updated_at', now_ts
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_upsert_staff(UUID, TEXT, TEXT[], TEXT, BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_upsert_staff(UUID, TEXT, TEXT[], TEXT, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_upsert_staff(UUID, TEXT, TEXT[], TEXT, BOOLEAN) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_set_staff_active(
+    target_user_id UUID,
+    set_active BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    now_ts TIMESTAMP WITH TIME ZONE := timezone('utc'::text, now());
+BEGIN
+    IF auth.role() <> 'service_role' THEN
+        IF auth.uid() IS NULL THEN
+            RAISE EXCEPTION 'Unauthorized: authentication required';
+        END IF;
+
+        IF NOT public.is_caller_admin() THEN
+            RAISE EXCEPTION 'Forbidden: administrator privileges required to manage staff';
+        END IF;
+    END IF;
+
+    UPDATE public.admin_staff
+    SET is_active = set_active, updated_at = now_ts
+    WHERE user_id = target_user_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Staff record not found';
+    END IF;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'user_id', target_user_id,
+        'is_active', set_active
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_set_staff_active(UUID, BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_set_staff_active(UUID, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_set_staff_active(UUID, BOOLEAN) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_remove_staff(
+    target_user_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+    IF auth.role() <> 'service_role' THEN
+        IF auth.uid() IS NULL THEN
+            RAISE EXCEPTION 'Unauthorized: authentication required';
+        END IF;
+
+        IF NOT public.is_caller_admin() THEN
+            RAISE EXCEPTION 'Forbidden: administrator privileges required to manage staff';
+        END IF;
+    END IF;
+
+    DELETE FROM public.admin_staff WHERE user_id = target_user_id;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'user_id', target_user_id
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_remove_staff(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_remove_staff(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_remove_staff(UUID) TO service_role;
+
 NOTIFY pgrst, reload_schema;

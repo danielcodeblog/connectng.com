@@ -2,6 +2,12 @@ import { Startup, ChatSession, Message, UserRole, CommunityPost, CommunityCommen
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { EncryptionService } from './encryptionService';
 import { safeHttpUrl } from '../lib/urlSafety';
+import {
+  AdminAccessState,
+  EMPTY_ADMIN_ACCESS,
+  FULL_ADMIN_ACCESS,
+  sanitizeAdminPermissions,
+} from '../lib/adminPermissions';
 
 // Helper for UUIDs
 const generateUUID = () => {
@@ -327,6 +333,41 @@ export const StorageService = {
     } catch (e) { 
         handleSupabaseError(e, 'checkUserRole');
         return null; 
+    }
+  },
+
+  getAdminAccess: async (userId: string): Promise<AdminAccessState> => {
+    await StorageService.init();
+    if (_isMock || !userId) return EMPTY_ADMIN_ACCESS;
+    try {
+      const { data, error } = await supabase.rpc('get_my_admin_access');
+      if (!error && data && typeof data === 'object') {
+        const isAdmin = Boolean((data as any).is_admin);
+        if (isAdmin) return FULL_ADMIN_ACCESS;
+        const isStaff = Boolean((data as any).is_staff);
+        const permissions = sanitizeAdminPermissions((data as any).permissions);
+        if (isStaff && permissions.length > 0) {
+          return {
+            isAdmin: false,
+            isStaff: true,
+            staffTitle: typeof (data as any).staff_title === 'string' && (data as any).staff_title.trim()
+              ? (data as any).staff_title.trim()
+              : 'Staff Member',
+            permissions,
+          };
+        }
+        return EMPTY_ADMIN_ACCESS;
+      }
+
+      // Fallback when admin_staff migration hasn't been run yet: check profiles.role strictly
+      const dbRole = await StorageService.checkUserRole(userId);
+      if (dbRole === UserRole.ADMIN) {
+        return FULL_ADMIN_ACCESS;
+      }
+      return EMPTY_ADMIN_ACCESS;
+    } catch {
+      const dbRole = await StorageService.checkUserRole(userId);
+      return dbRole === UserRole.ADMIN ? FULL_ADMIN_ACCESS : EMPTY_ADMIN_ACCESS;
     }
   },
 

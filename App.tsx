@@ -1856,6 +1856,7 @@ const App = () => {
             onPostCreationStateChange={setIsCreatingPost}
             onMeetingModalStateChange={setIsMeetingModalOpen}
             onNavigateHome={() => setCurrentView('home')}
+            onNavigateToMessages={() => setCurrentView('messages')}
             onNavigateToSubscription={handleNavigateToSubscription}
         /> 
     );

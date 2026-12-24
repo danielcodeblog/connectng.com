@@ -51,8 +51,9 @@
     font-family: 'Sora', 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
   }
 
-  /* Scoped modern SaaS typography for the Admin Console */
-  .admin-console {
+  /* Scoped modern SaaS typography for the Admin & Founder Consoles */
+  .admin-console,
+  .founder-console {
     font-family: 'DM Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
     font-feature-settings: "cv02", "cv03", "cv04", "ss01";
     letter-spacing: -0.01em;
@@ -64,7 +65,13 @@
   .admin-console h3,
   .admin-console h4,
   .admin-console h5,
-  .admin-console h6 {
+  .admin-console h6,
+  .founder-console h1,
+  .founder-console h2,
+  .founder-console h3,
+  .founder-console h4,
+  .founder-console h5,
+  .founder-console h6 {
     font-family: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
     letter-spacing: -0.024em;
     font-weight: 600;
@@ -73,17 +80,23 @@
   .admin-console button,
   .admin-console input,
   .admin-console textarea,
-  .admin-console select {
+  .admin-console select,
+  .founder-console button,
+  .founder-console input,
+  .founder-console textarea,
+  .founder-console select {
     font-family: 'DM Sans', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
   }
 
-  .admin-console .font-mono {
+  .admin-console .font-mono,
+  .founder-console .font-mono {
     font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace !important;
     font-variant-numeric: tabular-nums lining-nums;
     letter-spacing: -0.01em;
   }
 
-  .admin-console .admin-num {
+  .admin-console .admin-num,
+  .founder-console .admin-num {
     font-family: 'Plus Jakarta Sans', 'DM Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
     font-variant-numeric: tabular-nums lining-nums !important;
     font-feature-settings: "tnum" 1, "lnum" 1, "cv05" 1;

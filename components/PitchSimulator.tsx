@@ -901,7 +901,7 @@ export const PitchSimulator: React.FC = () => {
   const recommendedWpm = Math.round((totalWords / Math.max(1, totalDuration)) * 60);
 
   return (
-    <div className="bg-white dark:bg-zinc-900 rounded-3xl p-4 sm:p-6 shadow-xs border border-zinc-200/70 dark:border-zinc-800 flex flex-col h-full transition-colors duration-200">
+    <div className="bg-white dark:bg-[#101013] rounded-2xl p-5 sm:p-6 border border-zinc-200/80 dark:border-zinc-800/80 flex flex-col h-full transition-colors duration-200">
       {/* Studio Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5 pb-3.5 border-b border-zinc-100 dark:border-zinc-800">
         <div className="flex items-center gap-3">

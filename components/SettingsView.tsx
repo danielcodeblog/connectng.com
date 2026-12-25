@@ -58,6 +58,7 @@ interface SettingsViewProps {
   onBannerChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemoveBanner?: () => void;
   isUploadingBanner?: boolean;
+  bannerError?: string | null;
   onUpdatePassword: (e: React.FormEvent) => void;
   passwordState: {
     new: string;
@@ -220,6 +221,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onBannerChange,
   onRemoveBanner,
   isUploadingBanner = false,
+  bannerError = null,
   onUpdatePassword,
   passwordState,
   notificationState,
@@ -256,6 +258,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
   const [activeThemeLocal, setActiveThemeLocal] = useState<'light' | 'dark'>(theme || 'light');
   const [isPlayingChime, setIsPlayingChime] = useState(false);
 
@@ -364,12 +367,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     userProfile?.avatarUrl ||
     '';
 
-  const bannerSrc = safeMediaUrl(
-    localProfile?.bannerUrl ||
-      localProfile?.banner_url ||
-      userProfile?.bannerUrl ||
-      ''
-  );
+  const rawBannerCandidate =
+    localProfile?.bannerUrl !== undefined
+      ? localProfile.bannerUrl
+      : localProfile?.banner_url !== undefined
+        ? localProfile.banner_url
+        : userProfile?.bannerUrl || '';
+  const sanitizedBanner = safeMediaUrl(rawBannerCandidate);
+  const bannerSrc =
+    sanitizedBanner && !sanitizedBanner.toLowerCase().startsWith('blob:')
+      ? sanitizedBanner
+      : null;
+  const hasVisibleBanner = Boolean(bannerSrc && failedBannerSrc !== bannerSrc);
+  const bannerDidFail = Boolean(bannerSrc && failedBannerSrc === bannerSrc);
 
   const profileChecklist = useMemo(
     () => [
@@ -623,16 +633,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     id="banner-upload"
                     className="hidden"
                     accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={onBannerChange}
+                    onChange={(e) => {
+                      setFailedBannerSrc(null);
+                      onBannerChange?.(e);
+                    }}
                   />
                   <div className="relative h-28 sm:h-36 w-full bg-gradient-to-r from-amber-500/20 via-zinc-900/10 to-amber-500/30 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 border-b border-zinc-200/60 dark:border-zinc-800/70 overflow-hidden">
-                    {bannerSrc ? (
+                    {hasVisibleBanner ? (
                       <>
                         <img
-                          src={bannerSrc}
+                          src={bannerSrc || undefined}
                           alt="Profile cover banner"
                           referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover"
+                          decoding="async"
+                          onLoad={() => setFailedBannerSrc(null)}
+                          onError={() => {
+                            if (bannerSrc) setFailedBannerSrc(bannerSrc);
+                          }}
+                          className="absolute inset-0 block w-full h-full object-cover object-center"
                         />
                         <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/10 to-black/35 pointer-events-none" />
                       </>
@@ -643,11 +661,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       />
                     )}
 
+                    {(bannerError || bannerDidFail) && (
+                      <div className="absolute bottom-2.5 left-3 z-10 max-w-[65%] rounded-lg bg-black/70 text-amber-200 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium">
+                        {bannerError || 'Banner failed to load. Please upload a new image.'}
+                      </div>
+                    )}
+
                     <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
                       {bannerSrc && onRemoveBanner && (
                         <button
                           type="button"
-                          onClick={onRemoveBanner}
+                          onClick={() => {
+                            setFailedBannerSrc(null);
+                            onRemoveBanner();
+                          }}
                           disabled={isUploadingBanner}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/55 hover:bg-black/75 text-white border border-white/15 backdrop-blur-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
                         >
@@ -666,7 +693,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         ) : (
                           <ImageIcon size={12} className="text-[#EAB308]" />
                         )}
-                        <span>{isUploadingBanner ? 'Uploading...' : bannerSrc ? 'Change banner' : 'Add banner'}</span>
+                        <span>{isUploadingBanner ? 'Uploading...' : hasVisibleBanner ? 'Change banner' : 'Add banner'}</span>
                       </button>
                     </div>
                   </div>

@@ -27,6 +27,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ userId, onClos
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isScamModalOpen, setIsScamModalOpen] = useState(false);
+  const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
@@ -131,7 +132,9 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ userId, onClos
   }
 
   const isOwnProfile = currentUserId === (userId === 'me' ? currentUserId : userId);
-  const bannerSrc = safeMediaUrl(profile?.bannerUrl);
+  const rawBanner = safeMediaUrl(profile?.bannerUrl);
+  const bannerSrc = rawBanner && !rawBanner.toLowerCase().startsWith('blob:') ? rawBanner : null;
+  const showBanner = Boolean(bannerSrc && failedBannerSrc !== bannerSrc);
 
   return (
     <div 
@@ -152,13 +155,18 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ userId, onClos
       >
         {/* Cover Header Banner */}
         <div className="relative h-32 sm:h-40 bg-gradient-to-r from-amber-500/20 via-zinc-900/10 to-amber-500/30 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 shrink-0 overflow-hidden">
-          {bannerSrc ? (
+          {showBanner ? (
             <div className="absolute inset-0">
               <img
-                src={bannerSrc}
+                src={bannerSrc || undefined}
                 alt={`${profile.name || 'Member'} cover banner`}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                decoding="async"
+                onLoad={() => setFailedBannerSrc(null)}
+                onError={() => {
+                  if (bannerSrc) setFailedBannerSrc(bannerSrc);
+                }}
+                className="block w-full h-full object-cover object-center"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/30 pointer-events-none" />
             </div>

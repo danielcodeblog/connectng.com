@@ -166,11 +166,24 @@ const MOCK_PROFILE = {
     plan: 'free'
 };
 
+const sanitizePersistentBannerUrl = (raw?: unknown): string => {
+    const clean = safeMediaUrl(raw);
+    if (!clean) return '';
+    // Ephemeral blob: URLs break after page reload and cannot be viewed by other users
+    if (clean.toLowerCase().startsWith('blob:')) return '';
+    return clean;
+};
+
 const readCachedBannerUrl = (uid?: string | null): string => {
     try {
         if (typeof window === 'undefined' || !uid) return '';
-        const raw = localStorage.getItem(`connectup_profile_banner_${uid}`) || '';
-        return safeMediaUrl(raw) || '';
+        const key = `connectup_profile_banner_${uid}`;
+        const raw = localStorage.getItem(key) || '';
+        const clean = sanitizePersistentBannerUrl(raw);
+        if (raw && !clean) {
+            localStorage.removeItem(key);
+        }
+        return clean;
     } catch {
         return '';
     }
@@ -179,13 +192,129 @@ const readCachedBannerUrl = (uid?: string | null): string => {
 const writeCachedBannerUrl = (uid: string, url: string) => {
     try {
         if (typeof window === 'undefined' || !uid) return;
-        const clean = url ? (safeMediaUrl(url) || '') : '';
+        const clean = url ? sanitizePersistentBannerUrl(url) : '';
         if (clean) {
             localStorage.setItem(`connectup_profile_banner_${uid}`, clean);
         } else {
             localStorage.removeItem(`connectup_profile_banner_${uid}`);
         }
     } catch {}
+};
+
+const resolveBannerFromRow = (rawBanner: unknown, uid: string): string => {
+    const rawStr = typeof rawBanner === 'string' ? rawBanner.trim() : '';
+    const persistent = sanitizePersistentBannerUrl(rawStr);
+    if (persistent) return persistent;
+    if (
+        rawStr &&
+        !rawStr.toLowerCase().startsWith('blob:') &&
+        !rawStr.toLowerCase().startsWith('data:') &&
+        !/^[a-z][a-z0-9+.-]*:/i.test(rawStr)
+    ) {
+        try {
+            const { data } = supabase.storage.from('images').getPublicUrl(rawStr);
+            const publicUrl = sanitizePersistentBannerUrl(data?.publicUrl);
+            if (publicUrl) return publicUrl;
+        } catch {}
+    }
+    return readCachedBannerUrl(uid) || '';
+};
+
+const normalizeImageUploadMeta = (file: File): { mime: string; ext: string } | null => {
+    const rawExt = (file.name.split('.').pop() || '').toLowerCase();
+    const rawType = (file.type || '').toLowerCase();
+
+    if (rawType === 'image/svg+xml' || rawExt === 'svg' || rawExt === 'svgz') {
+        return null;
+    }
+
+    const mimeByExt: Record<string, string> = {
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        jfif: 'image/jpeg',
+        png: 'image/png',
+        webp: 'image/webp',
+        gif: 'image/gif'
+    };
+    const extByMime: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/jpg': 'jpg',
+        'image/pjpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+        'image/gif': 'gif'
+    };
+
+    const mime = extByMime[rawType] ? (rawType === 'image/jpg' || rawType === 'image/pjpeg' ? 'image/jpeg' : rawType) : mimeByExt[rawExt];
+    if (!mime) return null;
+    const ext = mimeByExt[rawExt] ? (rawExt === 'jfif' ? 'jpg' : rawExt) : extByMime[mime];
+    if (!ext) return null;
+    return { mime, ext };
+};
+
+const compressBannerToDataUrl = async (file: File): Promise<string | null> => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+
+    // For animated GIFs under 1.2MB, preserve raw base64 directly
+    if (file.type === 'image/gif' && file.size <= 1.2 * 1024 * 1024) {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const res = typeof reader.result === 'string' ? reader.result : '';
+                resolve(sanitizePersistentBannerUrl(res) || null);
+            };
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+        });
+    }
+
+    return new Promise((resolve) => {
+        const objectUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const maxWidth = 1440;
+                const maxHeight = 640;
+                const scale = Math.min(1, maxWidth / Math.max(1, img.width), maxHeight / Math.max(1, img.height));
+                const width = Math.max(1, Math.round(img.width * scale));
+                const height = Math.max(1, Math.round(img.height * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    resolve(null);
+                    return;
+                }
+                ctx.drawImage(img, 0, 0, width, height);
+                let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+                if (dataUrl.length > 700_000) {
+                    dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+                }
+                if (dataUrl.length > 900_000) {
+                    const smallCanvas = document.createElement('canvas');
+                    const smallScale = 0.7;
+                    smallCanvas.width = Math.max(1, Math.round(width * smallScale));
+                    smallCanvas.height = Math.max(1, Math.round(height * smallScale));
+                    const sctx = smallCanvas.getContext('2d');
+                    if (sctx) {
+                        sctx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+                        dataUrl = smallCanvas.toDataURL('image/jpeg', 0.62);
+                    }
+                }
+                resolve(sanitizePersistentBannerUrl(dataUrl) || null);
+            } catch {
+                resolve(null);
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve(null);
+        };
+        img.src = objectUrl;
+    });
 };
 
 const MOCK_STARTUPS: Startup[] = [];
@@ -429,7 +558,7 @@ export const StorageService = {
             title: data.title,
             age: resolvedAge,
             avatarUrl: data.avatar_url,
-            bannerUrl: safeMediaUrl(data.banner_url) || readCachedBannerUrl(uid) || '',
+            bannerUrl: resolveBannerFromRow(data.banner_url, uid),
             location: data.location,
             email: data.email,
             role: (data.role as string)?.toUpperCase() as UserRole,
@@ -466,7 +595,7 @@ export const StorageService = {
     if (_isMock) {
       const nextUpdates: Record<string, any> = { ...updates };
       if (updates.bannerUrl !== undefined) {
-        nextUpdates.bannerUrl = updates.bannerUrl ? (safeMediaUrl(updates.bannerUrl) || '') : '';
+        nextUpdates.bannerUrl = updates.bannerUrl ? sanitizePersistentBannerUrl(updates.bannerUrl) : '';
       }
       Object.assign(MOCK_PROFILE, nextUpdates);
       return;
@@ -481,7 +610,7 @@ export const StorageService = {
         if (updates.age !== undefined) dbUpdates.age = updates.age;
         if (updates.avatarUrl) dbUpdates.avatar_url = updates.avatarUrl;
         if (updates.bannerUrl !== undefined) {
-            const cleanBanner = updates.bannerUrl ? (safeMediaUrl(updates.bannerUrl) || '') : '';
+            const cleanBanner = updates.bannerUrl ? sanitizePersistentBannerUrl(updates.bannerUrl) : '';
             writeCachedBannerUrl(user.id, cleanBanner);
             dbUpdates.banner_url = cleanBanner || null;
         }
@@ -767,12 +896,29 @@ export const StorageService = {
   },
 
   uploadProfileBanner: async (file: File): Promise<string | null> => {
-    if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+    const meta = normalizeImageUploadMeta(file);
+    if (!meta) {
+      console.warn('Blocked unsupported banner image format:', file?.type, file?.name);
       return null;
     }
-    const primaryUrl = await StorageService.uploadFile(file, 'images');
-    if (primaryUrl) return primaryUrl;
-    return StorageService.uploadFile(file, 'avatars');
+    if (file.size > 10 * 1024 * 1024) {
+      console.warn('Banner file exceeds 10MB limit:', file.size);
+      return null;
+    }
+
+    await StorageService.init();
+
+    // Try persistent Supabase Storage buckets first (when configured & authenticated)
+    if (!_isMock) {
+      const normalizedFile = new File([file], `banner-${Date.now()}.${meta.ext}`, { type: meta.mime });
+      const primaryUrl = await StorageService.uploadFile(normalizedFile, 'images');
+      if (primaryUrl && sanitizePersistentBannerUrl(primaryUrl)) return primaryUrl;
+      const avatarBucketUrl = await StorageService.uploadFile(normalizedFile, 'avatars');
+      if (avatarBucketUrl && sanitizePersistentBannerUrl(avatarBucketUrl)) return avatarBucketUrl;
+    }
+
+    // Persistent compressed raster data-URL fallback (survives reloads, never a dead blob: URL)
+    return compressBannerToDataUrl(file);
   },
 
   uploadFile: async (file: File, bucket: string = 'images'): Promise<string | null> => {
@@ -785,13 +931,21 @@ export const StorageService = {
 
     // Enforce safe media MIME types and extensions (explicitly exclude SVG/HTML/JS active content)
     const allowedMimes = [
-      'image/jpeg', 'image/png', 'image/webp', 'image/gif',
+      'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/gif',
       'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/mp4', 'audio/wav',
       'application/pdf'
     ];
-    const allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'webm', 'ogg', 'mp3', 'm4a', 'wav', 'pdf'];
+    const allowedExts = ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif', 'webm', 'ogg', 'mp3', 'm4a', 'wav', 'pdf'];
     const rawExt = (file.name.split('.').pop() || '').toLowerCase();
-    if (!allowedMimes.includes(file.type) || !allowedExts.includes(rawExt)) {
+    const imageMeta = file.type?.startsWith('image/') || ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif'].includes(rawExt)
+      ? normalizeImageUploadMeta(file)
+      : null;
+
+    if (imageMeta === null && (file.type === 'image/svg+xml' || rawExt === 'svg' || rawExt === 'svgz')) {
+        console.warn("Blocked SVG upload:", file.type, rawExt);
+        return null;
+    }
+    if (!imageMeta && (!allowedMimes.includes(file.type) || !allowedExts.includes(rawExt))) {
         console.warn("Blocked disallowed file upload type:", file.type, rawExt);
         return null;
     }
@@ -802,8 +956,11 @@ export const StorageService = {
 
     if (_isMock) return URL.createObjectURL(file);
     try {
-        let fileToUpload = file;
-        if (file.type.startsWith('image/') && file.type !== 'image/gif') {
+        let fileToUpload: File | Blob = file;
+        let finalContentType = imageMeta ? imageMeta.mime : file.type;
+        let finalExt = imageMeta ? imageMeta.ext : rawExt;
+
+        if (imageMeta && imageMeta.mime !== 'image/gif') {
             try {
                 const imageCompression = (await import('browser-image-compression')).default;
                 const options = {
@@ -811,7 +968,12 @@ export const StorageService = {
                     maxWidthOrHeight: 1920,
                     useWebWorker: true
                 };
-                fileToUpload = await imageCompression(file, options);
+                const compressed = await imageCompression(file, options);
+                fileToUpload = compressed;
+                if (compressed.type && ['image/jpeg', 'image/png', 'image/webp'].includes(compressed.type)) {
+                    finalContentType = compressed.type;
+                    finalExt = compressed.type === 'image/jpeg' ? 'jpg' : compressed.type.split('/')[1];
+                }
             } catch (e) {
                 console.error("Image compression failed:", e);
             }
@@ -819,12 +981,13 @@ export const StorageService = {
 
         const user = await getAuthenticatedUser();
         if (!user) return null;
-        // Store under `${user.id}/...` so storage RLS folder-ownership policies (`storage.foldername(name)[1]`) match
-        const fileName = `${Date.now()}.${rawExt}`;
+        // Store unique path under `${user.id}/...` so INSERT RLS matches without requiring UPDATE policy
+        const uniqueSuffix = Math.random().toString(36).slice(2, 8);
+        const fileName = `${Date.now()}-${uniqueSuffix}.${finalExt}`;
         const filePath = `${user.id}/${fileName}`;
         const { error: uploadError } = await supabase.storage.from(bucket).upload(filePath, fileToUpload, {
-            upsert: true,
-            contentType: fileToUpload.type || file.type
+            upsert: false,
+            contentType: finalContentType
         });
         if (uploadError) {
             console.error(`Upload error in ${bucket}:`, uploadError);

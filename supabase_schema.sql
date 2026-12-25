@@ -34,6 +34,8 @@ DROP POLICY IF EXISTS "Public Access Images" ON storage.objects;
 CREATE POLICY "Public Access Images" ON storage.objects FOR SELECT USING (bucket_id = 'images');
 DROP POLICY IF EXISTS "Authenticated Upload Images" ON storage.objects;
 CREATE POLICY "Authenticated Upload Images" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'images' AND auth.role() = 'authenticated' AND (storage.foldername(name))[1] = auth.uid()::text);
+DROP POLICY IF EXISTS "Owner Update Images" ON storage.objects;
+CREATE POLICY "Owner Update Images" ON storage.objects FOR UPDATE USING (bucket_id = 'images' AND auth.uid() = (storage.foldername(name))[1]::uuid);
 DROP POLICY IF EXISTS "Owner Delete Images" ON storage.objects;
 CREATE POLICY "Owner Delete Images" ON storage.objects FOR DELETE USING (bucket_id = 'images' AND auth.uid() = (storage.foldername(name))[1]::uuid);
 

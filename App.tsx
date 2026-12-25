@@ -598,7 +598,11 @@ const App = () => {
     try {
       const cached = localStorage.getItem('connectup_cached_profile');
       if (cached) {
-        return JSON.parse(cached);
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed.bannerUrl === 'string' && parsed.bannerUrl.toLowerCase().startsWith('blob:')) {
+          parsed.bannerUrl = '';
+        }
+        return parsed;
       }
     } catch (e) {}
     return {
@@ -617,6 +621,7 @@ const App = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Synchronize non-privileged role to localStorage (never cache ADMIN privilege)
@@ -631,7 +636,9 @@ const App = () => {
   // Synchronize userProfile to localStorage
   useEffect(() => {
     if (userProfile && (userProfile.name || userProfile.email)) {
-      localStorage.setItem('connectup_cached_profile', JSON.stringify(userProfile));
+      try {
+        localStorage.setItem('connectup_cached_profile', JSON.stringify(userProfile));
+      } catch {}
     }
   }, [userProfile]);
 
@@ -1333,13 +1340,34 @@ const App = () => {
   const handleBannerChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setBannerError(null);
+    if (file.type === 'image/svg+xml' || /\.svgz?$/i.test(file.name)) {
+      setBannerError('SVG files are not supported. Please choose a PNG, JPG, WEBP, or GIF image.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setBannerError('Banner image must be 10 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
     setIsUploadingBanner(true);
     try {
       const url = await StorageService.uploadProfileBanner(file);
       if (url) {
-        setUserProfile(prev => ({ ...prev, bannerUrl: url }));
+        setUserProfile(prev => {
+          const next = { ...prev, bannerUrl: url };
+          try {
+            localStorage.setItem('connectup_cached_profile', JSON.stringify(next));
+          } catch {}
+          return next;
+        });
         await StorageService.updateUserProfile({ bannerUrl: url });
+      } else {
+        setBannerError('Could not process that image. Please try a PNG, JPG, or WEBP file.');
       }
+    } catch {
+      setBannerError('Failed to upload banner. Please try again.');
     } finally {
       setIsUploadingBanner(false);
       e.target.value = '';
@@ -1347,7 +1375,14 @@ const App = () => {
   }, []);
 
   const handleRemoveBanner = useCallback(async () => {
-    setUserProfile(prev => ({ ...prev, bannerUrl: '' }));
+    setBannerError(null);
+    setUserProfile(prev => {
+      const next = { ...prev, bannerUrl: '' };
+      try {
+        localStorage.setItem('connectup_cached_profile', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
     await StorageService.updateUserProfile({ bannerUrl: '' });
   }, []);
 
@@ -1761,6 +1796,7 @@ const App = () => {
           onBannerChange={handleBannerChange}
           onRemoveBanner={handleRemoveBanner}
           isUploadingBanner={isUploadingBanner}
+          bannerError={bannerError}
           onUpdatePassword={handleUpdatePassword}
           theme={theme}
           onToggleTheme={toggleTheme}

@@ -26,6 +26,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   const [formData, setFormData] = useState({ name: '', email: '', message: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isScrolled, setIsScrolled] = useState(false);
 
@@ -81,14 +82,41 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     }, 2200);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.message) return;
+    const name = formData.name.trim();
+    const email = formData.email.trim();
+    const message = formData.message.trim();
+    if (!name || !email || !message || isSubmitting) return;
+
+    setSubmitError(null);
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, message }),
+      });
+
+      let data: any = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+
+      if (!response.ok) {
+        throw new Error(data?.error || 'Could not send your message right now. Please try again.');
+      }
+
+      setFormData({ name, email, message });
       setIsSubmitted(true);
-    }, 700);
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Could not send your message right now. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const emailAddress = 'support@connectupp.com';
@@ -224,11 +252,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                       Message Sent Successfully
                     </h3>
                     <p className="text-zinc-600 text-sm max-w-sm leading-relaxed">
-                      Thank you, <span className="text-zinc-900 font-semibold">{formData.name}</span>. Our desk team has received your inquiry and will follow up at <span className="text-zinc-800 font-mono font-medium">{formData.email}</span> within 24 hours.
+                      Thank you, <span className="text-zinc-900 font-semibold">{formData.name}</span>. Your message has been sent to <span className="text-zinc-900 font-mono font-medium">{emailAddress}</span>, and our team will follow up at <span className="text-zinc-800 font-mono font-medium">{formData.email}</span> within 24 hours.
                     </p>
                     <button
                       onClick={() => {
                         setIsSubmitted(false);
+                        setSubmitError(null);
                         setFormData({ name: '', email: '', message: '' });
                       }}
                       className="mt-6 px-6 py-2.5 rounded-xl bg-zinc-200 hover:bg-zinc-300 text-zinc-900 text-xs font-semibold uppercase tracking-wider transition-colors cursor-pointer"
@@ -250,8 +279,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                       <input 
                         type="text"
                         required
+                        maxLength={120}
                         value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        onChange={(e) => {
+                          if (submitError) setSubmitError(null);
+                          setFormData({ ...formData, name: e.target.value });
+                        }}
                         placeholder="Name"
                         className="w-full rounded-2xl bg-white hover:bg-white border border-zinc-200 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-900/5 px-5 py-4 text-sm text-zinc-900 placeholder-zinc-400 outline-none transition-all duration-200 shadow-xs"
                       />
@@ -262,8 +295,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                       <input 
                         type="email"
                         required
+                        maxLength={254}
                         value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        onChange={(e) => {
+                          if (submitError) setSubmitError(null);
+                          setFormData({ ...formData, email: e.target.value });
+                        }}
                         placeholder="Email"
                         className="w-full rounded-2xl bg-white hover:bg-white border border-zinc-200 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-900/5 px-5 py-4 text-sm text-zinc-900 placeholder-zinc-400 outline-none transition-all duration-200 shadow-xs"
                       />
@@ -274,12 +311,32 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                       <textarea 
                         required
                         rows={6}
+                        maxLength={4000}
                         value={formData.message}
-                        onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                        onChange={(e) => {
+                          if (submitError) setSubmitError(null);
+                          setFormData({ ...formData, message: e.target.value });
+                        }}
                         placeholder="Message"
                         className="w-full rounded-2xl bg-white hover:bg-white border border-zinc-200 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-900/5 px-5 py-4 text-sm text-zinc-900 placeholder-zinc-400 outline-none transition-all duration-200 resize-none min-h-[170px] shadow-xs"
                       />
                     </div>
+
+                    {submitError ? (
+                      <div
+                        role="alert"
+                        className="rounded-xl bg-red-50 border border-red-200 px-4 py-3 text-xs sm:text-sm text-red-700 leading-relaxed"
+                      >
+                        <p>{submitError}</p>
+                        <p className="mt-1 text-xs text-red-600">
+                          You can also email us directly at{' '}
+                          <a href={`mailto:${emailAddress}`} className="underline font-medium">
+                            {emailAddress}
+                          </a>
+                          .
+                        </p>
+                      </div>
+                    ) : null}
 
                     {/* Submit Button */}
                     <div className="pt-2">

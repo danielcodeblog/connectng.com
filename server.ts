@@ -274,6 +274,12 @@ const sendEmailLimiter = limitRate('email', {
   message: 'Email dispatch rate limit reached. Limit is 10 emails per hour.'
 });
 
+const contactLimiter = limitRate('contact', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5,
+  message: 'Too many contact requests sent. Please wait a few minutes and try again.'
+});
+
 const paymentVerificationLimiter = limitRate('payment', {
   windowMs: 5 * 60 * 1000, // 5 minutes
   max: 8, // Protect verification endpoint against payment spam/brute forcing
@@ -1303,7 +1309,7 @@ async function startServer() {
     })();
   };
 
-  const sendViaSmtp = async (opts: { to: string; subject: string; text: string; html: string }) => {
+  const sendViaSmtp = async (opts: { to: string; subject: string; text: string; html: string; replyTo?: string }) => {
     const cfg = resolveSmtpConfig();
 
     if (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassword) {
@@ -1319,6 +1325,7 @@ async function startServer() {
         await transporter.sendMail({
           from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
           to: opts.to,
+          ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
           subject: opts.subject,
           text: opts.text,
           html: opts.html,
@@ -1550,6 +1557,77 @@ async function startServer() {
         error?.message || error
       );
       const formatted = formatSmtpDeliveryError(error, 'Failed to send email due to delivery error');
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Public Contact Form endpoint: delivers validated inquiries directly to support@connectupp.com
+  app.post('/api/contact', contactLimiter, async (req, res) => {
+    try {
+      const SUPPORT_EMAIL = 'support@connectupp.com';
+      const sanitizeSingleLine = (v: unknown, maxLen: number) =>
+        String(v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen);
+
+      const cleanName = sanitizeSingleLine(req.body?.name, 120);
+      const cleanEmail = sanitizeSingleLine(req.body?.email, 254).toLowerCase();
+      const rawMessage = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      const cleanMessage = rawMessage.slice(0, 4000);
+
+      const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
+
+      if (!cleanName) {
+        return res.status(400).json({ error: 'Please enter your name.' });
+      }
+      if (!cleanEmail || !emailRegex.test(cleanEmail) || /[\r\n]/.test(cleanEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      if (!cleanMessage) {
+        return res.status(400).json({ error: 'Please enter a message.' });
+      }
+
+      const subject = `ConnectUp Contact Inquiry from ${cleanName}`.slice(0, 150);
+      const text = [
+        'New Contact Inquiry on ConnectUp',
+        '',
+        `Name: ${cleanName}`,
+        `Email: ${cleanEmail}`,
+        '',
+        'Message:',
+        cleanMessage,
+      ].join('\n');
+
+      const safeMessageHtml = escapeHtml(cleanMessage).replace(/\r?\n/g, '<br />');
+      const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 28px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7; border-radius: 12px;">
+        <div style="margin-bottom: 20px;">
+          <span style="font-size: 20px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
+        </div>
+        <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 700; color: #09090b;">New Contact Page Inquiry</h2>
+        <div style="background: #fafafa; border: 1px solid #e4e4e7; border-radius: 10px; padding: 16px; margin-bottom: 20px;">
+          <p style="margin: 0 0 8px 0; font-size: 14px;"><strong>Name:</strong> ${escapeHtml(cleanName)}</p>
+          <p style="margin: 0; font-size: 14px;"><strong>Reply-To Email:</strong> <a href="mailto:${escapeHtml(cleanEmail)}" style="color: #18181b;">${escapeHtml(cleanEmail)}</a></p>
+        </div>
+        <div style="font-size: 14px; line-height: 1.65; color: #27272a; padding: 16px; background: #FFFCF0; border: 1px solid #FFF2C2; border-radius: 10px;">
+          ${safeMessageHtml}
+        </div>
+        <p style="margin: 20px 0 0 0; font-size: 12px; color: #71717a;">Delivered via ConnectUp Contact Form to ${SUPPORT_EMAIL}</p>
+      </div>`;
+
+      await sendViaSmtp({
+        to: SUPPORT_EMAIL,
+        replyTo: cleanEmail,
+        subject,
+        text,
+        html,
+      });
+
+      return res.status(200).json({ success: true });
+    } catch (error: any) {
+      const meta = error?.smtpMeta || {};
+      console.warn(
+        `[Contact] SMTP delivery issue (${meta.host || 'smtp.gmail.com'}:${meta.port || 465}, ${meta.userSource || 'SMTP_USER'}+${meta.passSource || 'SMTP_PASS'}):`,
+        error?.message || error
+      );
+      const formatted = formatSmtpDeliveryError(error, 'Failed to send your message. Please try again shortly.');
       return res.status(formatted.status).json({ error: formatted.message });
     }
   });

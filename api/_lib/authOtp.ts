@@ -515,6 +515,7 @@ export const sendSmtpEmail = async (opts: {
   subject: string;
   text: string;
   html: string;
+  replyTo?: string;
 }) => {
   const cfg = resolveSmtpConfig();
   if (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassword) {
@@ -552,6 +553,7 @@ export const sendSmtpEmail = async (opts: {
       await transporter.sendMail({
         from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
         to: opts.to,
+        ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
         subject: opts.subject,
         text: opts.text,
         html: opts.html,

@@ -61,7 +61,7 @@ interface SealedPayload {
 
 interface PendingAuthChallenge {
   challengeId: string;
-  mode: 'signin' | 'signup';
+  mode: 'signin' | 'signup' | 'reset_password';
   email: string;
   codeHash: Buffer;
   expiresAt: number;
@@ -128,7 +128,7 @@ function verifyAuthOtp(challengeId: string, candidateCode: string, expectedHash:
 
 interface StatelessAuthTokenPayload {
   challengeId: string;
-  mode: 'signin' | 'signup';
+  mode: 'signin' | 'signup' | 'reset_password';
   email: string;
   codeHashBase64: string;
   expiresAt: number;
@@ -156,7 +156,7 @@ function unsealStatelessChallengeToken(token: unknown): PendingAuthChallenge | n
       !parsed ||
       typeof parsed !== 'object' ||
       typeof parsed.challengeId !== 'string' ||
-      (parsed.mode !== 'signin' && parsed.mode !== 'signup') ||
+      (parsed.mode !== 'signin' && parsed.mode !== 'signup' && parsed.mode !== 'reset_password') ||
       typeof parsed.email !== 'string' ||
       typeof parsed.codeHashBase64 !== 'string' ||
       typeof parsed.expiresAt !== 'number'
@@ -2215,17 +2215,29 @@ async function startServer() {
     }
   });
 
-  // Shared helper for sending branded Gmail SMTP auth OTP verification emails
-  const sendAuthCodeEmail = async (targetEmail: string, code: string, mode: 'signin' | 'signup') => {
-    const actionLabel = mode === 'signup' ? 'complete your registration' : 'sign in to your account';
-    const subject = 'Your ConnectUp Verification Code';
-    const text = `Your ConnectUp verification code is: ${code}\n\nEnter this 6-digit code to ${actionLabel}. It expires in 10 minutes.\n\nIf you did not request this code, you can safely ignore this email.`;
+  // Shared helper for sending branded Gmail SMTP auth OTP verification emails (code only, never URL links)
+  const sendAuthCodeEmail = async (
+    targetEmail: string,
+    code: string,
+    mode: 'signin' | 'signup' | 'reset_password'
+  ) => {
+    const isReset = mode === 'reset_password';
+    const actionLabel = isReset
+      ? 'reset your password'
+      : mode === 'signup'
+      ? 'complete your registration'
+      : 'sign in to your account';
+    const subject = isReset
+      ? 'Your ConnectUp Password Reset Code'
+      : 'Your ConnectUp Verification Code';
+    const heading = isReset ? 'Password Reset Code' : 'Verification Code';
+    const text = `Your ConnectUp ${isReset ? 'password reset' : 'verification'} code is: ${code}\n\nEnter this 6-digit code in the app to ${actionLabel}. It expires in 10 minutes.\n\nIf you did not request this code, you can safely ignore this email.`;
     const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
       <div style="margin-bottom: 24px;">
         <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
       </div>
-      <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">Verification Code</h2>
-      <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Enter the 6-digit code below to ${escapeHtml(actionLabel)}:</p>
+      <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">${escapeHtml(heading)}</h2>
+      <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Enter the 6-digit code below in the ConnectUp app to ${escapeHtml(actionLabel)}:</p>
       <div style="background: #fefce8; border: 1px solid #fde047; padding: 20px; text-align: center; margin-bottom: 24px;">
         <span style="font-family: 'Courier New', monospace; font-size: 32px; font-weight: 800; letter-spacing: 0.28em; color: #18181b;">${escapeHtml(code)}</span>
       </div>
@@ -2501,7 +2513,10 @@ async function startServer() {
         userId: challenge.userId,
       });
 
-      await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+      // Avoid sending email on dummy anti-enumeration reset challenges (no matching userId)
+      if (challenge.mode !== 'reset_password' || challenge.userId) {
+        await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+      }
       challenge.deliveryStatus = 'sent';
 
       return res.json({
@@ -2544,6 +2559,10 @@ async function startServer() {
       if (!challenge || now > challenge.expiresAt) {
         pendingAuthChallenges.delete(challengeId);
         return res.status(400).json({ error: 'Verification code expired or invalid. Please request a new code.' });
+      }
+
+      if (challenge.mode === 'reset_password') {
+        return res.status(400).json({ error: 'Use the password reset form to verify your reset code.' });
       }
 
       if (challenge.attempts >= 5) {
@@ -2791,10 +2810,10 @@ async function startServer() {
     }
   });
 
-  // Fallback password reset email delivery via server admin recovery link + SMTP
+  // Password Reset Step 1: Send a 6-digit verification code via Gmail SMTP (no URL links)
   app.post('/api/auth/forgot-password', forgotPasswordLimiter, async (req, res) => {
     try {
-      const { email, redirectTo } = req.body || {};
+      const { email } = req.body || {};
       const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
       const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
       if (!cleanEmail || !emailRegex.test(cleanEmail) || cleanEmail.length > 254) {
@@ -2804,70 +2823,210 @@ async function startServer() {
       const adminSupabase = getAdminSupabase();
       const smtpCfg = resolveSmtpConfig();
       if (!adminSupabase || !smtpCfg.smtpHost || !smtpCfg.smtpUser || !smtpCfg.smtpPassword) {
-        return res.status(503).json({ error: 'Server password reset delivery is not configured.' });
+        return res.status(503).json({ error: 'Password reset code delivery is not configured on this server.' });
       }
 
-      const safeRedirect =
-        sanitizeAllowedRedirectUrl(redirectTo, req, 250) ||
-        sanitizeAllowedRedirectUrl(req.headers.origin, req, 250) ||
-        sanitizeSafeHttpUrl(process.env.APP_URL, 250) ||
-        undefined;
+      // Evict expired challenges if map grows large
+      if (pendingAuthChallenges.size >= 5000) {
+        const nowEvict = Date.now();
+        for (const [id, ch] of pendingAuthChallenges.entries()) {
+          if (nowEvict > ch.expiresAt) pendingAuthChallenges.delete(id);
+        }
+      }
 
-      const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
-        type: 'recovery',
+      // Look up user ID without sending any email or exposing URL links
+      let matchedUserId: string | undefined;
+      const { data: profileRow } = await adminSupabase
+        .from('profiles')
+        .select('id')
+        .eq('email', cleanEmail)
+        .maybeSingle();
+      if (profileRow?.id && isValidUuid(profileRow.id)) {
+        matchedUserId = profileRow.id;
+      } else {
+        // Fallback lookup for auth.users accounts missing a profile row (never sends email or exposes link)
+        const { data: linkData, error: linkErr } = await adminSupabase.auth.admin.generateLink({
+          type: 'recovery',
+          email: cleanEmail,
+        });
+        if (linkErr) {
+          const errCode = String((linkErr as any)?.code || '').toLowerCase();
+          const errMsg = String(linkErr.message || '');
+          const isUserNotFound =
+            (linkErr as any)?.status === 404 ||
+            errCode === 'user_not_found' ||
+            /user not found|no user|not found/i.test(errMsg);
+          if (!isUserNotFound) {
+            console.error('[ForgotPassword] user lookup failed:', {
+              status: (linkErr as any)?.status,
+              code: errCode || undefined,
+              message: errMsg,
+            });
+            return res.status(502).json({ error: 'Password reset service is temporarily unavailable.' });
+          }
+        } else if (linkData?.user?.id && isValidUuid(linkData.user.id)) {
+          matchedUserId = linkData.user.id;
+        }
+      }
+
+      const challengeId = crypto.randomUUID();
+      const otpCode = crypto.randomInt(100000, 1000000).toString();
+      const now = Date.now();
+      const sealedPayload = encryptAuthPayload(JSON.stringify({ purpose: 'reset_password' }));
+
+      const challenge: PendingAuthChallenge = {
+        challengeId,
+        mode: 'reset_password',
         email: cleanEmail,
-        ...(safeRedirect ? { options: { redirectTo: safeRedirect } } : {}),
+        codeHash: hashAuthOtp(challengeId, otpCode),
+        expiresAt: now + 10 * 60 * 1000,
+        attempts: 0,
+        resends: 0,
+        lastSentAt: now,
+        sealedPayload,
+        userId: matchedUserId,
+        deliveryStatus: 'sending',
+      };
+
+      const challengeToken = sealStatelessChallengeToken({
+        challengeId,
+        mode: 'reset_password',
+        email: cleanEmail,
+        codeHashBase64: challenge.codeHash.toString('base64'),
+        expiresAt: challenge.expiresAt,
+        attempts: 0,
+        resends: 0,
+        lastSentAt: now,
+        sealedPayload,
+        userId: matchedUserId,
       });
 
-      if (linkErr) {
-        const errCode = String((linkErr as any)?.code || '').toLowerCase();
-        const errMsg = String(linkErr.message || '');
-        const isUserNotFound =
-          (linkErr as any)?.status === 404 ||
-          errCode === 'user_not_found' ||
-          /user not found|no user|not found/i.test(errMsg);
-        if (!isUserNotFound) {
-          console.error('[ForgotPassword] generateLink failed:', {
-            status: (linkErr as any)?.status,
-            code: errCode || undefined,
-            message: errMsg,
-          });
-          return res.status(502).json({ error: 'Password reset service is temporarily unavailable.' });
+      pendingAuthChallenges.set(challengeId, challenge);
+
+      if (matchedUserId) {
+        try {
+          await sendAuthCodeEmail(cleanEmail, otpCode, 'reset_password');
+          challenge.deliveryStatus = 'sent';
+        } catch (mailErr: any) {
+          pendingAuthChallenges.delete(challengeId);
+          const formatted = formatSmtpDeliveryError(mailErr, 'Failed to send password reset code email.');
+          return res.status(formatted.status).json({ error: formatted.message });
         }
-        // Generic success prevents account enumeration when email is not registered
-        return res.json({ success: true });
+      } else {
+        challenge.deliveryStatus = 'sent';
       }
 
-      const actionLink = linkData?.properties?.action_link;
-      if (actionLink) {
-        const subject = 'Reset Your ConnectUp Password';
-        const text = `We received a request to reset your ConnectUp password.\n\nClick the link below to choose a new password:\n${actionLink}\n\nIf you did not request a password reset, you can safely ignore this email.`;
-        const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
-          <div style="margin-bottom: 24px;">
-            <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
-          </div>
-          <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">Reset Your Password</h2>
-          <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Click the button below to choose a new password for your ConnectUp account:</p>
-          <div style="margin-bottom: 24px;">
-            <a href="${escapeHtml(actionLink)}" style="display: inline-block; background: #eab308; color: #09090b; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 24px;">Reset Password</a>
-          </div>
-          <p style="margin: 0 0 16px 0; font-size: 12px; line-height: 1.5; color: #71717a; word-break: break-all;">If the button doesn&apos;t work, copy and paste this link into your browser:<br /><a href="${escapeHtml(actionLink)}" style="color: #b45309;">${escapeHtml(actionLink)}</a></p>
-          <p style="margin: 0; font-size: 12px; color: #a1a1aa;">If you did not request this, you can safely ignore this email.</p>
-        </div>`;
+      // Always return the same challenge shape to prevent email enumeration
+      return res.json({
+        success: true,
+        challengeId,
+        challengeToken,
+        email: cleanEmail,
+        expiresInSeconds: 600,
+      });
+    } catch (err: any) {
+      const formatted = formatSmtpDeliveryError(err, 'Failed to send password reset code email.');
+      return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
 
-        await sendViaSmtp({
-          to: cleanEmail,
-          subject,
-          text,
-          html,
+  // Password Reset Step 2: Verify 6-digit reset code and update password directly (no URL links)
+  app.post('/api/auth/reset-password', authCodeVerifyLimiter, async (req, res) => {
+    try {
+      const { challengeId, challengeToken, code, newPassword } = req.body || {};
+      const cleanCode = typeof code === 'string' ? code.replace(/\s+/g, '').trim() : '';
+
+      if (!isValidUuid(challengeId) || !/^\d{6}$/.test(cleanCode)) {
+        return res.status(400).json({ error: 'Please enter the 6-digit reset code sent to your email.' });
+      }
+      if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
+        return res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+      }
+
+      const adminSupabase = getAdminSupabase();
+      if (!adminSupabase) {
+        return res.status(503).json({ error: 'Password reset service is not configured on this server.' });
+      }
+
+      let challenge = pendingAuthChallenges.get(challengeId) || null;
+      let usedStatelessFallback = false;
+      if (!challenge && challengeToken) {
+        const unsealed = unsealStatelessChallengeToken(challengeToken);
+        if (unsealed && unsealed.challengeId === challengeId) {
+          challenge = unsealed;
+          usedStatelessFallback = true;
+        }
+      }
+
+      const now = Date.now();
+      if (!challenge || challenge.mode !== 'reset_password' || now > challenge.expiresAt) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(400).json({ error: 'Reset code expired or invalid. Please request a new code.' });
+      }
+
+      if (challenge.attempts >= 5) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(429).json({ error: 'Too many invalid attempts. Please request a new reset code.' });
+      }
+
+      const isMatch = Boolean(challenge.userId) && verifyAuthOtp(challengeId, cleanCode, challenge.codeHash);
+      if (!isMatch) {
+        challenge.attempts += 1;
+        if (challenge.attempts >= 5) {
+          pendingAuthChallenges.delete(challengeId);
+          return res.status(429).json({ error: 'Too many invalid attempts. Please request a new reset code.' });
+        }
+        const nextToken = sealStatelessChallengeToken({
+          challengeId,
+          mode: challenge.mode,
+          email: challenge.email,
+          codeHashBase64: challenge.codeHash.toString('base64'),
+          expiresAt: challenge.expiresAt,
+          attempts: challenge.attempts,
+          resends: challenge.resends,
+          lastSentAt: challenge.lastSentAt,
+          sealedPayload: challenge.sealedPayload,
+          userId: challenge.userId,
+        });
+        if (!usedStatelessFallback) {
+          pendingAuthChallenges.set(challengeId, challenge);
+        }
+        return res.status(401).json({
+          error: 'Invalid reset code. Please check your email and try again.',
+          challengeToken: nextToken,
         });
       }
 
-      // Always return generic success to avoid email enumeration
+      // Enforce single-use replay protection across server restarts & serverless instances via app_metadata
+      const { data: userRes, error: getUserErr } = await adminSupabase.auth.admin.getUserById(challenge.userId!);
+      if (getUserErr || !userRes?.user) {
+        return res.status(400).json({ error: 'Unable to reset password. Please request a new code.' });
+      }
+      const existingAppMeta = (userRes.user.app_metadata && typeof userRes.user.app_metadata === 'object')
+        ? userRes.user.app_metadata
+        : {};
+      if (existingAppMeta.last_reset_challenge_id === challengeId) {
+        pendingAuthChallenges.delete(challengeId);
+        return res.status(400).json({ error: 'This reset code has already been used. Please request a new code.' });
+      }
+
+      const { error: updateErr } = await adminSupabase.auth.admin.updateUserById(challenge.userId!, {
+        password: newPassword,
+        app_metadata: {
+          ...existingAppMeta,
+          last_reset_challenge_id: challengeId,
+        },
+      });
+      if (updateErr) {
+        console.error('[ResetPassword] updateUserById failed:', updateErr.message);
+        return res.status(400).json({ error: updateErr.message || 'Unable to update password.' });
+      }
+
+      pendingAuthChallenges.delete(challengeId);
       return res.json({ success: true });
     } catch (err: any) {
-      const formatted = formatSmtpDeliveryError(err, 'Failed to send password reset email.');
-      return res.status(formatted.status).json({ error: formatted.message });
+      console.error('Auth reset-password error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to reset password.') });
     }
   });
 

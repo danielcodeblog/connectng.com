@@ -40,7 +40,7 @@ export const EMAIL_REGEX =
 
 export interface SealedAuthChallenge {
   challengeId: string;
-  mode: 'signin' | 'signup';
+  mode: 'signin' | 'signup' | 'reset_password';
   email: string;
   codeHash: string; // base64 HMAC-SHA256
   expiresAt: number;
@@ -112,7 +112,7 @@ export const unsealChallenge = (token: unknown): SealedAuthChallenge | null => {
       !parsed ||
       typeof parsed !== 'object' ||
       !isValidUuid(parsed.challengeId) ||
-      (parsed.mode !== 'signin' && parsed.mode !== 'signup') ||
+      (parsed.mode !== 'signin' && parsed.mode !== 'signup' && parsed.mode !== 'reset_password') ||
       typeof parsed.email !== 'string' ||
       typeof parsed.codeHash !== 'string' ||
       typeof parsed.expiresAt !== 'number'
@@ -640,17 +640,25 @@ export const sendSmtpEmail = async (opts: {
 export const sendAuthCodeEmail = async (
   targetEmail: string,
   code: string,
-  mode: 'signin' | 'signup'
+  mode: 'signin' | 'signup' | 'reset_password'
 ) => {
-  const actionLabel = mode === 'signup' ? 'complete your registration' : 'sign in to your account';
-  const subject = 'Your ConnectUp Verification Code';
-  const text = `Your ConnectUp verification code is: ${code}\n\nEnter this 6-digit code to ${actionLabel}. It expires in 10 minutes.\n\nIf you did not request this code, you can safely ignore this email.`;
+  const isReset = mode === 'reset_password';
+  const actionLabel = isReset
+    ? 'reset your password'
+    : mode === 'signup'
+    ? 'complete your registration'
+    : 'sign in to your account';
+  const subject = isReset
+    ? 'Your ConnectUp Password Reset Code'
+    : 'Your ConnectUp Verification Code';
+  const heading = isReset ? 'Password Reset Code' : 'Verification Code';
+  const text = `Your ConnectUp ${isReset ? 'password reset' : 'verification'} code is: ${code}\n\nEnter this 6-digit code in the app to ${actionLabel}. It expires in 10 minutes.\n\nIf you did not request this code, you can safely ignore this email.`;
   const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
     <div style="margin-bottom: 24px;">
       <span style="font-size: 22px; font-weight: 800; letter-spacing: -0.03em; color: #18181b;">connect<span style="color: #f59e0b;">up</span></span>
     </div>
-    <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">Verification Code</h2>
-    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Enter the 6-digit code below to ${escapeHtml(actionLabel)}:</p>
+    <h2 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #09090b;">${escapeHtml(heading)}</h2>
+    <p style="margin: 0 0 24px 0; font-size: 14px; line-height: 1.6; color: #52525b;">Enter the 6-digit code below in the ConnectUp app to ${escapeHtml(actionLabel)}:</p>
     <div style="background: #fefce8; border: 1px solid #fde047; padding: 20px; text-align: center; margin-bottom: 24px;">
       <span style="font-family: 'Courier New', monospace; font-size: 32px; font-weight: 800; letter-spacing: 0.28em; color: #18181b;">${escapeHtml(code)}</span>
     </div>

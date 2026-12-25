@@ -61,7 +61,9 @@ export default async function handler(req: any, res: any) {
       expiresAt: now + 10 * 60 * 1000,
     });
 
-    await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+    if (challenge.mode !== 'reset_password' || challenge.userId) {
+      await sendAuthCodeEmail(challenge.email, newCode, challenge.mode);
+    }
 
     return res.status(200).json({
       success: true,

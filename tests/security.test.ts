@@ -200,28 +200,36 @@ test('Profile banner is strictly database-backed with authenticated upload valid
   assert.match(appCode, /bannerUrl: _omitBanner/);
 });
 
-test('Forgot password and recovery flow prevent open redirects, preserve URL tokens, and handle expired links', () => {
+test('Forgot password uses 6-digit OTP codes (no URL links) with replay protection and anti-enumeration', () => {
   const serverCode = readRepoFile('server.ts');
   const apiForgotCode = readRepoFile('api/auth/forgot-password.ts');
+  const apiResetCode = readRepoFile('api/auth/reset-password.ts');
+  const apiResendCode = readRepoFile('api/auth/resend-code.ts');
+  const apiVerifyCode = readRepoFile('api/auth/verify-code.ts');
   const apiOtpLib = readRepoFile('api/_lib/authOtp.ts');
   const authScreenCode = readRepoFile('components/AuthScreen.tsx');
   const appCode = readRepoFile('App.tsx');
 
-  assert.match(serverCode, /const sanitizeAllowedRedirectUrl =/);
-  assert.match(serverCode, /sanitizeAllowedRedirectUrl\(redirectTo, req, 250\)/);
-  assert.match(serverCode, /return res\.status\(502\)\.json\(\{ error: 'Password reset service is temporarily unavailable\.' \}\)/);
+  assert.match(serverCode, /app\.post\('\/api\/auth\/forgot-password',\s*forgotPasswordLimiter/);
+  assert.match(serverCode, /app\.post\('\/api\/auth\/reset-password',\s*authCodeVerifyLimiter/);
+  assert.match(serverCode, /sendAuthCodeEmail\(cleanEmail, otpCode, 'reset_password'\)/);
+  assert.match(serverCode, /last_reset_challenge_id === challengeId/);
+  assert.equal(serverCode.includes('linkData?.properties?.action_link'), true); // only in resend-confirmation
+  assert.equal(serverCode.includes('Reset Your ConnectUp Password'), false);
 
-  assert.match(apiOtpLib, /export const sanitizeAllowedRedirectUrl =/);
-  assert.match(apiForgotCode, /if \(!adminSupabase \|\| !isSmtpConfigured\(\)\)/);
-  assert.match(apiForgotCode, /sanitizeAllowedRedirectUrl\(redirectTo, req, 250\)/);
-  assert.match(apiForgotCode, /return res\.status\(502\)\.json\(\{ error: 'Password reset service is temporarily unavailable\.' \}\)/);
+  assert.match(apiOtpLib, /mode:\s*'signin' \| 'signup' \| 'reset_password'/);
+  assert.match(apiForgotCode, /if \(!adminSupabase \|\| !isSmtpConfigured\(\) \|\| !isOtpSecretConfigured\(\)\)/);
+  assert.match(apiForgotCode, /sendAuthCodeEmail\(cleanEmail, otpCode, 'reset_password'\)/);
+  assert.equal(apiForgotCode.includes('action_link'), false);
 
-  assert.match(authScreenCode, /supabase\.auth\.resetPasswordForEmail/);
+  assert.match(apiResetCode, /verifyAuthOtp\(challengeId, cleanCode, challenge\.codeHash\)/);
+  assert.match(apiResetCode, /last_reset_challenge_id === challengeId/);
+  assert.match(apiResendCode, /if \(challenge\.mode !== 'reset_password' \|\| challenge\.userId\)/);
+  assert.match(apiVerifyCode, /if \(challenge\.mode === 'reset_password'\)/);
+
+  assert.equal(authScreenCode.includes('resetPasswordForEmail'), false);
+  assert.match(authScreenCode, /\/api\/auth\/reset-password/);
   assert.match(authScreenCode, /forgotCooldown/);
-  assert.match(authScreenCode, /If an account exists for \$\{trimmedEmail\}/);
 
-  assert.match(appCode, /if \(isPasswordRecoveryOpen \|\| hasAuthCallbackParams\(\)\) return;/);
-  assert.match(appCode, /supabase\.auth\.verifyOtp\(\{\s*token_hash:\s*tokenHash,\s*type:\s*'recovery'/);
-  assert.match(appCode, /clearAuthCallbackParamsFromUrl\(\)/);
   assert.match(appCode, /\}, \[newPassword, confirmPassword\]\);/);
 });

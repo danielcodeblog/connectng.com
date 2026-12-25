@@ -45,6 +45,10 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'Verification code expired or invalid. Please request a new code.' });
     }
 
+    if (challenge.mode === 'reset_password') {
+      return res.status(400).json({ error: 'Use the password reset form to verify your reset code.' });
+    }
+
     if (challenge.attempts >= 5) {
       return res.status(429).json({ error: 'Too many invalid attempts. Please request a new verification code.' });
     }

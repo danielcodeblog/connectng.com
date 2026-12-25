@@ -201,6 +201,14 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
   const [confirmationCooldown, setConfirmationCooldown] = useState(0);
   const [forgotCooldown, setForgotCooldown] = useState(0);
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
+  const [resetChallenge, setResetChallenge] = useState<{
+    challengeId: string;
+    challengeToken?: string;
+    email: string;
+  } | null>(null);
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
 
   const pendingSignupFallbackRef = useRef<{
     trimmedName: string;
@@ -944,39 +952,143 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       }
       
       if (StorageService.isMockMode()) {
-          setSuccessMsg("Password reset email sent (Mock Mode).");
+          setResetChallenge({ challengeId: 'mock-reset-id', email: trimmedEmail });
+          setResetCode('');
+          setResetNewPassword('');
+          setResetConfirmPassword('');
           setForgotCooldown(30);
+          setSuccessMsg("Mock Mode: Enter any 6-digit code to simulate password reset.");
           setIsLoading(false);
           return;
       }
 
       try {
-          // Prefer server-side SMTP recovery link delivery first so Supabase's hourly mailer quota is preserved for confirmations
-          try {
-              const res = await fetch('/api/auth/forgot-password', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                      email: trimmedEmail,
-                      redirectTo: window.location.origin,
-                  }),
-              });
-              await parseAuthApiResponse(res, 'Failed to send reset email.');
-              setSuccessMsg(`If an account exists for ${trimmedEmail}, we've sent a password reset link. Please check your inbox and spam folder.`);
-              setForgotCooldown(30);
-              return;
-          } catch (serverErr: any) {
-              if (!isOtpFallbackEligible(serverErr)) {
-                  throw serverErr;
-              }
-          }
-
-          const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
-              redirectTo: window.location.origin,
+          const res = await fetch('/api/auth/forgot-password', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: trimmedEmail }),
           });
-          if (error) throw error;
-          setSuccessMsg(`If an account exists for ${trimmedEmail}, we've sent a password reset link. Please check your inbox and spam folder.`);
+          const data = await parseAuthApiResponse(res, 'Failed to send password reset code.');
+          if (!data?.challengeId) {
+              throw new Error(data?.error || 'Failed to send password reset code.');
+          }
+          setResetChallenge({
+              challengeId: data.challengeId,
+              challengeToken: typeof data.challengeToken === 'string' ? data.challengeToken : undefined,
+              email: data.email || trimmedEmail,
+          });
+          setResetCode('');
+          setResetNewPassword('');
+          setResetConfirmPassword('');
           setForgotCooldown(30);
+          setSuccessMsg(`If an account exists for ${trimmedEmail}, we've sent a 6-digit reset code. Please check your inbox and spam folder.`);
+      } catch (err: any) {
+          setErrorMsg(getFriendlyErrorMessage(err));
+      } finally {
+          setIsLoading(false);
+      }
+  };
+
+  const handleResendResetCode = async () => {
+      if (!resetChallenge || forgotCooldown > 0 || isLoading) return;
+      setIsLoading(true);
+      clearMessages();
+
+      if (StorageService.isMockMode()) {
+          setForgotCooldown(30);
+          setSuccessMsg("A new mock reset code has been sent.");
+          setIsLoading(false);
+          return;
+      }
+
+      try {
+          const res = await fetch('/api/auth/resend-code', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  challengeId: resetChallenge.challengeId,
+                  challengeToken: resetChallenge.challengeToken,
+              }),
+          });
+          const data = await parseAuthApiResponse(res, 'Failed to resend reset code.');
+          setResetChallenge((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    ...(typeof data?.challengeToken === 'string' ? { challengeToken: data.challengeToken } : {}),
+                  }
+                : prev
+          );
+          setForgotCooldown(30);
+          setSuccessMsg(`If an account exists for ${resetChallenge.email}, a new 6-digit reset code was sent.`);
+      } catch (err: any) {
+          setErrorMsg(getFriendlyErrorMessage(err));
+      } finally {
+          setIsLoading(false);
+      }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!resetChallenge || isLoading) return;
+      clearMessages();
+
+      const cleanCode = resetCode.replace(/\D/g, '').trim();
+      if (cleanCode.length !== 6) {
+          setErrorMsg("Please enter the 6-digit reset code sent to your email.");
+          return;
+      }
+      if (!resetNewPassword || resetNewPassword.length < 6) {
+          setErrorMsg("Password must be at least 6 characters long.");
+          return;
+      }
+      if (resetNewPassword !== resetConfirmPassword) {
+          setErrorMsg("Passwords do not match.");
+          return;
+      }
+
+      setIsLoading(true);
+      if (StorageService.isMockMode()) {
+          setResetChallenge(null);
+          setResetCode('');
+          setResetNewPassword('');
+          setResetConfirmPassword('');
+          navigateTo('auth', true);
+          setSuccessMsg("Password reset successful (Mock Mode). You can now sign in.");
+          setIsLoading(false);
+          return;
+      }
+
+      try {
+          const res = await fetch('/api/auth/reset-password', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  challengeId: resetChallenge.challengeId,
+                  challengeToken: resetChallenge.challengeToken,
+                  code: cleanCode,
+                  newPassword: resetNewPassword,
+              }),
+          });
+          await parseAuthApiResponse(
+              res,
+              'Failed to reset password. Please check your code and try again.',
+              (payload) => {
+                  if (typeof payload?.challengeToken === 'string') {
+                      setResetChallenge((prev) =>
+                          prev ? { ...prev, challengeToken: payload.challengeToken } : prev
+                      );
+                  }
+              }
+          );
+
+          setResetChallenge(null);
+          setResetCode('');
+          setResetNewPassword('');
+          setResetConfirmPassword('');
+          setPassword('');
+          navigateTo('auth', true);
+          setSuccessMsg("Password updated! You can now sign in with your new password.");
       } catch (err: any) {
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
@@ -1524,68 +1636,167 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                 </div>
 
                 <div className="flex-1 flex flex-col justify-center">
-                    <form onSubmit={handleForgotPassword} className="w-full max-w-sm mx-auto">
-                       {/* Greetings */}
-                       <div className="mb-8 text-left">
-                         <h2 className="text-4xl sm:text-5xl font-display font-extrabold tracking-tight text-zinc-900 leading-tight">
-                           Reset Password
-                          </h2>
-                         <p className="text-zinc-500 text-sm mt-2 font-medium">
-                           Enter your email address below and we&apos;ll send you a link to reset your password.
-                         </p>
-                       </div>
+                    {!resetChallenge ? (
+                      <form onSubmit={handleForgotPassword} className="w-full max-w-sm mx-auto">
+                         {/* Greetings */}
+                         <div className="mb-8 text-left">
+                           <h2 className="text-4xl sm:text-5xl font-display font-extrabold tracking-tight text-zinc-900 leading-tight">
+                             Reset Password
+                           </h2>
+                           <p className="text-zinc-500 text-sm mt-2 font-medium">
+                             Enter your email address below and we&apos;ll send you a 6-digit verification code.
+                           </p>
+                         </div>
 
-                        {errorMsg && (
-                            <div role="alert" className="p-4 bg-red-500/10 text-red-600 rounded-none text-xs font-semibold flex items-center border border-red-200/50 mb-4">
-                                <AlertCircle size={16} className="mr-2 shrink-0" /> {errorMsg}
-                            </div>
-                        )}
-                        {successMsg && (
-                            <div role="status" className="p-4 bg-green-500/10 text-green-700 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
-                                <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
-                            </div>
-                        )}
+                          {errorMsg && (
+                              <div role="alert" className="p-4 bg-red-500/10 text-red-600 rounded-none text-xs font-semibold flex items-center border border-red-200/50 mb-4">
+                                  <AlertCircle size={16} className="mr-2 shrink-0" /> {errorMsg}
+                              </div>
+                          )}
+                          {successMsg && (
+                              <div role="status" className="p-4 bg-green-500/10 text-green-700 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
+                                  <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
+                              </div>
+                          )}
 
-                        <div className="space-y-4">
-                           <InputField 
-                              icon={Mail} 
-                              type="email" 
-                              placeholder="Email Address" 
-                              value={email} 
-                              onChange={setEmail} 
-                              required
-                              autoComplete="email"
-                              label="Email Address"
-                           />
-                        </div>
+                          <div className="space-y-4">
+                             <InputField 
+                                icon={Mail} 
+                                type="email" 
+                                placeholder="Email Address" 
+                                value={email} 
+                                onChange={setEmail} 
+                                required
+                                autoComplete="email"
+                                label="Email Address"
+                             />
+                          </div>
 
-                        <div className="mt-12 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                          <div className="mt-12 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                               <Button 
+                                  type="submit" 
+                                  disabled={isLoading || forgotCooldown > 0} 
+                                  variant="primary"
+                                  size="lg"
+                                  fullWidth={false}
+                                  className="w-full sm:w-auto"
+                               >
+                                   {isLoading ? (
+                                     <Loader2 className="animate-spin size-4" />
+                                   ) : forgotCooldown > 0 ? (
+                                     `Resend in ${forgotCooldown}s`
+                                   ) : (
+                                     'Send Reset Code'
+                                   )}
+                               </Button>
+
+                              <button 
+                                 type="button" 
+                                 onClick={() => { setResetChallenge(null); clearMessages(); navigateTo('auth', true); }} 
+                                 className="text-sm font-bold text-zinc-500 hover:text-zinc-800 transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                  <ChevronLeft size={16} /> Back to Login
+                              </button>
+                          </div>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleResetPasswordSubmit} className="w-full max-w-sm mx-auto">
+                         <div className="mb-8 text-left">
+                           <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-600 mb-3">
+                             <KeyRound size={16} />
+                             <span>Password Reset Code</span>
+                           </div>
+                           <h2 className="text-4xl sm:text-5xl font-display font-extrabold tracking-tight text-zinc-900 leading-tight">
+                             New Password
+                           </h2>
+                           <p className="text-zinc-500 text-sm mt-2 font-medium">
+                             Enter the 6-digit code sent to <span className="text-zinc-900 font-semibold">{resetChallenge.email}</span> and choose a new password.
+                           </p>
+                         </div>
+
+                          {errorMsg && (
+                              <div role="alert" className="p-4 bg-red-500/10 text-red-600 rounded-none text-xs font-semibold flex items-center border border-red-200/50 mb-4">
+                                  <AlertCircle size={16} className="mr-2 shrink-0" /> {errorMsg}
+                              </div>
+                          )}
+                          {successMsg && (
+                              <div role="status" className="p-4 bg-green-500/10 text-green-700 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
+                                  <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
+                              </div>
+                          )}
+
+                          <div className="space-y-4">
+                             <div>
+                               <label className="block text-sm font-medium text-zinc-500 mb-1.5 ml-1">
+                                 6-Digit Reset Code
+                               </label>
+                               <input
+                                 type="text"
+                                 inputMode="numeric"
+                                 autoComplete="one-time-code"
+                                 maxLength={6}
+                                 autoFocus
+                                 value={resetCode}
+                                 onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                 placeholder="000000"
+                                 required
+                                 className="auth-input w-full h-16 px-6 bg-zinc-50 border border-zinc-300 hover:border-amber-400 rounded-sm text-zinc-900 placeholder-zinc-300 focus:bg-white focus:outline-none focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/10 transition-all duration-200 font-mono font-bold text-2xl tracking-[0.4em] text-center shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)]"
+                               />
+                             </div>
+                             <PasswordInput
+                               value={resetNewPassword}
+                               onChange={setResetNewPassword}
+                               placeholder="At least 6 characters"
+                               autoComplete="new-password"
+                               label="New Password"
+                             />
+                             <PasswordInput
+                               value={resetConfirmPassword}
+                               onChange={setResetConfirmPassword}
+                               placeholder="Repeat new password"
+                               autoComplete="new-password"
+                               label="Confirm New Password"
+                             />
+                          </div>
+
+                          <div className="mt-10 flex flex-col gap-3">
                              <Button 
                                 type="submit" 
-                                disabled={isLoading || forgotCooldown > 0} 
+                                disabled={isLoading || resetCode.length !== 6} 
                                 variant="primary"
                                 size="lg"
-                                fullWidth={false}
-                                className="w-full sm:w-auto"
+                                fullWidth={true}
                              >
-                                 {isLoading ? (
-                                   <Loader2 className="animate-spin size-4" />
-                                 ) : forgotCooldown > 0 ? (
-                                   `Resend in ${forgotCooldown}s`
-                                 ) : (
-                                   'Send Reset Link'
-                                 )}
+                                 {isLoading ? <Loader2 className="animate-spin size-4" /> : 'Reset Password'}
                              </Button>
 
-                            <button 
-                               type="button" 
-                               onClick={() => { clearMessages(); navigateTo('auth', true); }} 
-                               className="text-sm font-bold text-zinc-500 hover:text-zinc-800 transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                            >
-                                <ChevronLeft size={16} /> Back to Login
-                            </button>
-                        </div>
-                    </form>
+                             <div className="flex items-center justify-between pt-2 text-xs">
+                               <button
+                                 type="button"
+                                 onClick={() => {
+                                   setResetChallenge(null);
+                                   setResetCode('');
+                                   setResetNewPassword('');
+                                   setResetConfirmPassword('');
+                                   clearMessages();
+                                 }}
+                                 className="font-bold text-zinc-500 hover:text-zinc-900 transition-colors flex items-center gap-1 cursor-pointer"
+                               >
+                                 <ChevronLeft size={15} /> Change email
+                               </button>
+
+                               <button
+                                 type="button"
+                                 onClick={handleResendResetCode}
+                                 disabled={forgotCooldown > 0 || isLoading}
+                                 className="font-bold text-brand-primary hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer"
+                               >
+                                 {forgotCooldown > 0 ? `Resend in ${forgotCooldown}s` : 'Resend Code'}
+                               </button>
+                             </div>
+                          </div>
+                      </form>
+                    )}
                 </div>
              </div>
 

@@ -156,7 +156,7 @@ const App = () => {
       }
       return 'ADMIN_AUTH' as any;
     }
-    if (pathname === '/blog' || hash === '#blog') {
+    if (pathname === '/blog' || pathname.startsWith('/blog/') || hash === '#blog') {
       return 'BLOG';
     }
     if (pathname === '/about' || hash === '#about') {
@@ -329,6 +329,11 @@ const App = () => {
     const targetPath = getCanonicalPath(appState, currentView, role);
     const currentPath = window.location.pathname.toLowerCase();
 
+    // Preserve deep-linked article URLs (/blog/<slug>) when already inside the Blog view
+    if (appState === 'BLOG' && currentPath.startsWith('/blog/')) {
+      return;
+    }
+
     if (currentPath !== targetPath && currentPath !== targetPath + '/') {
       try {
         window.history.pushState({ appState, currentView, role }, '', targetPath);
@@ -428,7 +433,7 @@ const App = () => {
         return;
       }
 
-      if (pathname === '/blog' || hash === '#blog') {
+      if (pathname === '/blog' || pathname.startsWith('/blog/') || hash === '#blog') {
         setAppState('BLOG');
         return;
       }

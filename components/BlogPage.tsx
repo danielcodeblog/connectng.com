@@ -14,6 +14,7 @@ import {
 import { LandingNavbar } from './LandingNavbar';
 import FooterSection5 from './ui/footer-section-5';
 import { StorageService } from '../services/storageService';
+import { SITE_META, slugifyBlogTitle } from '../lib/seoConfig';
 
 import blogHeroFounders from '@/src/assets/images/blog_hero_founders_1794780560973.jpg';
 import blogSeedFundraising from '@/src/assets/images/blog_seed_fundraising_1794780560365.jpg';
@@ -25,6 +26,7 @@ import blogGlobalFounders from '@/src/assets/images/blog_global_founders_1794780
 
 export interface BlogPost {
   id: number | string;
+  slug?: string;
   company: string;
   title: string;
   excerpt: string;
@@ -283,8 +285,21 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   onLegalView,
 }) => {
   const [posts, setPosts] = useState<BlogPost[]>(BLOG_POSTS);
-  const [selectedPost, setSelectedPost] = useState<BlogPost | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedPost, setSelectedPost] = useState<BlogPost | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const match = window.location.pathname.match(/^\/blog\/([^/]+)\/?$/i);
+    if (!match) return null;
+    const targetSlug = decodeURIComponent(match[1]).toLowerCase();
+    return (
+      BLOG_POSTS.find(
+        (p) => (p.slug ? p.slug.toLowerCase() : slugifyBlogTitle(p.title)) === targetSlug
+      ) || null
+    );
+  });
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('q') || '';
+  });
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [copiedLink, setCopiedLink] = useState(false);
   const [readingProgress, setReadingProgress] = useState(0);
@@ -314,9 +329,124 @@ export const BlogPage: React.FC<BlogPageProps> = ({
     };
   }, []);
 
+  // Resolve DB-backed /blog/<slug> posts once loaded
+  useEffect(() => {
+    if (selectedPost || typeof window === 'undefined') return;
+    const match = window.location.pathname.match(/^\/blog\/([^/]+)\/?$/i);
+    if (!match) return;
+    const targetSlug = decodeURIComponent(match[1]).toLowerCase();
+    const found = posts.find(
+      (p) => (p.slug ? p.slug.toLowerCase() : slugifyBlogTitle(p.title)) === targetSlug
+    );
+    if (found) setSelectedPost(found);
+  }, [posts, selectedPost]);
+
+  // Dynamic SEO metadata + Article JSON-LD for active blog article
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const prevTitle = document.title;
+    const descEl = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    const ogTitleEl = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
+    const ogDescEl = document.querySelector<HTMLMetaElement>('meta[property="og:description"]');
+    const ogUrlEl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    const prevDesc = descEl?.content;
+    const prevOgTitle = ogTitleEl?.content;
+    const prevOgDesc = ogDescEl?.content;
+    const prevOgUrl = ogUrlEl?.content;
+    const prevCanonical = canonicalEl?.href;
+
+    const ldId = 'connectup-article-jsonld';
+    document.getElementById(ldId)?.remove();
+
+    if (selectedPost) {
+      const slug = selectedPost.slug || slugifyBlogTitle(selectedPost.title);
+      const url = `${window.location.origin}/blog/${encodeURIComponent(slug)}`;
+      const title = `${selectedPost.title} | ${SITE_META.name}`;
+      document.title = title;
+      if (descEl) descEl.content = selectedPost.excerpt;
+      if (ogTitleEl) ogTitleEl.content = title;
+      if (ogDescEl) ogDescEl.content = selectedPost.excerpt;
+      if (ogUrlEl) ogUrlEl.content = url;
+      if (canonicalEl) canonicalEl.href = url;
+
+      const parsedDate = new Date(selectedPost.date);
+      const isoDate = !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.toISOString().slice(0, 10)
+        : undefined;
+
+      const script = document.createElement('script');
+      script.id = ldId;
+      script.type = 'application/ld+json';
+      script.textContent = JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: selectedPost.title,
+        description: selectedPost.excerpt,
+        articleSection: selectedPost.category,
+        ...(isoDate ? { datePublished: isoDate, dateModified: isoDate } : {}),
+        author: {
+          '@type': 'Person',
+          name: selectedPost.author,
+          jobTitle: selectedPost.authorRole,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: SITE_META.name,
+          url: `${window.location.origin}/`,
+        },
+        mainEntityOfPage: {
+          '@type': 'WebPage',
+          '@id': url,
+        },
+      });
+      document.head.appendChild(script);
+    } else {
+      const url = `${window.location.origin}/blog`;
+      const title = `Founder & Investor Playbooks | ${SITE_META.name} Blog`;
+      const desc =
+        'Practical guides on seed fundraising, pitching angels, investor diligence, traction metrics, and cross-border startup networking.';
+      document.title = title;
+      if (descEl) descEl.content = desc;
+      if (ogTitleEl) ogTitleEl.content = title;
+      if (ogDescEl) ogDescEl.content = desc;
+      if (ogUrlEl) ogUrlEl.content = url;
+      if (canonicalEl) canonicalEl.href = url;
+    }
+
+    return () => {
+      document.getElementById(ldId)?.remove();
+      document.title = prevTitle;
+      if (descEl && prevDesc !== undefined) descEl.content = prevDesc;
+      if (ogTitleEl && prevOgTitle !== undefined) ogTitleEl.content = prevOgTitle;
+      if (ogDescEl && prevOgDesc !== undefined) ogDescEl.content = prevOgDesc;
+      if (ogUrlEl && prevOgUrl !== undefined) ogUrlEl.content = prevOgUrl;
+      if (canonicalEl && prevCanonical !== undefined) canonicalEl.href = prevCanonical;
+    };
+  }, [selectedPost]);
+
+  const openPost = (post: BlogPost) => {
+    setSelectedPost(post);
+    const slug = post.slug || slugifyBlogTitle(post.title);
+    try {
+      window.history.pushState({ blogSlug: slug }, '', `/blog/${encodeURIComponent(slug)}`);
+    } catch {
+      // ignore history errors
+    }
+  };
+
+  const closePost = () => {
+    setSelectedPost(null);
+    try {
+      window.history.pushState({}, '', '/blog');
+    } catch {
+      // ignore history errors
+    }
+  };
+
   const handleNav = (page: any) => {
     if (page === 'blog') {
-      setSelectedPost(null);
+      closePost();
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
@@ -414,7 +544,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
             >
               <div className="mb-8">
                 <button
-                  onClick={() => setSelectedPost(null)}
+                  onClick={closePost}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-800 transition-colors cursor-pointer border border-zinc-200 group whitespace-nowrap shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5 text-amber-600 group-hover:-translate-x-0.5 transition-transform" />
@@ -668,7 +798,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
                     {filteredPosts.map((post) => (
                       <article
                         key={post.id}
-                        onClick={() => setSelectedPost(post)}
+                        onClick={() => openPost(post)}
                         className="group cursor-pointer flex flex-col"
                       >
                         <div className="w-full aspect-square sm:aspect-[5/4] rounded-2xl overflow-hidden bg-zinc-100 mb-4">

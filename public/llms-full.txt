@@ -1,0 +1,106 @@
+# Connect Up — Full Knowledge & Answer Engine Reference
+
+> Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers.
+
+Canonical URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/
+Contact Email: support@connectupp.com
+Primary Audience: Pre-seed & seed startup founders, angel investors, micro-VCs, and early-stage advisors.
+
+## Frequently Asked Questions
+
+### What is Connect Up?
+Connect Up (ConnectUp) is a startup fundraising and investor matching platform where early-stage founders showcase structured pitches and connect directly with aligned angel investors and funds without relying on warm introductions.
+
+### How does Connect Up work for founders?
+Founders create a venture profile with a pitch video, target raise, valuation cap, traction milestones, and links. They can track pitch readiness, schedule investor calls, calculate dilution and runway, and chat directly with interested backers.
+
+### How does Connect Up work for investors?
+Investors discover startups filtered by stage, sector, and round goals using mutual opt-in matching, review structured pitch summaries and video intros, bookmark promising ventures, and move directly into messaging and diligence calls.
+
+### How much does Connect Up cost?
+Connect Up offers Free Access ($0/month) with 1 startup listing and standard matching, a 7-day free Pro Trial, and Pro Connect at $5/month or $29/year, which unlocks up to 2 startup listings, full community feed access, a verified Pro badge, and interactive strategy guides.
+
+### Do founders need warm introductions to raise on Connect Up?
+No. Connect Up replaces warm-intro gatekeeping with transparent, thesis-based discovery so founders anywhere in the world can connect directly with active investors based on traction and round fit.
+
+### How can I contact Connect Up support?
+You can reach the Connect Up team directly at support@connectupp.com or through the contact page at /contact for founder onboarding, investor inquiries, and partnerships.
+
+## Platform Capabilities
+- **For Founders**: Create up to 2 structured venture pitches (Pro), attach a 60-second pitch video, track pitch readiness across 6 essentials, model dilution/post-money/runway, rehearse with an interactive pitch studio, manage follow-ups, and schedule investor calls.
+- **For Investors**: Browse startups aligned by stage, sector, and round terms using mutual opt-in matching, bookmark startups, review executive summaries and traction milestones, and jump directly into real-time messaging and Google Meet calls.
+- **Messaging & Calls**: Real-time encrypted chat with read receipts, typing indicators, document attachments, and one-click Google Meet launch.
+
+## Published Editorial Guides
+
+### How First-Time Founders Close Seed Rounds Without Warm Intros
+- URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/how-first-time-founders-close-seed-rounds-without-warm-intros
+- Category: Fundraising
+- Author: Sarah Chen (Head of Founder Community)
+- Published: 2026-10-22 · 4 min read
+- Summary: Why verified traction profiles and thesis-based matching are replacing months of cold emails for early-stage teams.
+- Key Takeaways:
+  - Lead with real customer traction, retention cohorts, and clear unit economics from slide one.
+  - Target investors whose active stage, sector focus, and check size match your exact round.
+  - Replace scattered email attachments with a single structured pitch and diligence room.
+
+### What Active Angel Investors Look For in a 3-Minute Product Pitch
+- URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/what-active-angel-investors-look-for-in-a-3-minute-product-pitch
+- Category: Pitching
+- Author: Marcus Vance (Angel Investor & Advisor)
+- Published: 2026-10-14 · 6 min read
+- Summary: Experienced angels share the exact signals—problem urgency, founder speed, and customer love—that earn a second meeting.
+- Key Takeaways:
+  - Explain who experiences the pain daily and why existing workarounds fail within the first 45 seconds.
+  - Demonstrate live product velocity rather than static mockups whenever possible.
+  - Be candid about early bottlenecks and the specific milestones your next round unlocks.
+
+### From First Swipe to Signed Term Sheet: Building Trust Between Founders and Backers
+- URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/from-first-swipe-to-signed-term-sheet-building-trust-between-founders-and-backers
+- Category: Matching
+- Author: Elena Rostova (Product Lead, Founder Experience)
+- Published: 2026-09-29 · 5 min read
+- Summary: How structured discovery, transparent founder profiles, and aligned expectations accelerate early-stage partnerships.
+- Key Takeaways:
+  - Mutual opt-in matching ensures every conversation starts with genuine interest on both sides.
+  - Clear check-size and stage visibility eliminates mismatched meetings before they reach your calendar.
+  - Shared diligence workspaces keep founders and investors aligned from first chat to close.
+
+### Why Clarity in Storytelling Beats Overstuffed 30-Slide Pitch Decks
+- URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/why-clarity-in-storytelling-beats-overstuffed-30-slide-pitch-decks
+- Category: Founder Stories
+- Author: Arthur Pendelton (Founder & Two-Time Operator)
+- Published: 2026-09-18 · 7 min read
+- Summary: Founders who raised oversubscribed pre-seed rounds explain how trimming their narrative doubled investor reply rates.
+- Key Takeaways:
+  - Keep your core narrative to 10–12 sharp slides where every headline tells the story on its own.
+  - Put your strongest traction metric or customer quote in the opening third of the deck.
+  - Use an appendix for detailed financial projections and technical architecture.
+
+### How Early-Stage Investors Evaluate Startup Traction Before Series A
+- URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/how-early-stage-investors-evaluate-startup-traction-before-series-a
+- Category: Investor Insights
+- Author: Claire Bennett (Early-Stage Investor)
+- Published: 2026-09-04 · 8 min read
+- Summary: Beyond top-line revenue: the retention, payback, and customer engagement metrics investors examine in diligence.
+- Key Takeaways:
+  - Cohort retention and repeat usage matter more than one-time launch spikes.
+  - Investors test how efficiently customer acquisition translates into durable gross margin.
+  - Clean, organized financial notes signal operational maturity far beyond company age.
+
+### Connecting Local Founders With Global Investors Beyond Traditional Tech Hubs
+- URL: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/connecting-local-founders-with-global-investors-beyond-traditional-tech-hubs
+- Category: Fundraising
+- Author: David Okafor (Ecosystem Partnerships)
+- Published: 2026-08-26 · 5 min read
+- Summary: How founders outside San Francisco and London are building international investor networks right from day one.
+- Key Takeaways:
+  - Remote discovery tools let standout startups meet relevant angels regardless of time zone.
+  - Local market expertise paired with global investor backing creates resilient category leaders.
+  - Async video pitches help bridge geographic and scheduling gaps effortlessly.
+
+## Sitemaps & Crawling
+- Sitemap Index: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/sitemap_index.xml
+- Primary Sitemap: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/sitemap.xml
+- Blog Sitemap: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/sitemap-blog.xml
+- Robots Policy: https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/robots.txt

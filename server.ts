@@ -6,6 +6,18 @@ import crypto from 'crypto';
 import dns from 'dns';
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
+import {
+  CORE_BLOG_ENTRIES,
+  buildBlogSitemapXml,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildPrimarySitemapXml,
+  buildRobotsTxt,
+  buildSitemapIndexXml,
+  normalizeBaseUrl,
+  slugifyBlogTitle,
+  type SitemapBlogEntry,
+} from './lib/seoConfig';
 
 dotenv.config();
 try {
@@ -2522,6 +2534,140 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  // --- SEO & AEO Dynamic Discovery Endpoints ---
+  let cachedSitemapPosts: { expiresAt: number; posts: SitemapBlogEntry[] } | null = null;
+  const resolveSeoOrigin = (req: express.Request): string => {
+    if (process.env.APP_URL) return normalizeBaseUrl(process.env.APP_URL);
+    if (process.env.VITE_APP_URL) return normalizeBaseUrl(process.env.VITE_APP_URL);
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const proto = protoHeader === 'http' ? 'http' : 'https';
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (hostHeader && /^[a-z0-9.-]+(:\d+)?$/i.test(hostHeader) && !hostHeader.startsWith('localhost')) {
+      return normalizeBaseUrl(`${proto}://${hostHeader}`);
+    }
+    return normalizeBaseUrl();
+  };
+
+  const getSitemapBlogPosts = async (): Promise<SitemapBlogEntry[]> => {
+    if (cachedSitemapPosts && cachedSitemapPosts.expiresAt > Date.now()) {
+      return cachedSitemapPosts.posts;
+    }
+    const merged = new Map<string, SitemapBlogEntry>();
+    for (const entry of CORE_BLOG_ENTRIES) {
+      merged.set(entry.slug, entry);
+    }
+    try {
+      const sbUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+      const sbKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+      if (sbUrl && sbKey) {
+        const client = createClient(sbUrl, sbKey, { auth: { persistSession: false } });
+        const { data, error } = await client
+          .from('blogs')
+          .select('slug, title, excerpt, category, author, author_role, date, read_time, image_url, takeaways, updated_at, created_at')
+          .limit(200);
+        if (!error && Array.isArray(data)) {
+          for (const row of data) {
+            const title = String(row?.title || '').trim();
+            const slug = slugifyBlogTitle(row?.slug || title);
+            if (!slug || !title) continue;
+            const rawDate = row?.updated_at || row?.created_at || row?.date;
+            const parsed = rawDate ? new Date(rawDate) : null;
+            const datePublished =
+              parsed && !Number.isNaN(parsed.getTime())
+                ? parsed.toISOString().slice(0, 10)
+                : '2026-10-22';
+            const img = typeof row?.image_url === 'string' && /^https?:\/\//i.test(row.image_url)
+              ? row.image_url
+              : undefined;
+            merged.set(slug, {
+              slug,
+              title,
+              excerpt: String(row?.excerpt || title).trim().slice(0, 260),
+              category: String(row?.category || 'Fundraising').trim(),
+              author: String(row?.author || 'Connect Up Editorial').trim(),
+              authorRole: String(row?.author_role || 'Editorial Team').trim(),
+              datePublished,
+              dateLabel: String(row?.date || datePublished),
+              readTime: String(row?.read_time || '5 min read'),
+              takeaways: Array.isArray(row?.takeaways)
+                ? row.takeaways.map((t: unknown) => String(t)).filter(Boolean).slice(0, 5)
+                : [],
+              imageUrl: img,
+            });
+          }
+        }
+      }
+    } catch {
+      // Safe fallback to built-in editorial entries
+    }
+    const posts = Array.from(merged.values());
+    cachedSitemapPosts = { expiresAt: Date.now() + 5 * 60 * 1000, posts };
+    return posts;
+  };
+
+  app.get('/sitemap.xml', async (req, res) => {
+    const posts = await getSitemapBlogPosts();
+    const xml = buildPrimarySitemapXml(resolveSeoOrigin(req), posts);
+    res
+      .status(200)
+      .set('Content-Type', 'application/xml; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(xml);
+  });
+
+  app.get('/sitemap-blog.xml', async (req, res) => {
+    const posts = await getSitemapBlogPosts();
+    const xml = buildBlogSitemapXml(resolveSeoOrigin(req), posts);
+    res
+      .status(200)
+      .set('Content-Type', 'application/xml; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(xml);
+  });
+
+  app.get('/sitemap_index.xml', async (req, res) => {
+    const posts = await getSitemapBlogPosts();
+    const latest = posts.reduce(
+      (max, p) => (p.datePublished > max ? p.datePublished : max),
+      '2026-10-22'
+    );
+    const xml = buildSitemapIndexXml(resolveSeoOrigin(req), latest);
+    res
+      .status(200)
+      .set('Content-Type', 'application/xml; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(xml);
+  });
+
+  app.get('/robots.txt', (req, res) => {
+    const txt = buildRobotsTxt(resolveSeoOrigin(req));
+    res
+      .status(200)
+      .set('Content-Type', 'text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(txt);
+  });
+
+  app.get('/llms.txt', async (req, res) => {
+    const posts = await getSitemapBlogPosts();
+    const txt = buildLlmsTxt(resolveSeoOrigin(req), posts);
+    res
+      .status(200)
+      .set('Content-Type', 'text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(txt);
+  });
+
+  app.get('/llms-full.txt', async (req, res) => {
+    const posts = await getSitemapBlogPosts();
+    const txt = buildLlmsFullTxt(resolveSeoOrigin(req), posts);
+    res
+      .status(200)
+      .set('Content-Type', 'text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .send(txt);
   });
 
   // Vite middleware for development (initialized concurrently at startup)

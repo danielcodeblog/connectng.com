@@ -1,0 +1,34 @@
+# Connect Up
+
+> The fluid ecosystem for visionaries. Raise faster. Build better. Connect Up is a founder and early-stage investor matching platform that replaces warm-intro bottlenecks with structured pitches, thesis-aligned discovery, direct messaging, and fundraising tools.
+
+## Core Pages
+- [Connect Up](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/): Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up.
+- [Ecosystem Overview](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/home): Explore how Connect Up connects early-stage founders and active investors through structured matching, pitch tools, and direct messaging.
+- [Founder & Investor Playbooks](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog): Practical guides on seed fundraising, pitching angels, investor diligence, traction metrics, and cross-border startup networking.
+- [About Connect Up](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/about): Learn why Connect Up was built to remove warm-intro bottlenecks and create direct, transparent capital matching worldwide.
+- [Contact Connect Up](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/contact): Reach the Connect Up team at support@connectupp.com for founder support, investor inquiries, and ecosystem partnerships.
+- [Privacy Policy](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/privacy): Read how Connect Up protects account data, pitch materials, messages, and privacy preferences.
+- [Terms of Service](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/terms): Review the terms governing use of Connect Up by founders, investors, and partners.
+
+## Pricing Overview
+- **Free Access ($0/month)**: 1 startup/pitch listing, standard profile listing, basic matching & swipe deck, limited direct messaging.
+- **Pro Trial ($0 for 7 days)**: Full Pro access for one week for founders or investors.
+- **Pro Connect ($5/month or $29/year)**: Up to 2 startup/pitch listings, full community feed access, verified Pro badge, interactive strategy & pitch guides.
+
+## Founder & Investor Guides
+- [How First-Time Founders Close Seed Rounds Without Warm Intros](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/how-first-time-founders-close-seed-rounds-without-warm-intros): Why verified traction profiles and thesis-based matching are replacing months of cold emails for early-stage teams. (Fundraising · 4 min read)
+- [What Active Angel Investors Look For in a 3-Minute Product Pitch](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/what-active-angel-investors-look-for-in-a-3-minute-product-pitch): Experienced angels share the exact signals—problem urgency, founder speed, and customer love—that earn a second meeting. (Pitching · 6 min read)
+- [From First Swipe to Signed Term Sheet: Building Trust Between Founders and Backers](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/from-first-swipe-to-signed-term-sheet-building-trust-between-founders-and-backers): How structured discovery, transparent founder profiles, and aligned expectations accelerate early-stage partnerships. (Matching · 5 min read)
+- [Why Clarity in Storytelling Beats Overstuffed 30-Slide Pitch Decks](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/why-clarity-in-storytelling-beats-overstuffed-30-slide-pitch-decks): Founders who raised oversubscribed pre-seed rounds explain how trimming their narrative doubled investor reply rates. (Founder Stories · 7 min read)
+- [How Early-Stage Investors Evaluate Startup Traction Before Series A](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/how-early-stage-investors-evaluate-startup-traction-before-series-a): Beyond top-line revenue: the retention, payback, and customer engagement metrics investors examine in diligence. (Investor Insights · 8 min read)
+- [Connecting Local Founders With Global Investors Beyond Traditional Tech Hubs](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/blog/connecting-local-founders-with-global-investors-beyond-traditional-tech-hubs): How founders outside San Francisco and London are building international investor networks right from day one. (Fundraising · 5 min read)
+
+## Extended Reference
+- [Full AEO Knowledge Base & FAQs](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/llms-full.txt)
+- [Primary XML Sitemap](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/sitemap.xml)
+- [Sitemap Index](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/sitemap_index.xml)
+- [Blog XML Sitemap](https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app/sitemap-blog.xml)
+
+## Contact
+- Support & Partnerships: support@connectupp.com

@@ -268,6 +268,41 @@ export const sanitizeSafeHttpUrl = (rawUrl: unknown, maxLen = 500): string | nul
   }
 };
 
+export const sanitizeAllowedRedirectUrl = (rawUrl: unknown, req: any, maxLen = 250): string | null => {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > maxLen) return null;
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const originHost = parsed.hostname.toLowerCase();
+    const rawHost = String(req.headers?.host || '').split(',')[0].trim();
+    const hostName = rawHost.split(':')[0].toLowerCase();
+    const rawFwdHost = String(req.headers?.['x-forwarded-host'] || '').split(',')[0].trim();
+    const fwdHostName = rawFwdHost.split(':')[0].toLowerCase();
+    const configured = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const appOrigins = [process.env.APP_URL, process.env.VITE_APP_URL]
+      .map((raw) => {
+        try { return raw ? new URL(raw.trim()).origin : ''; } catch { return ''; }
+      })
+      .filter(Boolean);
+
+    const allowed =
+      configured.includes(parsed.origin) ||
+      appOrigins.includes(parsed.origin) ||
+      (Boolean(rawHost) && (parsed.host === rawHost || (parsed.protocol === 'https:' && originHost === hostName))) ||
+      (Boolean(rawFwdHost) && parsed.protocol === 'https:' && (parsed.host === rawFwdHost || originHost === fwdHostName)) ||
+      (parsed.protocol === 'https:' && /^ais-(dev|pre)-/.test(originHost) && originHost.endsWith('.run.app')) ||
+      (process.env.NODE_ENV !== 'production' && (originHost === 'localhost' || originHost === '127.0.0.1'));
+
+    if (!allowed) return null;
+    return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname);
+  } catch {
+    return null;
+  }
+};
+
 const cleanSupabaseEnvVal = (val: string | undefined): string => {
   if (!val) return '';
   let s = val.replace(/[\r\n]/g, '').trim();
@@ -463,6 +498,11 @@ const resolveSmtpConfig = () => {
     isGmailHost,
     isLegacyHostingerHost: smtpHost.toLowerCase().includes('hostinger.com'),
   };
+};
+
+export const isSmtpConfigured = (): boolean => {
+  const cfg = resolveSmtpConfig();
+  return Boolean(cfg.smtpHost && cfg.smtpUser && cfg.smtpPassword);
 };
 
 const isSmtpNetworkError = (err: any): boolean => {

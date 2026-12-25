@@ -188,4 +188,40 @@ test('Unread message deletion enforces sender ownership, auth, and unread state 
   assert.match(chatCode, /payload\.type === 'DELETE'/);
 });
 
+test('Profile banner is strictly database-backed with authenticated upload validation', () => {
+  const serverCode = readRepoFile('server.ts');
+  const storageCode = readRepoFile('services/storageService.ts');
+  const appCode = readRepoFile('App.tsx');
 
+  assert.match(serverCode, /app\.post\('\/api\/user\/banner',\s*requireAuth,\s*bannerUploadLimiter/);
+  assert.match(serverCode, /app\.delete\('\/api\/user\/banner',\s*requireAuth,\s*bannerUploadLimiter/);
+  assert.match(serverCode, /verifyRasterImageBuffer/);
+  assert.equal(storageCode.includes('localStorage.setItem(`connectup_profile_banner_'), false);
+  assert.match(appCode, /bannerUrl: _omitBanner/);
+});
+
+test('Forgot password and recovery flow prevent open redirects, preserve URL tokens, and handle expired links', () => {
+  const serverCode = readRepoFile('server.ts');
+  const apiForgotCode = readRepoFile('api/auth/forgot-password.ts');
+  const apiOtpLib = readRepoFile('api/_lib/authOtp.ts');
+  const authScreenCode = readRepoFile('components/AuthScreen.tsx');
+  const appCode = readRepoFile('App.tsx');
+
+  assert.match(serverCode, /const sanitizeAllowedRedirectUrl =/);
+  assert.match(serverCode, /sanitizeAllowedRedirectUrl\(redirectTo, req, 250\)/);
+  assert.match(serverCode, /return res\.status\(502\)\.json\(\{ error: 'Password reset service is temporarily unavailable\.' \}\)/);
+
+  assert.match(apiOtpLib, /export const sanitizeAllowedRedirectUrl =/);
+  assert.match(apiForgotCode, /if \(!adminSupabase \|\| !isSmtpConfigured\(\)\)/);
+  assert.match(apiForgotCode, /sanitizeAllowedRedirectUrl\(redirectTo, req, 250\)/);
+  assert.match(apiForgotCode, /return res\.status\(502\)\.json\(\{ error: 'Password reset service is temporarily unavailable\.' \}\)/);
+
+  assert.match(authScreenCode, /supabase\.auth\.resetPasswordForEmail/);
+  assert.match(authScreenCode, /forgotCooldown/);
+  assert.match(authScreenCode, /If an account exists for \$\{trimmedEmail\}/);
+
+  assert.match(appCode, /if \(isPasswordRecoveryOpen \|\| hasAuthCallbackParams\(\)\) return;/);
+  assert.match(appCode, /supabase\.auth\.verifyOtp\(\{\s*token_hash:\s*tokenHash,\s*type:\s*'recovery'/);
+  assert.match(appCode, /clearAuthCallbackParamsFromUrl\(\)/);
+  assert.match(appCode, /\}, \[newPassword, confirmPassword\]\);/);
+});

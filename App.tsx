@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
   LayoutDashboard, Users, MessageCircle, Settings, ChevronRight, 
-  Lock, Bell, Languages, ChevronLeft, User, KeyRound, Shield,  MapPin, Mail, Loader2, Check, Building2, Receipt, Download, Banknote, ArrowRight, Calendar, Clock, X, UserMinus, AlertTriangle, AlertCircle, Compass, Inbox, ScrollText, Home, Search, Plus, Power, Award, BellRing, Eye, LifeBuoy, BadgeCheck, Sun, Moon
+  Lock, Bell, Languages, ChevronLeft, User, KeyRound, Shield,  MapPin, Mail, Loader2, Check, Building2, Receipt, Download, Banknote, ArrowRight, Calendar, Clock, X, UserMinus, AlertTriangle, AlertCircle, Compass, Inbox, ScrollText, Home, Search, Plus, Power, Award, BellRing, Eye, EyeOff, LifeBuoy, BadgeCheck, Sun, Moon
 } from 'lucide-react';
 import { UserRole, AppState, Startup } from './types';
 import { AdminAccessState, EMPTY_ADMIN_ACCESS, FULL_ADMIN_ACCESS } from './lib/adminPermissions';
@@ -142,6 +142,28 @@ const NotificationToast = React.memo(({
 
 NotificationToast.displayName = 'NotificationToast';
 
+const hasAuthCallbackParams = () => {
+  const search = window.location.search.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  return (
+    search.includes('code=') ||
+    search.includes('token_hash=') ||
+    search.includes('type=recovery') ||
+    hash.includes('type=recovery') ||
+    hash.includes('access_token=') ||
+    hash.includes('refresh_token=') ||
+    hash.includes('error=') ||
+    hash.includes('error_description=')
+  );
+};
+
+const clearAuthCallbackParamsFromUrl = () => {
+  try {
+    const cleanPath = window.location.pathname || '/';
+    window.history.replaceState({}, '', cleanPath);
+  } catch {}
+};
+
 const App = () => {
   const [appState, setAppState] = useState<AppState>(() => {
     const pathname = window.location.pathname.toLowerCase();
@@ -258,6 +280,7 @@ const App = () => {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [authInitialMode, setAuthInitialMode] = useState<'user' | 'admin'>('user');
   const [authInitialIsSignUp, setAuthInitialIsSignUp] = useState<boolean>(false);
+  const [authInitialView, setAuthInitialView] = useState<'auth' | 'forgotPassword'>('auth');
   const [isAccountDeactivated, setIsAccountDeactivated] = useState<boolean>(false);
   const [isPasswordRecoveryOpen, setIsPasswordRecoveryOpen] = useState<boolean>(() => {
     const combined = `${window.location.search}&${window.location.hash}`.toLowerCase();
@@ -266,25 +289,93 @@ const App = () => {
   const [recoveryPassword, setRecoveryPassword] = useState('');
   const [recoveryConfirmPassword, setRecoveryConfirmPassword] = useState('');
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [recoveryLinkInvalid, setRecoveryLinkInvalid] = useState(false);
+  const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
+  const [showRecoveryConfirmPassword, setShowRecoveryConfirmPassword] = useState(false);
   const [isUpdatingRecoveryPassword, setIsUpdatingRecoveryPassword] = useState(false);
 
   const handleLoginClick = useCallback(() => {
+    setAuthInitialView('auth');
     setAuthInitialIsSignUp(false);
     setAppState('AUTH');
   }, []);
 
   const handleSignUpClick = useCallback(() => {
+    setAuthInitialView('auth');
     setAuthInitialIsSignUp(true);
+    setAppState('AUTH');
+  }, []);
+
+  const handleRequestFreshResetLink = useCallback(() => {
+    clearAuthCallbackParamsFromUrl();
+    setRecoveryPassword('');
+    setRecoveryConfirmPassword('');
+    setRecoveryError(null);
+    setRecoveryLinkInvalid(false);
+    setIsPasswordRecoveryOpen(false);
+    setAuthInitialIsSignUp(false);
+    setAuthInitialView('forgotPassword');
     setAppState('AUTH');
   }, []);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryLinkInvalid(false);
         setRecoveryError(null);
         setIsPasswordRecoveryOpen(true);
       }
     });
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
+    const hashParams = new URLSearchParams(hashRaw);
+
+    const urlError = searchParams.get('error') || hashParams.get('error');
+    const urlErrorCode = (searchParams.get('error_code') || hashParams.get('error_code') || '').toLowerCase();
+    const urlErrorDesc = searchParams.get('error_description') || hashParams.get('error_description');
+    const urlType = (searchParams.get('type') || hashParams.get('type') || '').toLowerCase();
+    const tokenHash = searchParams.get('token_hash') || hashParams.get('token_hash');
+
+    if (urlError || urlErrorCode || urlErrorDesc) {
+      const isRecoveryRelated =
+        urlType === 'recovery' ||
+        urlErrorCode === 'otp_expired' ||
+        /otp|token|expired|recovery|reset/i.test(`${urlError || ''} ${urlErrorDesc || ''}`);
+      if (isRecoveryRelated) {
+        const readableDesc = urlErrorDesc
+          ? decodeURIComponent(urlErrorDesc.replace(/\+/g, ' '))
+          : 'This password reset link has expired or is invalid.';
+        setRecoveryError(
+          urlErrorCode === 'otp_expired'
+            ? 'This password reset link has expired. Please request a new one below.'
+            : readableDesc
+        );
+        setRecoveryLinkInvalid(true);
+        setIsPasswordRecoveryOpen(true);
+        clearAuthCallbackParamsFromUrl();
+      }
+    } else if (tokenHash && urlType === 'recovery') {
+      (async () => {
+        try {
+          const { error } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'recovery',
+          });
+          if (error) throw error;
+          setRecoveryLinkInvalid(false);
+          setRecoveryError(null);
+          setIsPasswordRecoveryOpen(true);
+        } catch (err: any) {
+          setRecoveryError(err?.message || 'This password reset link has expired or is invalid. Please request a new one.');
+          setRecoveryLinkInvalid(true);
+          setIsPasswordRecoveryOpen(true);
+        } finally {
+          clearAuthCallbackParamsFromUrl();
+        }
+      })();
+    }
+
     return () => {
       subscription.unsubscribe();
     };
@@ -325,6 +416,8 @@ const App = () => {
     if (appState === 'INITIALIZING' || appState === 'SPLASH') return;
     // Do not overwrite an explicit /admin URL before the DB role check completes
     if (pendingAdminRouteRef.current) return;
+    // Preserve auth/password-recovery query or hash params so Supabase can finish parsing/exchanging them
+    if (isPasswordRecoveryOpen || hasAuthCallbackParams()) return;
 
     const targetPath = getCanonicalPath(appState, currentView, role);
     const currentPath = window.location.pathname.toLowerCase();
@@ -341,7 +434,7 @@ const App = () => {
         console.warn('History pushState error:', e);
       }
     }
-  }, [appState, currentView, role, getCanonicalPath]);
+  }, [appState, currentView, role, getCanonicalPath, isPasswordRecoveryOpen]);
 
   // Listen for browser navigation events (Back/Forward & hash changes)
   useEffect(() => {
@@ -599,7 +692,8 @@ const App = () => {
       const cached = localStorage.getItem('connectup_cached_profile');
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed && typeof parsed.bannerUrl === 'string' && parsed.bannerUrl.toLowerCase().startsWith('blob:')) {
+        // Never hydrate bannerUrl from localStorage; always load from database
+        if (parsed && typeof parsed === 'object') {
           parsed.bannerUrl = '';
         }
         return parsed;
@@ -622,6 +716,7 @@ const App = () => {
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isUploadingBanner, setIsUploadingBanner] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Synchronize non-privileged role to localStorage (never cache ADMIN privilege)
@@ -633,11 +728,12 @@ const App = () => {
     }
   }, [role]);
 
-  // Synchronize userProfile to localStorage
+  // Synchronize userProfile to localStorage (exclude bannerUrl so banner is strictly DB-backed)
   useEffect(() => {
     if (userProfile && (userProfile.name || userProfile.email)) {
       try {
-        localStorage.setItem('connectup_cached_profile', JSON.stringify(userProfile));
+        const { bannerUrl: _omitBanner, ...cacheableProfile } = userProfile;
+        localStorage.setItem('connectup_cached_profile', JSON.stringify(cacheableProfile));
       } catch {}
     }
   }, [userProfile]);
@@ -866,7 +962,8 @@ const App = () => {
              isActive: currentProfile.isActive
            };
            try {
-             localStorage.setItem('connectup_cached_profile', JSON.stringify(nextProfile));
+             const { bannerUrl: _omitBanner, ...cacheableProfile } = nextProfile;
+             localStorage.setItem('connectup_cached_profile', JSON.stringify(cacheableProfile));
            } catch {}
            return nextProfile;
         });
@@ -1248,6 +1345,15 @@ const App = () => {
 
   const handleUpdatePassword = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!newPassword || newPassword.length < 6) {
+        setNotification({
+             sender: "Error",
+             message: "Password must be at least 6 characters long.",
+             userId: "sys",
+             type: 'error'
+        });
+        return;
+    }
     if (newPassword !== confirmPassword) {
         setNotification({
              sender: "Error",
@@ -1293,7 +1399,7 @@ const App = () => {
     } finally {
         setPasswordUpdating(false);
     }
-  }, [newPassword]);
+  }, [newPassword, confirmPassword]);
 
   const handleSaveProfile = useCallback(async (updatedProfile?: any) => {
     setIsSaving(true);
@@ -1306,16 +1412,16 @@ const App = () => {
         name: profileToSave.name,
         title: profileToSave.title,
         avatarUrl: profileToSave.avatarUrl,
-        bannerUrl: profileToSave.bannerUrl,
         location: profileToSave.location,
         email: profileToSave.email,
         age: normalizedAge
       });
       if (updatedProfile) {
-        const nextProfile = { ...updatedProfile, age: normalizedAge };
+        const nextProfile = { ...updatedProfile, bannerUrl: userProfile.bannerUrl || '', age: normalizedAge };
         setUserProfile(nextProfile);
         try {
-          localStorage.setItem('connectup_cached_profile', JSON.stringify(nextProfile));
+          const { bannerUrl: _omitBanner, ...cacheableProfile } = nextProfile;
+          localStorage.setItem('connectup_cached_profile', JSON.stringify(cacheableProfile));
         } catch {}
       }
       setIsSaving(false);
@@ -1341,6 +1447,7 @@ const App = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     setBannerError(null);
+    setBannerSuccess(null);
     if (file.type === 'image/svg+xml' || /\.svgz?$/i.test(file.name)) {
       setBannerError('SVG files are not supported. Please choose a PNG, JPG, WEBP, or GIF image.');
       e.target.value = '';
@@ -1353,21 +1460,16 @@ const App = () => {
     }
     setIsUploadingBanner(true);
     try {
-      const url = await StorageService.uploadProfileBanner(file);
-      if (url) {
-        setUserProfile(prev => {
-          const next = { ...prev, bannerUrl: url };
-          try {
-            localStorage.setItem('connectup_cached_profile', JSON.stringify(next));
-          } catch {}
-          return next;
-        });
-        await StorageService.updateUserProfile({ bannerUrl: url });
+      const result = await StorageService.saveProfileBanner(file);
+      if (result.ok && result.bannerUrl) {
+        setUserProfile(prev => ({ ...prev, bannerUrl: result.bannerUrl || '' }));
+        setBannerSuccess('Banner saved to database.');
+        setTimeout(() => setBannerSuccess(null), 3500);
       } else {
-        setBannerError('Could not process that image. Please try a PNG, JPG, or WEBP file.');
+        setBannerError(result.error || 'Could not save banner to database.');
       }
-    } catch {
-      setBannerError('Failed to upload banner. Please try again.');
+    } catch (err: any) {
+      setBannerError(err?.message || 'Failed to save banner to database.');
     } finally {
       setIsUploadingBanner(false);
       e.target.value = '';
@@ -1376,14 +1478,22 @@ const App = () => {
 
   const handleRemoveBanner = useCallback(async () => {
     setBannerError(null);
-    setUserProfile(prev => {
-      const next = { ...prev, bannerUrl: '' };
-      try {
-        localStorage.setItem('connectup_cached_profile', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-    await StorageService.updateUserProfile({ bannerUrl: '' });
+    setBannerSuccess(null);
+    setIsUploadingBanner(true);
+    try {
+      const result = await StorageService.removeProfileBanner();
+      if (result.ok) {
+        setUserProfile(prev => ({ ...prev, bannerUrl: '' }));
+        setBannerSuccess('Banner removed from database.');
+        setTimeout(() => setBannerSuccess(null), 3000);
+      } else {
+        setBannerError(result.error || 'Could not remove banner from database.');
+      }
+    } catch (err: any) {
+      setBannerError(err?.message || 'Failed to remove banner from database.');
+    } finally {
+      setIsUploadingBanner(false);
+    }
   }, []);
 
   const handleMatch = useCallback((startup: Startup) => {
@@ -1797,6 +1907,7 @@ const App = () => {
           onRemoveBanner={handleRemoveBanner}
           isUploadingBanner={isUploadingBanner}
           bannerError={bannerError}
+          bannerSuccess={bannerSuccess}
           onUpdatePassword={handleUpdatePassword}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -2148,6 +2259,8 @@ const App = () => {
             <AuthScreen 
               initialMode={authInitialMode}
               initialIsSignUp={authInitialIsSignUp}
+              initialView={authInitialView}
+              onInitialViewConsumed={() => setAuthInitialView('auth')}
               onComplete={handleAuthComplete} 
               onViewLegal={setGlobalLegalView} 
               onBackHome={() => setAppState('LANDING')} 
@@ -2300,107 +2413,195 @@ const App = () => {
           <div className="fixed inset-0 z-[120] flex items-center justify-center p-6">
             <div
               className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-              onClick={() => !isUpdatingRecoveryPassword && setIsPasswordRecoveryOpen(false)}
+              onClick={() => {
+                if (isUpdatingRecoveryPassword) return;
+                clearAuthCallbackParamsFromUrl();
+                setRecoveryLinkInvalid(false);
+                setRecoveryError(null);
+                setIsPasswordRecoveryOpen(false);
+              }}
             />
             <div className="relative bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 w-full max-w-sm rounded-3xl p-8 shadow-2xl pointer-events-auto">
               <button
                 type="button"
-                onClick={() => !isUpdatingRecoveryPassword && setIsPasswordRecoveryOpen(false)}
+                onClick={() => {
+                  if (isUpdatingRecoveryPassword) return;
+                  clearAuthCallbackParamsFromUrl();
+                  setRecoveryLinkInvalid(false);
+                  setRecoveryError(null);
+                  setIsPasswordRecoveryOpen(false);
+                }}
                 className="absolute top-6 right-6 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors"
                 aria-label="Close"
               >
                 <X size={20} />
               </button>
-              <div className="w-12 h-12 bg-amber-50 dark:bg-amber-500/10 text-amber-500 rounded-2xl flex items-center justify-center mb-5 border border-amber-200/70 dark:border-amber-500/20">
-                <KeyRound size={22} />
+              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-5 border ${
+                recoveryLinkInvalid
+                  ? 'bg-red-50 dark:bg-red-500/10 text-red-500 border-red-200/70 dark:border-red-500/20'
+                  : 'bg-amber-50 dark:bg-amber-500/10 text-amber-500 border-amber-200/70 dark:border-amber-500/20'
+              }`}>
+                {recoveryLinkInvalid ? <AlertCircle size={22} /> : <KeyRound size={22} />}
               </div>
               <h2 className="text-2xl font-display font-bold text-zinc-900 dark:text-white mb-2">
-                Set New Password
+                {recoveryLinkInvalid ? 'Reset Link Expired' : 'Set New Password'}
               </h2>
               <p className="text-zinc-500 dark:text-zinc-400 text-xs mb-6 leading-relaxed">
-                Enter a new password for your ConnectUp account below.
+                {recoveryLinkInvalid
+                  ? 'For security, password reset links expire after a short time and can only be used once.'
+                  : 'Enter a new password for your ConnectUp account below.'}
               </p>
 
               {recoveryError && (
-                <div className="p-3 bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-2 border border-red-200/50 dark:border-red-800/30 mb-4 rounded-xl">
+                <div role="alert" className="p-3 bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-semibold flex items-center gap-2 border border-red-200/50 dark:border-red-800/30 mb-4 rounded-xl">
                   <AlertCircle size={15} className="shrink-0" />
                   <span>{recoveryError}</span>
                 </div>
               )}
 
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setRecoveryError(null);
-                  if (!recoveryPassword || recoveryPassword.length < 6) {
-                    setRecoveryError('Password must be at least 6 characters long.');
-                    return;
-                  }
-                  if (recoveryPassword !== recoveryConfirmPassword) {
-                    setRecoveryError('Passwords do not match.');
-                    return;
-                  }
-                  setIsUpdatingRecoveryPassword(true);
-                  try {
-                    const { error } = await supabase.auth.updateUser({ password: recoveryPassword });
-                    if (error) throw error;
-                    setRecoveryPassword('');
-                    setRecoveryConfirmPassword('');
-                    setIsPasswordRecoveryOpen(false);
-                    setNotification({
-                      sender: 'Security',
-                      message: 'Your password has been updated.',
-                      userId: 'system',
-                      type: 'system',
-                    });
-                  } catch (err: any) {
-                    setRecoveryError(err?.message || 'Unable to update password. Please request a fresh reset link.');
-                  } finally {
-                    setIsUpdatingRecoveryPassword(false);
-                  }
-                }}
-                className="space-y-4"
-              >
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    autoComplete="new-password"
-                    value={recoveryPassword}
-                    onChange={(e) => setRecoveryPassword(e.target.value)}
-                    placeholder="At least 6 characters"
-                    className="w-full h-12 px-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  />
+              {recoveryLinkInvalid ? (
+                <div className="space-y-3">
+                  <Button
+                    type="button"
+                    onClick={handleRequestFreshResetLink}
+                    variant="primary"
+                    size="lg"
+                    fullWidth={true}
+                  >
+                    Request New Reset Link
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearAuthCallbackParamsFromUrl();
+                      setRecoveryLinkInvalid(false);
+                      setRecoveryError(null);
+                      setIsPasswordRecoveryOpen(false);
+                      setAuthInitialView('auth');
+                      setAuthInitialIsSignUp(false);
+                      setAppState('AUTH');
+                    }}
+                    className="w-full py-2.5 text-xs font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                  >
+                    Back to Sign In
+                  </button>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Confirm New Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    autoComplete="new-password"
-                    value={recoveryConfirmPassword}
-                    onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
-                    placeholder="Repeat new password"
-                    className="w-full h-12 px-4 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  disabled={isUpdatingRecoveryPassword}
-                  variant="primary"
-                  size="lg"
-                  fullWidth={true}
+              ) : (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setRecoveryError(null);
+                    if (!recoveryPassword || recoveryPassword.length < 6) {
+                      setRecoveryError('Password must be at least 6 characters long.');
+                      return;
+                    }
+                    if (recoveryPassword !== recoveryConfirmPassword) {
+                      setRecoveryError('Passwords do not match.');
+                      return;
+                    }
+                    setIsUpdatingRecoveryPassword(true);
+                    try {
+                      // Ensure Supabase finished exchanging any recovery URL code/hash before updating
+                      let { data: { session } } = await supabase.auth.getSession();
+                      if (!session) {
+                        await new Promise((resolve) => window.setTimeout(resolve, 750));
+                        ({ data: { session } } = await supabase.auth.getSession());
+                      }
+                      if (!session) {
+                        setRecoveryLinkInvalid(true);
+                        setRecoveryError('Your password reset session is missing or expired. Please request a fresh reset link.');
+                        return;
+                      }
+
+                      const { error } = await supabase.auth.updateUser({ password: recoveryPassword });
+                      if (error) throw error;
+
+                      clearAuthCallbackParamsFromUrl();
+                      setRecoveryPassword('');
+                      setRecoveryConfirmPassword('');
+                      setShowRecoveryPassword(false);
+                      setShowRecoveryConfirmPassword(false);
+                      setRecoveryLinkInvalid(false);
+                      setIsPasswordRecoveryOpen(false);
+                      setNotification({
+                        sender: 'Security',
+                        message: 'Your password has been updated.',
+                        userId: 'system',
+                        type: 'system',
+                      });
+                    } catch (err: any) {
+                      const errMsg = String(err?.message || '');
+                      if (/session|expired|invalid|token/i.test(errMsg)) {
+                        setRecoveryLinkInvalid(true);
+                      }
+                      setRecoveryError(errMsg || 'Unable to update password. Please request a fresh reset link.');
+                    } finally {
+                      setIsUpdatingRecoveryPassword(false);
+                    }
+                  }}
+                  className="space-y-4"
                 >
-                  {isUpdatingRecoveryPassword ? <Loader2 className="animate-spin size-4" /> : 'Update Password'}
-                </Button>
-              </form>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showRecoveryPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={recoveryPassword}
+                        onChange={(e) => setRecoveryPassword(e.target.value)}
+                        placeholder="At least 6 characters"
+                        className="w-full h-12 pl-4 pr-11 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRecoveryPassword((prev) => !prev)}
+                        aria-label={showRecoveryPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        {showRecoveryPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+                      Confirm New Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showRecoveryConfirmPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={recoveryConfirmPassword}
+                        onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
+                        placeholder="Repeat new password"
+                        className="w-full h-12 pl-4 pr-11 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm text-zinc-900 dark:text-white focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowRecoveryConfirmPassword((prev) => !prev)}
+                        aria-label={showRecoveryConfirmPassword ? 'Hide password' : 'Show password'}
+                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        {showRecoveryConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                  </div>
+                  <Button
+                    type="submit"
+                    disabled={isUpdatingRecoveryPassword}
+                    variant="primary"
+                    size="lg"
+                    fullWidth={true}
+                  >
+                    {isUpdatingRecoveryPassword ? <Loader2 className="animate-spin size-4" /> : 'Update Password'}
+                  </Button>
+                </form>
+              )}
             </div>
           </div>
         )}

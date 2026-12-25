@@ -328,6 +328,12 @@ const messageDeleteLimiter = limitRate('message_delete', {
   message: 'Too many message deletion requests. Please wait a moment.'
 });
 
+const bannerUploadLimiter = limitRate('banner_upload', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 25,
+  message: 'Too many banner updates. Please wait a moment and try again.'
+});
+
 const isProd = process.env.NODE_ENV === 'production';
 const safeErrorMessage = (err: any, fallback: string) =>
   isProd ? fallback : (err?.message || fallback);
@@ -347,6 +353,60 @@ const sanitizeSafeHttpUrl = (rawUrl: unknown, maxLen = 500): string => {
   try {
     const parsed = new URL(candidate);
     return (parsed.protocol === 'http:' || parsed.protocol === 'https:') ? parsed.toString() : '';
+  } catch {
+    return '';
+  }
+};
+
+const isOriginAllowedForRedirect = (origin: string, req: express.Request): boolean => {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const originHost = parsed.hostname.toLowerCase();
+    const rawHost = String(req.headers.host || '').split(',')[0].trim();
+    const hostName = rawHost.split(':')[0].toLowerCase();
+    const rawFwdHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+    const fwdHostName = rawFwdHost.split(':')[0].toLowerCase();
+    const configured = (process.env.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const appOrigins = [process.env.APP_URL, process.env.VITE_APP_URL]
+      .map((raw) => {
+        try {
+          return raw ? new URL(raw.trim()).origin : '';
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+
+    if (configured.includes(parsed.origin) || appOrigins.includes(parsed.origin)) return true;
+    if (rawHost && (parsed.host === rawHost || (parsed.protocol === 'https:' && originHost === hostName))) return true;
+    if (rawFwdHost && parsed.protocol === 'https:' && (parsed.host === rawFwdHost || originHost === fwdHostName)) return true;
+    if (
+      parsed.protocol === 'https:' &&
+      (/^ais-(dev|pre)-/.test(originHost) && originHost.endsWith('.run.app'))
+    ) {
+      return true;
+    }
+    if (!isProd && (originHost === 'localhost' || originHost === '127.0.0.1')) return true;
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+const sanitizeAllowedRedirectUrl = (rawUrl: unknown, req: express.Request, maxLen = 250): string => {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > maxLen) return '';
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (!isOriginAllowedForRedirect(parsed.origin, req)) return '';
+    return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname);
   } catch {
     return '';
   }
@@ -1002,6 +1062,234 @@ async function startServer() {
       res.json({ success: true, is_active: false });
     } catch (err: any) {
       res.status(500).json({ error: safeErrorMessage(err, 'Failed to deactivate account') });
+    }
+  });
+
+  // Validate raster image magic bytes to prevent disguised executable/SVG uploads
+  const verifyRasterImageBuffer = (buf: Buffer, declaredMime: string): boolean => {
+    if (buf.length < 12) return false;
+    if (declaredMime === 'image/jpeg') {
+      return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    }
+    if (declaredMime === 'image/png') {
+      return (
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47 &&
+        buf[4] === 0x0d &&
+        buf[5] === 0x0a &&
+        buf[6] === 0x1a &&
+        buf[7] === 0x0a
+      );
+    }
+    if (declaredMime === 'image/gif') {
+      const head = buf.subarray(0, 6).toString('ascii');
+      return head === 'GIF87a' || head === 'GIF89a';
+    }
+    if (declaredMime === 'image/webp') {
+      return (
+        buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buf.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    }
+    return false;
+  };
+
+  // Upload and persist profile banner strictly to Supabase Storage + public.profiles.banner_url
+  app.post('/api/user/banner', requireAuth, bannerUploadLimiter, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      if (!isValidUuid(user?.id)) {
+        return res.status(401).json({ error: 'Unauthorized: Sign in required' });
+      }
+      const userId = user.id;
+
+      const rawDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl.trim() : '';
+      const rawExternalUrl = typeof req.body?.bannerUrl === 'string' ? req.body.bannerUrl.trim() : '';
+
+      const bearerToken = req.headers.authorization?.split(' ')[1];
+      const adminSupabase = getAdminSupabase();
+      const userSupabase = getUserScopedSupabase(bearerToken);
+      const dbClient = adminSupabase || userSupabase;
+
+      if (!dbClient) {
+        return res.status(503).json({
+          error: 'Database is not configured on the server. Banner cannot be saved.'
+        });
+      }
+
+      let finalBannerUrl = '';
+      let storedIn: 'storage' | 'database' = 'database';
+
+      if (rawDataUrl) {
+        const match = rawDataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i);
+        if (!match) {
+          return res.status(400).json({ error: 'Unsupported image format. Use PNG, JPG, WEBP, or GIF.' });
+        }
+        const normalizedMime = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+        const ext = normalizedMime === 'image/jpeg' ? 'jpg' : normalizedMime.split('/')[1];
+        const base64Clean = match[2].replace(/\s+/g, '');
+        const buffer = Buffer.from(base64Clean, 'base64');
+
+        if (buffer.length === 0 || buffer.length > 900 * 1024) {
+          return res.status(400).json({ error: 'Banner image is too large after compression. Try a smaller image.' });
+        }
+        if (!verifyRasterImageBuffer(buffer, normalizedMime)) {
+          return res.status(400).json({ error: 'Invalid image file contents.' });
+        }
+
+        const storageClient = adminSupabase || userSupabase;
+        if (storageClient) {
+          const objectPath = `${userId}/banner-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+          const bucketsToTry: Array<'images' | 'avatars'> = ['images', 'avatars'];
+          for (const bucket of bucketsToTry) {
+            let { error: uploadErr } = await storageClient.storage
+              .from(bucket)
+              .upload(objectPath, buffer, { contentType: normalizedMime, upsert: false });
+
+            if (uploadErr && /bucket not found/i.test(String(uploadErr.message || '')) && adminSupabase) {
+              try {
+                await adminSupabase.storage.createBucket(bucket, {
+                  public: true,
+                  allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+                });
+                const retry = await adminSupabase.storage
+                  .from(bucket)
+                  .upload(objectPath, buffer, { contentType: normalizedMime, upsert: false });
+                uploadErr = retry.error;
+              } catch {}
+            }
+
+            if (!uploadErr) {
+              const { data: pubData } = storageClient.storage.from(bucket).getPublicUrl(objectPath);
+              const safePub = sanitizeSafeHttpUrl(pubData?.publicUrl, 1000);
+              if (safePub) {
+                finalBannerUrl = safePub;
+                storedIn = 'storage';
+                break;
+              }
+            } else {
+              console.warn(`[Banner] Storage upload failed in ${bucket}:`, uploadErr.message);
+            }
+          }
+        }
+
+        // If Storage buckets are unavailable, persist the validated compressed image directly in profiles.banner_url
+        if (!finalBannerUrl) {
+          finalBannerUrl = `data:${normalizedMime};base64,${base64Clean}`;
+          storedIn = 'database';
+        }
+      } else if (rawExternalUrl) {
+        const cleanHttp = sanitizeSafeHttpUrl(rawExternalUrl, 1000);
+        if (!cleanHttp) {
+          return res.status(400).json({ error: 'Invalid banner URL.' });
+        }
+        finalBannerUrl = cleanHttp;
+        storedIn = 'storage';
+      } else {
+        return res.status(400).json({ error: 'No banner image provided.' });
+      }
+
+      const { data: updatedRow, error: updateErr } = await dbClient
+        .from('profiles')
+        .update({ banner_url: finalBannerUrl })
+        .eq('id', userId)
+        .select('id, banner_url')
+        .maybeSingle();
+
+      if (updateErr) {
+        const code = String(updateErr.code || '');
+        const msg = String(updateErr.message || '');
+        if (code === '42703' || code === 'PGRST204' || /banner_url/i.test(msg)) {
+          return res.status(422).json({
+            error: "Database column 'banner_url' is missing on public.profiles. Run: ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;",
+            code: 'MISSING_COLUMN'
+          });
+        }
+        console.error('[Banner] Failed to update profiles.banner_url:', code, msg);
+        return res.status(500).json({ error: safeErrorMessage(updateErr, 'Failed to save banner to database.') });
+      }
+
+      if (!updatedRow) {
+        return res.status(404).json({
+          error: 'Profile record not found in database. Complete profile setup and try again.'
+        });
+      }
+
+      return res.json({
+        success: true,
+        bannerUrl: updatedRow.banner_url || finalBannerUrl,
+        storedIn
+      });
+    } catch (err: any) {
+      console.error('[Banner] Upload handler error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to save banner to database.') });
+    }
+  });
+
+  // Remove profile banner strictly from Supabase public.profiles.banner_url
+  app.delete('/api/user/banner', requireAuth, bannerUploadLimiter, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      if (!isValidUuid(user?.id)) {
+        return res.status(401).json({ error: 'Unauthorized: Sign in required' });
+      }
+      const userId = user.id;
+
+      const bearerToken = req.headers.authorization?.split(' ')[1];
+      const adminSupabase = getAdminSupabase();
+      const userSupabase = getUserScopedSupabase(bearerToken);
+      const dbClient = adminSupabase || userSupabase;
+
+      if (!dbClient) {
+        return res.status(503).json({
+          error: 'Database is not configured on the server. Cannot remove banner.'
+        });
+      }
+
+      const { data: existingProfile } = await dbClient
+        .from('profiles')
+        .select('banner_url')
+        .eq('id', userId)
+        .maybeSingle();
+
+      const { data: updatedRow, error: updateErr } = await dbClient
+        .from('profiles')
+        .update({ banner_url: null })
+        .eq('id', userId)
+        .select('id, banner_url')
+        .maybeSingle();
+
+      if (updateErr) {
+        const code = String(updateErr.code || '');
+        const msg = String(updateErr.message || '');
+        if (code === '42703' || code === 'PGRST204' || /banner_url/i.test(msg)) {
+          return res.status(422).json({
+            error: "Database column 'banner_url' is missing on public.profiles. Run: ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;",
+            code: 'MISSING_COLUMN'
+          });
+        }
+        return res.status(500).json({ error: safeErrorMessage(updateErr, 'Failed to remove banner from database.') });
+      }
+
+      if (!updatedRow) {
+        return res.status(404).json({ error: 'Profile record not found in database.' });
+      }
+
+      // Best-effort cleanup of previous storage object owned by this user
+      const prevUrl = typeof existingProfile?.banner_url === 'string' ? existingProfile.banner_url : '';
+      const storageMatch = prevUrl.match(/\/storage\/v1\/object\/public\/(images|avatars)\/(.+)$/);
+      if (storageMatch && storageMatch[2].startsWith(`${userId}/`)) {
+        const bucket = storageMatch[1];
+        const pathInBucket = decodeURIComponent(storageMatch[2].split('?')[0]);
+        await dbClient.storage.from(bucket).remove([pathInBucket]).catch(() => {});
+      }
+
+      return res.json({ success: true, bannerUrl: '' });
+    } catch (err: any) {
+      console.error('[Banner] Delete handler error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to remove banner from database.') });
     }
   });
 
@@ -2520,8 +2808,8 @@ async function startServer() {
       }
 
       const safeRedirect =
-        sanitizeSafeHttpUrl(redirectTo, 250) ||
-        sanitizeSafeHttpUrl(req.headers.origin, 250) ||
+        sanitizeAllowedRedirectUrl(redirectTo, req, 250) ||
+        sanitizeAllowedRedirectUrl(req.headers.origin, req, 250) ||
         sanitizeSafeHttpUrl(process.env.APP_URL, 250) ||
         undefined;
 
@@ -2531,8 +2819,27 @@ async function startServer() {
         ...(safeRedirect ? { options: { redirectTo: safeRedirect } } : {}),
       });
 
+      if (linkErr) {
+        const errCode = String((linkErr as any)?.code || '').toLowerCase();
+        const errMsg = String(linkErr.message || '');
+        const isUserNotFound =
+          (linkErr as any)?.status === 404 ||
+          errCode === 'user_not_found' ||
+          /user not found|no user|not found/i.test(errMsg);
+        if (!isUserNotFound) {
+          console.error('[ForgotPassword] generateLink failed:', {
+            status: (linkErr as any)?.status,
+            code: errCode || undefined,
+            message: errMsg,
+          });
+          return res.status(502).json({ error: 'Password reset service is temporarily unavailable.' });
+        }
+        // Generic success prevents account enumeration when email is not registered
+        return res.json({ success: true });
+      }
+
       const actionLink = linkData?.properties?.action_link;
-      if (!linkErr && actionLink) {
+      if (actionLink) {
         const subject = 'Reset Your ConnectUp Password';
         const text = `We received a request to reset your ConnectUp password.\n\nClick the link below to choose a new password:\n${actionLink}\n\nIf you did not request a password reset, you can safely ignore this email.`;
         const html = `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 540px; margin: 0 auto; padding: 32px 24px; color: #18181b; background: #ffffff; border: 1px solid #e4e4e7;">
@@ -2544,6 +2851,7 @@ async function startServer() {
           <div style="margin-bottom: 24px;">
             <a href="${escapeHtml(actionLink)}" style="display: inline-block; background: #eab308; color: #09090b; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 24px;">Reset Password</a>
           </div>
+          <p style="margin: 0 0 16px 0; font-size: 12px; line-height: 1.5; color: #71717a; word-break: break-all;">If the button doesn&apos;t work, copy and paste this link into your browser:<br /><a href="${escapeHtml(actionLink)}" style="color: #b45309;">${escapeHtml(actionLink)}</a></p>
           <p style="margin: 0; font-size: 12px; color: #a1a1aa;">If you did not request this, you can safely ignore this email.</p>
         </div>`;
 

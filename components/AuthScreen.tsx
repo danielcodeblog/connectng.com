@@ -16,6 +16,8 @@ interface AuthScreenProps {
   onBackHome?: () => void;
   initialMode?: 'user' | 'admin';
   initialIsSignUp?: boolean;
+  initialView?: 'auth' | 'forgotPassword';
+  onInitialViewConsumed?: () => void;
 }
 
 type AuthView = 'welcome' | 'auth' | 'verifyCode' | 'forgotPassword';
@@ -158,8 +160,8 @@ const SideVisual = ({ className = "md:col-span-7" }: { className?: string }) => 
   );
 };
 
-const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLegal, onBackHome, initialIsSignUp = false }) => {
-  const [view, setView] = useState<AuthView>('auth');
+const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLegal, onBackHome, initialIsSignUp = false, initialView = 'auth', onInitialViewConsumed }) => {
+  const [view, setView] = useState<AuthView>(initialView);
   const [isLogin, setIsLogin] = useState(!initialIsSignUp);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -197,6 +199,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
   const [resendCooldown, setResendCooldown] = useState(0);
   const [needsEmailConfirmation, setNeedsEmailConfirmation] = useState(false);
   const [confirmationCooldown, setConfirmationCooldown] = useState(0);
+  const [forgotCooldown, setForgotCooldown] = useState(0);
   const [isResendingConfirmation, setIsResendingConfirmation] = useState(false);
 
   const pendingSignupFallbackRef = useRef<{
@@ -206,6 +209,15 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     password: string;
     metadata: Record<string, any>;
   } | null>(null);
+
+  useEffect(() => {
+    if (initialView === 'forgotPassword') {
+      setView('forgotPassword');
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      onInitialViewConsumed?.();
+    }
+  }, [initialView, onInitialViewConsumed]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -218,6 +230,12 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     const timer = setTimeout(() => setConfirmationCooldown((prev) => Math.max(0, prev - 1)), 1000);
     return () => clearTimeout(timer);
   }, [confirmationCooldown]);
+
+  useEffect(() => {
+    if (forgotCooldown <= 0) return;
+    const timer = setTimeout(() => setForgotCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [forgotCooldown]);
 
   useEffect(() => {
     if (view !== 'verifyCode' || !pendingChallenge || pendingChallenge.deliveryStatus !== 'sending') {
@@ -372,6 +390,12 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
     }
     if (lower.includes('only request this after')) {
       return msg;
+    }
+    if (lower.includes('otp_expired') || lower.includes('token has expired') || lower.includes('email link is invalid')) {
+      return "This reset link has expired or is invalid. Please request a new password reset link.";
+    }
+    if (lower.includes('redirect') && (lower.includes('not allowed') || lower.includes('invalid'))) {
+      return "Password reset redirect URL is not allowed in authentication settings. Please contact support.";
     }
     if (lower.includes("too many requests") || lower.includes("rate limit") || lower.includes("over rate limit")) {
       return "The service is temporarily busy. Please wait a minute and try again.";
@@ -907,10 +931,11 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
   const handleForgotPassword = async (e: React.FormEvent) => {
       e.preventDefault();
+      if (isLoading || forgotCooldown > 0) return;
       setIsLoading(true);
       clearMessages();
 
-      const trimmedEmail = email.trim();
+      const trimmedEmail = email.trim().toLowerCase();
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
           setErrorMsg("Please enter a valid email address.");
@@ -920,6 +945,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
       
       if (StorageService.isMockMode()) {
           setSuccessMsg("Password reset email sent (Mock Mode).");
+          setForgotCooldown(30);
           setIsLoading(false);
           return;
       }
@@ -936,7 +962,8 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                   }),
               });
               await parseAuthApiResponse(res, 'Failed to send reset email.');
-              setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
+              setSuccessMsg(`If an account exists for ${trimmedEmail}, we've sent a password reset link. Please check your inbox and spam folder.`);
+              setForgotCooldown(30);
               return;
           } catch (serverErr: any) {
               if (!isOtpFallbackEligible(serverErr)) {
@@ -948,7 +975,8 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
               redirectTo: window.location.origin,
           });
           if (error) throw error;
-          setSuccessMsg(`Password reset email sent to ${trimmedEmail}. Please check your inbox and spam folder.`);
+          setSuccessMsg(`If an account exists for ${trimmedEmail}, we've sent a password reset link. Please check your inbox and spam folder.`);
+          setForgotCooldown(30);
       } catch (err: any) {
           setErrorMsg(getFriendlyErrorMessage(err));
       } finally {
@@ -1486,7 +1514,7 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
           <div className="w-full h-screen overflow-hidden flex flex-col md:grid md:grid-cols-10 relative z-10">
              
              {/* Left Column (Form Controls) */}
-             <div className="col-span-12 md:col-span-5 p-10 sm:p-14 lg:p-18 flex flex-col justify-between flex-1 h-full overflow-y-hidden no-scrollbar bg-white md:border-r md:border-zinc-100 shadow-[0_24px_60px_rgba(0,0,0,0.05)]">
+             <div className="col-span-12 md:col-span-5 p-6 sm:p-14 lg:p-18 flex flex-col justify-between flex-1 h-full overflow-y-auto no-scrollbar bg-white md:border-r md:border-zinc-100 shadow-[0_24px_60px_rgba(0,0,0,0.05)]">
                 {/* Logo */}
                 <div className="flex items-center justify-center mb-8 select-none">
                     <div className="flex items-center gap-2 blur-[3px]">
@@ -1496,24 +1524,24 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                 </div>
 
                 <div className="flex-1 flex flex-col justify-center">
-                    <form onSubmit={handleForgotPassword} className="w-full">
+                    <form onSubmit={handleForgotPassword} className="w-full max-w-sm mx-auto">
                        {/* Greetings */}
                        <div className="mb-8 text-left">
                          <h2 className="text-4xl sm:text-5xl font-display font-extrabold tracking-tight text-zinc-900 leading-tight">
                            Reset Password
                           </h2>
-                         <p className="text-zinc-400 text-sm mt-2 font-medium">
-                           Enter your email address below and we'll send you a link to reset your password.
+                         <p className="text-zinc-500 text-sm mt-2 font-medium">
+                           Enter your email address below and we&apos;ll send you a link to reset your password.
                          </p>
                        </div>
 
                         {errorMsg && (
-                            <div className="p-4 bg-red-500/10 text-red-600 rounded-none text-xs font-semibold flex items-center border border-red-200/50 mb-4">
+                            <div role="alert" className="p-4 bg-red-500/10 text-red-600 rounded-none text-xs font-semibold flex items-center border border-red-200/50 mb-4">
                                 <AlertCircle size={16} className="mr-2 shrink-0" /> {errorMsg}
                             </div>
                         )}
                         {successMsg && (
-                            <div className="p-4 bg-green-500/10 text-green-600 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
+                            <div role="status" className="p-4 bg-green-500/10 text-green-700 rounded-none text-xs font-semibold flex items-center border border-green-200/50 mb-4">
                                 <CheckCircle2 size={16} className="mr-2 shrink-0" /> {successMsg}
                             </div>
                         )}
@@ -1526,20 +1554,27 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                               value={email} 
                               onChange={setEmail} 
                               required
+                              autoComplete="email"
                               label="Email Address"
                            />
                         </div>
 
-                        <div className="mt-14 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                        <div className="mt-12 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
                              <Button 
                                 type="submit" 
-                                disabled={isLoading} 
+                                disabled={isLoading || forgotCooldown > 0} 
                                 variant="primary"
                                 size="lg"
                                 fullWidth={false}
                                 className="w-full sm:w-auto"
                              >
-                                 {isLoading ? <Loader2 className="animate-spin size-4" /> : 'Send Reset Link'}
+                                 {isLoading ? (
+                                   <Loader2 className="animate-spin size-4" />
+                                 ) : forgotCooldown > 0 ? (
+                                   `Resend in ${forgotCooldown}s`
+                                 ) : (
+                                   'Send Reset Link'
+                                 )}
                              </Button>
 
                             <button 

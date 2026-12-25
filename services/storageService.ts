@@ -174,34 +174,16 @@ const sanitizePersistentBannerUrl = (raw?: unknown): string => {
     return clean;
 };
 
-const readCachedBannerUrl = (uid?: string | null): string => {
-    try {
-        if (typeof window === 'undefined' || !uid) return '';
-        const key = `connectup_profile_banner_${uid}`;
-        const raw = localStorage.getItem(key) || '';
-        const clean = sanitizePersistentBannerUrl(raw);
-        if (raw && !clean) {
-            localStorage.removeItem(key);
-        }
-        return clean;
-    } catch {
-        return '';
-    }
-};
-
-const writeCachedBannerUrl = (uid: string, url: string) => {
+const clearLegacyCachedBannerUrl = (uid?: string | null) => {
     try {
         if (typeof window === 'undefined' || !uid) return;
-        const clean = url ? sanitizePersistentBannerUrl(url) : '';
-        if (clean) {
-            localStorage.setItem(`connectup_profile_banner_${uid}`, clean);
-        } else {
-            localStorage.removeItem(`connectup_profile_banner_${uid}`);
-        }
+        localStorage.removeItem(`connectup_profile_banner_${uid}`);
     } catch {}
 };
 
 const resolveBannerFromRow = (rawBanner: unknown, uid: string): string => {
+    // Always clear any legacy local-only banner cache so the database is the single source of truth
+    clearLegacyCachedBannerUrl(uid);
     const rawStr = typeof rawBanner === 'string' ? rawBanner.trim() : '';
     const persistent = sanitizePersistentBannerUrl(rawStr);
     if (persistent) return persistent;
@@ -217,7 +199,7 @@ const resolveBannerFromRow = (rawBanner: unknown, uid: string): string => {
             if (publicUrl) return publicUrl;
         } catch {}
     }
-    return readCachedBannerUrl(uid) || '';
+    return '';
 };
 
 const normalizeImageUploadMeta = (file: File): { mime: string; ext: string } | null => {
@@ -611,7 +593,7 @@ export const StorageService = {
         if (updates.avatarUrl) dbUpdates.avatar_url = updates.avatarUrl;
         if (updates.bannerUrl !== undefined) {
             const cleanBanner = updates.bannerUrl ? sanitizePersistentBannerUrl(updates.bannerUrl) : '';
-            writeCachedBannerUrl(user.id, cleanBanner);
+            clearLegacyCachedBannerUrl(user.id);
             dbUpdates.banner_url = cleanBanner || null;
         }
         if (updates.email) dbUpdates.email = updates.email;
@@ -639,10 +621,6 @@ export const StorageService = {
             let stripped = false;
             if (msg.includes('read_receipts_enabled') && 'read_receipts_enabled' in dbUpdates) {
                 delete dbUpdates.read_receipts_enabled;
-                stripped = true;
-            }
-            if ((msg.includes('banner_url') || error.code === 'PGRST204' || error.code === '42703') && 'banner_url' in dbUpdates) {
-                delete dbUpdates.banner_url;
                 stripped = true;
             }
             if (!stripped) break;
@@ -896,29 +874,170 @@ export const StorageService = {
   },
 
   uploadProfileBanner: async (file: File): Promise<string | null> => {
+    const result = await StorageService.saveProfileBanner(file);
+    return result.ok ? (result.bannerUrl || null) : null;
+  },
+
+  saveProfileBanner: async (
+    file: File
+  ): Promise<{ ok: boolean; bannerUrl?: string; storedIn?: 'storage' | 'database'; error?: string }> => {
     const meta = normalizeImageUploadMeta(file);
     if (!meta) {
-      console.warn('Blocked unsupported banner image format:', file?.type, file?.name);
-      return null;
+      return { ok: false, error: 'Unsupported image format. Please choose a PNG, JPG, WEBP, or GIF file.' };
     }
     if (file.size > 10 * 1024 * 1024) {
-      console.warn('Banner file exceeds 10MB limit:', file.size);
-      return null;
+      return { ok: false, error: 'Banner image must be 10 MB or smaller.' };
     }
 
     await StorageService.init();
-
-    // Try persistent Supabase Storage buckets first (when configured & authenticated)
-    if (!_isMock) {
-      const normalizedFile = new File([file], `banner-${Date.now()}.${meta.ext}`, { type: meta.mime });
-      const primaryUrl = await StorageService.uploadFile(normalizedFile, 'images');
-      if (primaryUrl && sanitizePersistentBannerUrl(primaryUrl)) return primaryUrl;
-      const avatarBucketUrl = await StorageService.uploadFile(normalizedFile, 'avatars');
-      if (avatarBucketUrl && sanitizePersistentBannerUrl(avatarBucketUrl)) return avatarBucketUrl;
+    if (_isMock) {
+      return {
+        ok: false,
+        error: 'Database is not connected. Banner cannot be stored locally.'
+      };
     }
 
-    // Persistent compressed raster data-URL fallback (survives reloads, never a dead blob: URL)
-    return compressBannerToDataUrl(file);
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return { ok: false, error: 'Please sign in to save your profile banner.' };
+    }
+    clearLegacyCachedBannerUrl(user.id);
+
+    const compressedDataUrl = await compressBannerToDataUrl(file);
+    if (!compressedDataUrl) {
+      return { ok: false, error: 'Could not process that image file. Try a different PNG or JPG.' };
+    }
+
+    // 1. Preferred path: authenticated server route uploads to Storage and persists public.profiles.banner_url
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        const res = await fetch('/api/user/banner', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`
+          },
+          body: JSON.stringify({ imageDataUrl: compressedDataUrl })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body?.success && body?.bannerUrl) {
+          return {
+            ok: true,
+            bannerUrl: sanitizePersistentBannerUrl(body.bannerUrl),
+            storedIn: body.storedIn === 'storage' ? 'storage' : 'database'
+          };
+        }
+        if (res.status !== 404 && res.status !== 502 && res.status !== 503) {
+          return { ok: false, error: body?.error || 'Failed to save banner to database.' };
+        }
+      }
+    } catch (apiErr) {
+      console.warn('Backend /api/user/banner unavailable, trying direct Supabase save:', apiErr);
+    }
+
+    // 2. Fallback: direct Supabase Storage upload + verified profiles.banner_url UPDATE (no localStorage)
+    let targetBannerUrl = '';
+    const normalizedFile = new File([file], `banner-${Date.now()}.${meta.ext}`, { type: meta.mime });
+    const uploadedImageUrl = await StorageService.uploadFile(normalizedFile, 'images');
+    if (uploadedImageUrl && sanitizePersistentBannerUrl(uploadedImageUrl)) {
+      targetBannerUrl = uploadedImageUrl;
+    } else {
+      const uploadedAvatarUrl = await StorageService.uploadFile(normalizedFile, 'avatars');
+      if (uploadedAvatarUrl && sanitizePersistentBannerUrl(uploadedAvatarUrl)) {
+        targetBannerUrl = uploadedAvatarUrl;
+      }
+    }
+
+    let storedIn: 'storage' | 'database' = 'storage';
+    if (!targetBannerUrl) {
+      targetBannerUrl = compressedDataUrl;
+      storedIn = 'database';
+    }
+
+    const { data: updatedRow, error: updateErr } = await supabase
+      .from('profiles')
+      .update({ banner_url: targetBannerUrl })
+      .eq('id', user.id)
+      .select('id, banner_url')
+      .maybeSingle();
+
+    if (updateErr) {
+      const code = String(updateErr.code || '');
+      const msg = String(updateErr.message || '');
+      if (code === '42703' || code === 'PGRST204' || /banner_url/i.test(msg)) {
+        return {
+          ok: false,
+          error: "Database column 'banner_url' is missing on public.profiles. Run: ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;"
+        };
+      }
+      return { ok: false, error: updateErr.message || 'Failed to save banner to database.' };
+    }
+    if (!updatedRow) {
+      return { ok: false, error: 'Profile record not found in database.' };
+    }
+
+    return {
+      ok: true,
+      bannerUrl: sanitizePersistentBannerUrl(updatedRow.banner_url) || targetBannerUrl,
+      storedIn
+    };
+  },
+
+  removeProfileBanner: async (): Promise<{ ok: boolean; error?: string }> => {
+    await StorageService.init();
+    if (_isMock) {
+      return { ok: false, error: 'Database is not connected. Cannot modify banner.' };
+    }
+    const user = await getAuthenticatedUser();
+    if (!user) {
+      return { ok: false, error: 'Please sign in to remove your profile banner.' };
+    }
+    clearLegacyCachedBannerUrl(user.id);
+
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (accessToken) {
+        const res = await fetch('/api/user/banner', {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && body?.success) {
+          return { ok: true };
+        }
+        if (res.status !== 404 && res.status !== 502 && res.status !== 503) {
+          return { ok: false, error: body?.error || 'Failed to remove banner from database.' };
+        }
+      }
+    } catch (apiErr) {
+      console.warn('Backend DELETE /api/user/banner unavailable, trying direct Supabase update:', apiErr);
+    }
+
+    const { data: updatedRow, error: updateErr } = await supabase
+      .from('profiles')
+      .update({ banner_url: null })
+      .eq('id', user.id)
+      .select('id, banner_url')
+      .maybeSingle();
+
+    if (updateErr) {
+      const code = String(updateErr.code || '');
+      const msg = String(updateErr.message || '');
+      if (code === '42703' || code === 'PGRST204' || /banner_url/i.test(msg)) {
+        return {
+          ok: false,
+          error: "Database column 'banner_url' is missing on public.profiles. Run: ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;"
+        };
+      }
+      return { ok: false, error: updateErr.message || 'Failed to remove banner from database.' };
+    }
+    if (!updatedRow) {
+      return { ok: false, error: 'Profile record not found in database.' };
+    }
+    return { ok: true };
   },
 
   uploadFile: async (file: File, bucket: string = 'images'): Promise<string | null> => {

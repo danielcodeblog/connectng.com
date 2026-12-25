@@ -59,6 +59,7 @@ interface SettingsViewProps {
   onRemoveBanner?: () => void;
   isUploadingBanner?: boolean;
   bannerError?: string | null;
+  bannerSuccess?: string | null;
   onUpdatePassword: (e: React.FormEvent) => void;
   passwordState: {
     new: string;
@@ -222,6 +223,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRemoveBanner,
   isUploadingBanner = false,
   bannerError = null,
+  bannerSuccess = null,
   onUpdatePassword,
   passwordState,
   notificationState,
@@ -662,7 +664,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     )}
 
                     {(bannerError || bannerDidFail) && (
-                      <div className="absolute bottom-2.5 left-3 z-10 max-w-[65%] rounded-lg bg-black/70 text-amber-200 backdrop-blur-md px-2.5 py-1 text-[11px] font-medium">
+                      <div className="sr-only" role="alert">
                         {bannerError || 'Banner failed to load. Please upload a new image.'}
                       </div>
                     )}
@@ -693,7 +695,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         ) : (
                           <ImageIcon size={12} className="text-[#EAB308]" />
                         )}
-                        <span>{isUploadingBanner ? 'Uploading...' : hasVisibleBanner ? 'Change banner' : 'Add banner'}</span>
+                        <span>{isUploadingBanner ? 'Saving...' : hasVisibleBanner ? 'Change banner' : 'Add banner'}</span>
                       </button>
                     </div>
                   </div>
@@ -748,6 +750,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <span>Upload photo</span>
                     </button>
                   </div>
+                  {(bannerError || bannerDidFail || bannerSuccess) && (
+                    <div
+                      role={bannerError || bannerDidFail ? 'alert' : 'status'}
+                      className={`mx-5 sm:mx-6 mb-5 px-3 py-2 rounded-xl border text-xs font-medium ${
+                        bannerError || bannerDidFail
+                          ? 'bg-red-50 dark:bg-red-950/30 border-red-200/80 dark:border-red-900/60 text-red-700 dark:text-red-300'
+                          : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                      }`}
+                    >
+                      {bannerError || (bannerDidFail ? 'Banner failed to load from database. Please upload a new image.' : bannerSuccess)}
+                    </div>
+                  )}
                 </section>
 
                 {/* Grouped Identity Inputs Card */}

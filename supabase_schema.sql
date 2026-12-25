@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     id UUID REFERENCES auth.users(id) ON DELETE CASCADE PRIMARY KEY,
     full_name TEXT,
     avatar_url TEXT,
+    banner_url TEXT,
     title TEXT,
     role TEXT DEFAULT 'MEMBER',
     plan TEXT DEFAULT 'free',
@@ -77,13 +78,14 @@ CREATE POLICY "Profiles are viewable by authenticated users"
     USING (true);
 
 -- Ensure profile columns referenced by public_profiles exist on pre-existing tables
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS bio TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS website TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL;
 
 -- Non-PII public profile projection (excludes email, age, billing_cycle, subscription_end_date, deactivation_reason)
 CREATE OR REPLACE VIEW public.public_profiles AS
-SELECT id, full_name, avatar_url, title, role, bio, location, website, created_at
+SELECT id, full_name, avatar_url, banner_url, title, role, bio, location, website, created_at
 FROM public.profiles;
 GRANT SELECT ON public.public_profiles TO anon, authenticated;
 
@@ -497,6 +499,70 @@ CREATE POLICY "Participants can update message status and receipts" ON public.me
         WHERE id = messages.chat_id AND (investor_id = auth.uid() OR startup_id = auth.uid())
     )
 );
+DROP POLICY IF EXISTS "Senders can delete their unread messages" ON public.messages;
+CREATE POLICY "Senders can delete their unread messages" ON public.messages FOR DELETE USING (
+    auth.uid() = sender_id AND
+    COALESCE(status, 'sent') <> 'read' AND
+    read_at IS NULL AND
+    NOT EXISTS (
+        SELECT 1 FROM public.message_read_receipts r
+        WHERE r.message_id = messages.id
+    )
+);
+
+CREATE OR REPLACE FUNCTION public.delete_unread_message(p_message_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_uid UUID := auth.uid();
+    v_msg RECORD;
+    v_has_receipt BOOLEAN := FALSE;
+BEGIN
+    IF v_uid IS NULL THEN
+        RETURN jsonb_build_object('deleted', false, 'reason', 'unauthorized');
+    END IF;
+
+    SELECT id, chat_id, sender_id, status, read_at
+    INTO v_msg
+    FROM public.messages
+    WHERE id = p_message_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('deleted', false, 'reason', 'not_found');
+    END IF;
+
+    IF v_msg.sender_id IS DISTINCT FROM v_uid THEN
+        RETURN jsonb_build_object('deleted', false, 'reason', 'forbidden');
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1 FROM public.message_read_receipts r
+        WHERE r.message_id = p_message_id AND r.reader_id IS DISTINCT FROM v_uid
+    ) INTO v_has_receipt;
+
+    IF COALESCE(v_msg.status, 'sent') = 'read' OR v_msg.read_at IS NOT NULL OR v_has_receipt THEN
+        RETURN jsonb_build_object('deleted', false, 'reason', 'already_read', 'read_at', v_msg.read_at);
+    END IF;
+
+    DELETE FROM public.messages
+    WHERE id = p_message_id
+      AND sender_id = v_uid
+      AND COALESCE(status, 'sent') <> 'read'
+      AND read_at IS NULL;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('deleted', false, 'reason', 'already_read');
+    END IF;
+
+    RETURN jsonb_build_object('deleted', true, 'chat_id', v_msg.chat_id, 'message_id', p_message_id);
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.delete_unread_message(UUID) TO authenticated;
 
 -- Relational Read Receipts Table
 CREATE TABLE IF NOT EXISTS public.message_read_receipts (

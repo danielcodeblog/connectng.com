@@ -9,11 +9,13 @@ create table if not exists public.profiles (
   full_name text,
   title text,
   avatar_url text,
+  banner_url text,
   location text,
   role text,
   plan text default 'free',
   updated_at timestamp with time zone
 );
+alter table public.profiles add column if not exists banner_url text;
 alter table public.profiles enable row level security;
 drop policy if exists "Public profiles are viewable by everyone" on public.profiles;
 drop policy if exists "Authenticated users can view profiles" on public.profiles;

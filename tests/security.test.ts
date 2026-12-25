@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { safeHttpUrl, isSafeMediaUrl, safeMediaUrl } from '../lib/urlSafety';
+import { analyzeMessageSafety, inspectExternalLink } from '../lib/scamProtection';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const readRepoFile = (relPath: string) => fs.readFileSync(path.join(ROOT, relPath), 'utf8');
@@ -131,3 +132,60 @@ test('Database RLS schemas and Vercel routing exclude bypasses', () => {
   assert.equal(apiResendCode.includes('/api/admin/'), false);
   assert.equal(apiVerifyCode.includes('/api/admin/'), false);
 });
+
+test('Scammer Beware engine detects advance-fee, crypto, off-platform traps, and suspicious links', () => {
+  const cleanResult = analyzeMessageSafety('Hi Maya, loved your product demo! Let us schedule a Google Meet next Tuesday to review Q3 retention.');
+  assert.equal(cleanResult.level, 'safe');
+  assert.equal(cleanResult.signals.length, 0);
+
+  const scamResult = analyzeMessageSafety(
+    'Your round is approved! Message me on Telegram @fake_vc and send a $450 processing fee in USDT TRC20 via https://bit.ly/escrow-claim'
+  );
+  assert.equal(scamResult.level, 'high');
+  assert.ok(scamResult.signals.some((s) => s.category === 'advance_fee'));
+  assert.ok(scamResult.signals.some((s) => s.category === 'crypto_or_gift'));
+  assert.ok(scamResult.signals.some((s) => s.category === 'off_platform'));
+  assert.ok(scamResult.signals.some((s) => s.category === 'suspicious_link'));
+
+  assert.equal(inspectExternalLink('https://bit.ly/claim-now').isSuspicious, true);
+  assert.equal(inspectExternalLink('https://connectupp.com/founders').isSuspicious, false);
+  assert.equal(inspectExternalLink('https://docsend.com/view/abc').status, 'verified');
+  assert.equal(inspectExternalLink('https://evil-docsend.com/login').severity, 'high');
+  assert.equal(inspectExternalLink('https://google.com@evil.xyz/deck').severity, 'high');
+  assert.equal(inspectExternalLink('http://192.168.1.50/verify').severity, 'high');
+  assert.equal(inspectExternalLink('javascript:alert(1)').severity, 'high');
+
+  const bareLinkScan = analyzeMessageSafety('bit.ly/escrow-claim');
+  assert.equal(bareLinkScan.urls.length, 1);
+  assert.equal(bareLinkScan.level, 'high');
+  assert.equal(bareLinkScan.inspectedLinks[0]?.isShortener, true);
+
+  const webmailVcScan = analyzeMessageSafety('Hi founder, our venture fund investment committee is ready—reply to partner@gmail.com');
+  assert.ok(webmailVcScan.signals.some((s) => s.id === 'vc-webmail-impersonation'));
+
+  const serverCode = readRepoFile('server.ts');
+  assert.match(serverCode, /app\.post\('\/api\/safety\/report-scam',\s*requireAuth,\s*scamReportLimiter/);
+});
+
+test('Unread message deletion enforces sender ownership, auth, and unread state across server, SQL, and UI', () => {
+  const serverCode = readRepoFile('server.ts');
+  const supaSql = readRepoFile('supabase_schema.sql');
+  const msgSql = readRepoFile('realtime_chat_read_receipts.sql');
+  const chatCode = readRepoFile('components/ChatInterface.tsx');
+
+  assert.match(serverCode, /app\.delete\('\/api\/messages\/:messageId',\s*requireAuth,\s*messageDeleteLimiter/);
+  assert.match(serverCode, /if \(!isValidUuid\(messageId\)\)/);
+  assert.match(serverCode, /if \(msg\.sender_id !== user\.id\)/);
+  assert.match(serverCode, /if \(msg\.status === 'read' \|\| Boolean\(existingReadAt\)\)/);
+  assert.match(serverCode, /\.is\('read_at',\s*null\)/);
+
+  assert.match(supaSql, /CREATE POLICY "Senders can delete their unread messages" ON public\.messages FOR DELETE/);
+  assert.match(supaSql, /CREATE OR REPLACE FUNCTION public\.delete_unread_message\(p_message_id UUID\)/);
+  assert.match(msgSql, /CREATE POLICY "Senders can delete their unread messages" ON public\.messages/);
+  assert.match(msgSql, /CREATE OR REPLACE FUNCTION public\.delete_unread_message\(p_message_id UUID\)/);
+
+  assert.match(chatCode, /msg\.status !== 'read' &&\s*!msg\.readAt/);
+  assert.match(chatCode, /payload\.type === 'DELETE'/);
+});
+
+

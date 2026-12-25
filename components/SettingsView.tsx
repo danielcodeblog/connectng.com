@@ -34,11 +34,17 @@ import {
   ShieldCheck,
   Sparkles,
   Play,
+  Image as ImageIcon,
+  Loader2,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { SettingsTabs, SettingsTabItem } from './SettingsTabs';
 import { LEGAL_DOCUMENTS } from './LegalView';
 import { HelpModal } from './HelpModal';
+import { ScammerBewareModal, ScammerBewareTab } from './ScammerBewareModal';
+import { SCAM_GOLDEN_RULES } from '../lib/scamProtection';
+import { StorageService } from '../services/storageService';
+import { safeMediaUrl } from '../lib/urlSafety';
 import gsap from 'gsap';
 import { runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
 
@@ -49,6 +55,9 @@ interface SettingsViewProps {
   setBillingCycle: (cycle: 'monthly' | 'yearly' | 'free') => void;
   onUpdateProfile: (data: any) => void;
   onAvatarChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onBannerChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onRemoveBanner?: () => void;
+  isUploadingBanner?: boolean;
   onUpdatePassword: (e: React.FormEvent) => void;
   passwordState: {
     new: string;
@@ -208,6 +217,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   setBillingCycle,
   onUpdateProfile,
   onAvatarChange,
+  onBannerChange,
+  onRemoveBanner,
+  isUploadingBanner = false,
   onUpdatePassword,
   passwordState,
   notificationState,
@@ -262,6 +274,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [isSubmittingReactivation, setIsSubmittingReactivation] = useState(false);
   const [actionNotice, setActionNotice] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [isHelpModalOpen, setIsHelpModalOpen] = useState(false);
+  const [isScamModalOpen, setIsScamModalOpen] = useState(false);
+  const [scamModalTab, setScamModalTab] = useState<ScammerBewareTab>('guide');
+  const [blockedUsers, setBlockedUsers] = useState(() =>
+    StorageService.getBlockedUsers(userProfile?.id || null)
+  );
 
   useEffect(() => {
     if (initialTab) {
@@ -346,6 +363,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     localProfile?.avatar ||
     userProfile?.avatarUrl ||
     '';
+
+  const bannerSrc = safeMediaUrl(
+    localProfile?.bannerUrl ||
+      localProfile?.banner_url ||
+      userProfile?.bannerUrl ||
+      ''
+  );
 
   const profileChecklist = useMemo(
     () => [
@@ -469,13 +493,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       id: 'profile',
       label: 'My Profile',
       group: 'Account',
-      keywords: 'name avatar photo bio location age email identity card',
+      keywords: 'name avatar photo banner cover bio location age email identity card',
     },
     {
       id: 'password',
       label: 'Security',
       group: 'Account',
       keywords: 'password login protection strength access',
+    },
+    {
+      id: 'safety',
+      label: 'Scammer Beware',
+      group: 'Account',
+      keywords: 'scam fraud safety beware phishing upfront fee report block checker',
     },
     {
       id: 'account',
@@ -562,7 +592,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {renderSectionHeader(
               'Account / Profile',
               'Public Profile',
-              'Manage your personal details, photo, and contact email.',
+              'Manage your personal details, profile banner, photo, and contact email.',
               <div className="flex items-center gap-3">
                 <ProgressRing percent={profileCompleteness.percent} size={42} strokeWidth={3.5}>
                   <span className="text-[10px] font-mono tabular-nums font-semibold text-zinc-900 dark:text-zinc-100">
@@ -583,16 +613,64 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-7 items-start">
               {/* Left 7 Columns: Studio Form */}
               <div className="xl:col-span-7 space-y-6 min-w-0">
-                {/* Avatar Upload Studio Card */}
+                {/* Banner & Avatar Upload Studio Card */}
                 <section
                   data-settings-section
                   className="rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#121216] overflow-hidden"
                 >
-                  <div
-                    aria-hidden="true"
-                    className="h-16 w-full bg-[radial-gradient(rgba(113,113,122,0.18)_1px,transparent_1px)] [background-size:14px_14px] border-b border-zinc-200/60 dark:border-zinc-800/70"
+                  <input
+                    type="file"
+                    id="banner-upload"
+                    className="hidden"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={onBannerChange}
                   />
-                  <div className="px-5 sm:px-6 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-9">
+                  <div className="relative h-28 sm:h-36 w-full bg-gradient-to-r from-amber-500/20 via-zinc-900/10 to-amber-500/30 dark:from-zinc-800 dark:via-zinc-900 dark:to-zinc-800 border-b border-zinc-200/60 dark:border-zinc-800/70 overflow-hidden">
+                    {bannerSrc ? (
+                      <>
+                        <img
+                          src={bannerSrc}
+                          alt="Profile cover banner"
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/10 to-black/35 pointer-events-none" />
+                      </>
+                    ) : (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 opacity-45 bg-[radial-gradient(#eab308_1px,transparent_1px)] [background-size:16px_16px]"
+                      />
+                    )}
+
+                    <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+                      {bannerSrc && onRemoveBanner && (
+                        <button
+                          type="button"
+                          onClick={onRemoveBanner}
+                          disabled={isUploadingBanner}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/55 hover:bg-black/75 text-white border border-white/15 backdrop-blur-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                        >
+                          <Trash2 size={12} />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('banner-upload')?.click()}
+                        disabled={isUploadingBanner}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-zinc-900/90 hover:bg-white dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 border border-zinc-200/80 dark:border-zinc-700 backdrop-blur-md text-[11px] font-semibold transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 disabled:opacity-60"
+                      >
+                        {isUploadingBanner ? (
+                          <Loader2 size={12} className="animate-spin text-[#EAB308]" />
+                        ) : (
+                          <ImageIcon size={12} className="text-[#EAB308]" />
+                        )}
+                        <span>{isUploadingBanner ? 'Uploading...' : bannerSrc ? 'Change banner' : 'Add banner'}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="px-5 sm:px-6 pb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-9 relative z-10">
                     <div className="flex items-end gap-4 min-w-0">
                       <input
                         type="file"
@@ -1731,6 +1809,100 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         );
 
+      case 'safety': {
+        const currentUid = localProfile?.id || userProfile?.id || null;
+        return (
+          <div className="max-w-[780px] space-y-6">
+            {renderSectionHeader(
+              'Account / Trust & Safety',
+              'Scammer Beware',
+              'Simple rules to stay safe while fundraising and manage blocked accounts.',
+              <button
+                type="button"
+                onClick={() => {
+                  setScamModalTab('report');
+                  setIsScamModalOpen(true);
+                }}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Report Scam
+              </button>
+            )}
+
+            <section
+              data-settings-section
+              className="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#131317] divide-y divide-zinc-200/70 dark:divide-zinc-800/70 overflow-hidden"
+            >
+              {SCAM_GOLDEN_RULES.map((rule) => (
+                <div key={rule.number} className="px-5 py-4 flex items-start gap-4">
+                  <span className="font-mono tabular-nums text-xs font-semibold text-amber-600 dark:text-[#EAB308] pt-0.5 shrink-0">
+                    {rule.number}.
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="text-[13.5px] font-semibold text-zinc-950 dark:text-white leading-snug">
+                      {rule.title}
+                    </h3>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed max-w-[68ch]">
+                      {rule.detail}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </section>
+
+            <section
+              data-settings-section
+              className="rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-[#FAFAFB] dark:bg-[#131317] overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-zinc-200/70 dark:border-zinc-800/70 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
+                    Blocked Accounts
+                  </h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Members you block are hidden from your messages.
+                  </p>
+                </div>
+                <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
+                  {blockedUsers.length}
+                </span>
+              </div>
+
+              {blockedUsers.length === 0 ? (
+                <p className="px-5 py-5 text-xs text-zinc-500 dark:text-zinc-400 bg-white dark:bg-[#101014]">
+                  You have not blocked any accounts.
+                </p>
+              ) : (
+                <div className="divide-y divide-zinc-200/70 dark:divide-zinc-800/70 bg-white dark:bg-[#101014]">
+                  {blockedUsers.map((entry) => (
+                    <div key={entry.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-zinc-950 dark:text-white truncate">
+                          {entry.name}
+                        </p>
+                        <p className="text-[11px] font-mono tabular-nums text-zinc-400">
+                          {new Date(entry.blockedAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const updated = await StorageService.unblockUser(entry.id, currentUid);
+                          setBlockedUsers(updated);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        Unblock
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      }
+
       case 'account':
         return (
           <div className="max-w-[820px] space-y-8">
@@ -2398,6 +2570,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           });
           setTimeout(() => setActionNotice(null), 5000);
         }}
+      />
+
+      <ScammerBewareModal
+        isOpen={isScamModalOpen}
+        onClose={() => {
+          setIsScamModalOpen(false);
+          setBlockedUsers(StorageService.getBlockedUsers(localProfile?.id || userProfile?.id || null));
+        }}
+        initialTab={scamModalTab}
+        defaultRole={isInvestor ? 'investor' : 'founder'}
+        currentUserId={localProfile?.id || userProfile?.id || null}
+        onUserBlocked={() =>
+          setBlockedUsers(StorageService.getBlockedUsers(localProfile?.id || userProfile?.id || null))
+        }
+        onUserUnblocked={() =>
+          setBlockedUsers(StorageService.getBlockedUsers(localProfile?.id || userProfile?.id || null))
+        }
       />
     </div>
   );

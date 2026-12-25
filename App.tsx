@@ -589,6 +589,7 @@ const App = () => {
     location: string;
     age?: number | string | null;
     avatarUrl: string;
+    bannerUrl?: string;
     plan?: string;
     role?: UserRole | string;
     billingCycle?: string | null;
@@ -607,6 +608,7 @@ const App = () => {
       location: '',
       age: null,
       avatarUrl: '',
+      bannerUrl: '',
       plan: 'free',
       billingCycle: null,
       subscriptionEndDate: null,
@@ -614,6 +616,7 @@ const App = () => {
   });
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [isUploadingBanner, setIsUploadingBanner] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Synchronize non-privileged role to localStorage (never cache ADMIN privilege)
@@ -844,6 +847,7 @@ const App = () => {
              name: currentProfile.name || prev.name || '',
              title: currentProfile.title || prev.title || '',
              avatarUrl: currentProfile.avatarUrl || prev.avatarUrl || '',
+             bannerUrl: currentProfile.bannerUrl !== undefined ? currentProfile.bannerUrl : (prev.bannerUrl || ''),
              location: currentProfile.location || prev.location || '',
              age: currentProfile.age !== undefined ? currentProfile.age : (prev.age ?? null),
              email: email || currentProfile.email || prev.email,
@@ -1131,6 +1135,7 @@ const App = () => {
       location: '',
       age: null,
       avatarUrl: '',
+      bannerUrl: '',
     });
     setAppState('AUTH');
     setSettingsPath('root');
@@ -1163,6 +1168,7 @@ const App = () => {
                   location: '',
                   age: null,
                   avatarUrl: '',
+                  bannerUrl: '',
               });
               
               setAppState('AUTH');
@@ -1293,6 +1299,7 @@ const App = () => {
         name: profileToSave.name,
         title: profileToSave.title,
         avatarUrl: profileToSave.avatarUrl,
+        bannerUrl: profileToSave.bannerUrl,
         location: profileToSave.location,
         email: profileToSave.email,
         age: normalizedAge
@@ -1321,6 +1328,27 @@ const App = () => {
         }
         setIsUploadingAvatar(false);
     }
+  }, []);
+
+  const handleBannerChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingBanner(true);
+    try {
+      const url = await StorageService.uploadProfileBanner(file);
+      if (url) {
+        setUserProfile(prev => ({ ...prev, bannerUrl: url }));
+        await StorageService.updateUserProfile({ bannerUrl: url });
+      }
+    } finally {
+      setIsUploadingBanner(false);
+      e.target.value = '';
+    }
+  }, []);
+
+  const handleRemoveBanner = useCallback(async () => {
+    setUserProfile(prev => ({ ...prev, bannerUrl: '' }));
+    await StorageService.updateUserProfile({ bannerUrl: '' });
   }, []);
 
   const handleMatch = useCallback((startup: Startup) => {
@@ -1642,7 +1670,7 @@ const App = () => {
       return (
         <div className="min-h-screen w-full bg-[#fefce8] dark:bg-zinc-950 flex justify-center items-center py-6 px-4">
           <UserProfileView 
-            userId={(userProfile as any)?.id || 'me'} 
+            userId={(userProfile as any)?.id || currentUserId || 'me'} 
             onClose={() => setCurrentView(isProCommunityMember ? 'community' : 'home')} 
             onMessage={handleCommunityMessage}
           />
@@ -1730,6 +1758,9 @@ const App = () => {
           setBillingCycle={setBillingCycle}
           onUpdateProfile={handleSaveProfile}
           onAvatarChange={handleAvatarChange}
+          onBannerChange={handleBannerChange}
+          onRemoveBanner={handleRemoveBanner}
+          isUploadingBanner={isUploadingBanner}
           onUpdatePassword={handleUpdatePassword}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -1884,6 +1915,9 @@ const App = () => {
       isCreatingPost, 
       handleSaveProfile, 
       handleAvatarChange, 
+      handleBannerChange,
+      handleRemoveBanner,
+      isUploadingBanner,
       handleLogout, 
       isConfirmingDelete, 
       isDeletingAccount, 

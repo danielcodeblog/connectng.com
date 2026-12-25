@@ -1,13 +1,14 @@
 import { Startup, ChatSession, Message, UserRole, CommunityPost, CommunityComment, Reaction, Meeting, BlogPost } from '../types';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { EncryptionService } from './encryptionService';
-import { safeHttpUrl } from '../lib/urlSafety';
+import { safeHttpUrl, safeMediaUrl } from '../lib/urlSafety';
 import {
   AdminAccessState,
   EMPTY_ADMIN_ACCESS,
   FULL_ADMIN_ACCESS,
   sanitizeAdminPermissions,
 } from '../lib/adminPermissions';
+import { BlockedUserEntry, ScamReportCategory } from '../lib/scamProtection';
 
 // Helper for UUIDs
 const generateUUID = () => {
@@ -158,10 +159,33 @@ const MOCK_PROFILE = {
     name: '',
     title: '',
     avatarUrl: '',
+    bannerUrl: '',
     location: '',
     email: '',
     role: UserRole.INVESTOR,
     plan: 'free'
+};
+
+const readCachedBannerUrl = (uid?: string | null): string => {
+    try {
+        if (typeof window === 'undefined' || !uid) return '';
+        const raw = localStorage.getItem(`connectup_profile_banner_${uid}`) || '';
+        return safeMediaUrl(raw) || '';
+    } catch {
+        return '';
+    }
+};
+
+const writeCachedBannerUrl = (uid: string, url: string) => {
+    try {
+        if (typeof window === 'undefined' || !uid) return;
+        const clean = url ? (safeMediaUrl(url) || '') : '';
+        if (clean) {
+            localStorage.setItem(`connectup_profile_banner_${uid}`, clean);
+        } else {
+            localStorage.removeItem(`connectup_profile_banner_${uid}`);
+        }
+    } catch {}
 };
 
 const MOCK_STARTUPS: Startup[] = [];
@@ -405,6 +429,7 @@ export const StorageService = {
             title: data.title,
             age: resolvedAge,
             avatarUrl: data.avatar_url,
+            bannerUrl: safeMediaUrl(data.banner_url) || readCachedBannerUrl(uid) || '',
             location: data.location,
             email: data.email,
             role: (data.role as string)?.toUpperCase() as UserRole,
@@ -429,6 +454,7 @@ export const StorageService = {
     location: string, 
     age: number | null,
     avatarUrl: string, 
+    bannerUrl: string | null,
     email: string, 
     role: UserRole, 
     plan: string,
@@ -437,7 +463,14 @@ export const StorageService = {
     readReceiptsEnabled: boolean
   }>) => {
     await StorageService.init();
-    if (_isMock) { Object.assign(MOCK_PROFILE, updates); return; }
+    if (_isMock) {
+      const nextUpdates: Record<string, any> = { ...updates };
+      if (updates.bannerUrl !== undefined) {
+        nextUpdates.bannerUrl = updates.bannerUrl ? (safeMediaUrl(updates.bannerUrl) || '') : '';
+      }
+      Object.assign(MOCK_PROFILE, nextUpdates);
+      return;
+    }
     try {
         const user = await getAuthenticatedUser();
         if (!user) return;
@@ -447,6 +480,11 @@ export const StorageService = {
         if (updates.location) dbUpdates.location = updates.location;
         if (updates.age !== undefined) dbUpdates.age = updates.age;
         if (updates.avatarUrl) dbUpdates.avatar_url = updates.avatarUrl;
+        if (updates.bannerUrl !== undefined) {
+            const cleanBanner = updates.bannerUrl ? (safeMediaUrl(updates.bannerUrl) || '') : '';
+            writeCachedBannerUrl(user.id, cleanBanner);
+            dbUpdates.banner_url = cleanBanner || null;
+        }
         if (updates.email) dbUpdates.email = updates.email;
         if (updates.role) dbUpdates.role = updates.role;
         if (updates.readReceiptsEnabled !== undefined) dbUpdates.read_receipts_enabled = updates.readReceiptsEnabled;
@@ -459,15 +497,29 @@ export const StorageService = {
             dbUpdates.subscription_tier = updates.plan === 'pro' ? 'pro' : 'free';
             dbUpdates.subscription_status = updates.plan === 'pro' ? 'active' : 'inactive';
         }
-        
-        let { error } = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
-        if (error && error.message?.includes('read_receipts_enabled')) {
-            delete dbUpdates.read_receipts_enabled;
-            if (Object.keys(dbUpdates).length > 0) {
-                const retry = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
-                error = retry.error;
-            } else {
+
+        if (Object.keys(dbUpdates).length === 0) return;
+
+        let error: any = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const res = await supabase.from('profiles').update(dbUpdates).eq('id', user.id);
+            error = res.error;
+            if (!error) break;
+
+            const msg = String(error.message || '');
+            let stripped = false;
+            if (msg.includes('read_receipts_enabled') && 'read_receipts_enabled' in dbUpdates) {
+                delete dbUpdates.read_receipts_enabled;
+                stripped = true;
+            }
+            if ((msg.includes('banner_url') || error.code === 'PGRST204' || error.code === '42703') && 'banner_url' in dbUpdates) {
+                delete dbUpdates.banner_url;
+                stripped = true;
+            }
+            if (!stripped) break;
+            if (Object.keys(dbUpdates).length === 0) {
                 error = null;
+                break;
             }
         }
         if (error) handleSupabaseError(error, 'updateUserProfile');
@@ -711,6 +763,15 @@ export const StorageService = {
   },
 
   uploadProfilePicture: async (file: File, userId?: string): Promise<string | null> => {
+    return StorageService.uploadFile(file, 'avatars');
+  },
+
+  uploadProfileBanner: async (file: File): Promise<string | null> => {
+    if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+      return null;
+    }
+    const primaryUrl = await StorageService.uploadFile(file, 'images');
+    if (primaryUrl) return primaryUrl;
     return StorageService.uploadFile(file, 'avatars');
   },
 
@@ -2932,7 +2993,7 @@ export const StorageService = {
                   try {
                       if (payload.eventType === 'INSERT') callback({ type: 'INSERT', message: payload.new });
                       else if (payload.eventType === 'UPDATE') callback({ type: 'UPDATE', message: payload.new });
-                      else if (payload.eventType === 'DELETE') callback({ type: 'DELETE', id: payload.old.id });
+                      else if (payload.eventType === 'DELETE') callback({ type: 'DELETE', id: payload.old?.id, chatId: payload.old?.chat_id });
                   } catch (err) {
                       console.warn('Error in message subscription callback:', err);
                   }
@@ -3054,6 +3115,13 @@ export const StorageService = {
                       callback({ ...payload.new, _eventType: 'UPDATE', _table: 'messages' });
                   } catch (err) {
                       console.warn('Error in global message UPDATE callback:', err);
+                  }
+              })
+              .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'messages' }, (payload) => {
+                  try {
+                      callback({ ...(payload.old || {}), _eventType: 'DELETE', _table: 'messages' });
+                  } catch (err) {
+                      console.warn('Error in global message DELETE callback:', err);
                   }
               })
               .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, (payload) => {
@@ -3229,6 +3297,159 @@ export const StorageService = {
       } catch (e) { 
           console.error("Error adding message to DB:", e);
           return null; 
+      }
+  },
+
+  deleteUnreadMessage: async (
+      messageId: string
+  ): Promise<{ ok: boolean; alreadyRead?: boolean; readAt?: string | null; error?: string }> => {
+      await StorageService.init();
+      const trimmedId = (messageId || '').trim();
+      if (!trimmedId) {
+          return { ok: false, error: 'Missing message identifier.' };
+      }
+
+      if (_isMock) {
+          const idx = MOCK_MESSAGES.findIndex((m: any) => m.id === trimmedId);
+          if (idx === -1) {
+              return { ok: false, error: 'Message not found.' };
+          }
+          const target = MOCK_MESSAGES[idx];
+          if (target.status === 'read' || Boolean(target.readAt)) {
+              return {
+                  ok: false,
+                  alreadyRead: true,
+                  readAt: target.readAt || null,
+                  error: 'This message has already been read and cannot be deleted.'
+              };
+          }
+          MOCK_MESSAGES.splice(idx, 1);
+          return { ok: true };
+      }
+
+      try {
+          const user = await getAuthenticatedUser();
+          if (!user) {
+              return { ok: false, error: 'Please sign in to delete messages.' };
+          }
+
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+
+          if (accessToken) {
+              try {
+                  const res = await fetch(`/api/messages/${encodeURIComponent(trimmedId)}`, {
+                      method: 'DELETE',
+                      headers: {
+                          Authorization: `Bearer ${accessToken}`
+                      }
+                  });
+                  const body = await res.json().catch(() => ({}));
+                  if (res.ok && body?.success) {
+                      return { ok: true };
+                  }
+                  if (res.status === 409 || body?.code === 'ALREADY_READ') {
+                      return {
+                          ok: false,
+                          alreadyRead: true,
+                          readAt: body?.readAt || null,
+                          error: body?.error || 'This message has already been read and cannot be deleted.'
+                      };
+                  }
+                  if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404 || res.status === 429) {
+                      return {
+                          ok: false,
+                          error: body?.error || 'Unable to delete this message.'
+                      };
+                  }
+              } catch (apiErr) {
+                  console.warn('Backend message delete unavailable, falling back to Supabase:', apiErr);
+              }
+          }
+
+          // Fallback 1: Atomic Supabase RPC
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('delete_unread_message', {
+              p_message_id: trimmedId
+          });
+          if (!rpcErr && rpcData && typeof rpcData === 'object') {
+              if ((rpcData as any).deleted) {
+                  return { ok: true };
+              }
+              const reason = (rpcData as any).reason;
+              if (reason === 'already_read') {
+                  return {
+                      ok: false,
+                      alreadyRead: true,
+                      readAt: (rpcData as any).read_at || null,
+                      error: 'This message has already been read and cannot be deleted.'
+                  };
+              }
+              if (reason === 'forbidden') {
+                  return { ok: false, error: 'You can only delete your own messages.' };
+              }
+              if (reason === 'not_found') {
+                  return { ok: false, error: 'Message not found.' };
+              }
+          }
+
+          // Fallback 2: Direct RLS-protected conditional DELETE
+          const { data: existing, error: fetchErr } = await supabase
+              .from('messages')
+              .select('id, sender_id, status, read_at')
+              .eq('id', trimmedId)
+              .maybeSingle();
+
+          if (fetchErr) {
+              return { ok: false, error: 'Failed to verify message read status.' };
+          }
+          if (!existing) {
+              return { ok: false, error: 'Message not found.' };
+          }
+          if (existing.sender_id !== user.id) {
+              return { ok: false, error: 'You can only delete your own messages.' };
+          }
+          if (existing.status === 'read' || Boolean(existing.read_at)) {
+              return {
+                  ok: false,
+                  alreadyRead: true,
+                  readAt: existing.read_at || null,
+                  error: 'This message has already been read and cannot be deleted.'
+              };
+          }
+
+          const { data: deletedRows, error: delErr } = await supabase
+              .from('messages')
+              .delete()
+              .eq('id', trimmedId)
+              .eq('sender_id', user.id)
+              .is('read_at', null)
+              .or('status.neq.read,status.is.null')
+              .select('id');
+
+          if (delErr) {
+              return { ok: false, error: 'Could not delete this message right now.' };
+          }
+          if (!deletedRows || deletedRows.length === 0) {
+              const { data: recheck } = await supabase
+                  .from('messages')
+                  .select('status, read_at')
+                  .eq('id', trimmedId)
+                  .maybeSingle();
+              if (recheck && (recheck.status === 'read' || Boolean(recheck.read_at))) {
+                  return {
+                      ok: false,
+                      alreadyRead: true,
+                      readAt: recheck.read_at || null,
+                      error: 'This message has already been read and cannot be deleted.'
+                  };
+              }
+              return { ok: false, error: 'Delete permission is not enabled for this message yet.' };
+          }
+
+          return { ok: true };
+      } catch (e: any) {
+          console.error('Error deleting unread message:', e);
+          return { ok: false, error: e?.message || 'Failed to delete message.' };
       }
   },
 
@@ -3477,6 +3698,202 @@ export const StorageService = {
       } catch (e) {
           console.error("Error submitting report:", e);
           return false;
+      }
+  },
+
+  getBlockedUsers: (userId?: string | null): BlockedUserEntry[] => {
+      try {
+          const scope = (userId || _cachedUser?.id || 'default').trim();
+          const raw = localStorage.getItem(`connectup_blocked_users_${scope}`);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return [];
+          return parsed.filter((item: any) => item && typeof item.id === 'string' && typeof item.name === 'string');
+      } catch {
+          return [];
+      }
+  },
+
+  isUserBlocked: (targetUserId?: string | null, currentUserId?: string | null): boolean => {
+      if (!targetUserId) return false;
+      const list = StorageService.getBlockedUsers(currentUserId);
+      return list.some((entry) => entry.id === targetUserId);
+  },
+
+  blockUser: async (target: { id: string; name: string; reason?: string }, currentUserId?: string | null): Promise<BlockedUserEntry[]> => {
+      const uid = currentUserId || (await StorageService.getCurrentUserId()) || 'default';
+      const existing = StorageService.getBlockedUsers(uid);
+      if (existing.some((item) => item.id === target.id)) {
+          return existing;
+      }
+      const next: BlockedUserEntry[] = [
+          {
+              id: target.id,
+              name: target.name || 'Blocked Member',
+              reason: target.reason,
+              blockedAt: new Date().toISOString(),
+          },
+          ...existing,
+      ];
+      try {
+          localStorage.setItem(`connectup_blocked_users_${uid}`, JSON.stringify(next));
+      } catch {}
+      return next;
+  },
+
+  unblockUser: async (targetId: string, currentUserId?: string | null): Promise<BlockedUserEntry[]> => {
+      const uid = currentUserId || (await StorageService.getCurrentUserId()) || 'default';
+      const existing = StorageService.getBlockedUsers(uid);
+      const next = existing.filter((item) => item.id !== targetId);
+      try {
+          localStorage.setItem(`connectup_blocked_users_${uid}`, JSON.stringify(next));
+      } catch {}
+      return next;
+  },
+
+  submitScamReport: async (params: {
+      category: ScamReportCategory;
+      targetType?: 'user' | 'chat' | 'startup' | 'post';
+      targetUserId?: string | null;
+      targetId?: string | null;
+      targetLabel?: string;
+      details: string;
+      evidenceSnippet?: string;
+      alsoBlock?: boolean;
+  }): Promise<{ ok: boolean; error?: string }> => {
+      await StorageService.init();
+      const user = await getAuthenticatedUser();
+
+      if (params.alsoBlock && params.targetUserId) {
+          await StorageService.blockUser(
+              {
+                  id: params.targetUserId,
+                  name: params.targetLabel || 'Reported Account',
+                  reason: params.category,
+              },
+              user?.id
+          );
+      }
+
+      if (_isMock) {
+          return { ok: true };
+      }
+
+      try {
+          const session = (await supabase.auth.getSession()).data.session;
+          if (session?.access_token) {
+              const res = await fetch('/api/safety/report-scam', {
+                  method: 'POST',
+                  headers: {
+                      'Content-Type': 'application/json',
+                      'Authorization': `Bearer ${session.access_token}`,
+                  },
+                  body: JSON.stringify({
+                      category: params.category,
+                      targetType: params.targetType || 'user',
+                      targetUserId: params.targetUserId || null,
+                      targetId: params.targetId || null,
+                      targetLabel: params.targetLabel || '',
+                      details: params.details,
+                      evidenceSnippet: params.evidenceSnippet || '',
+                  }),
+              });
+              if (res.ok) {
+                  return { ok: true };
+              }
+              const errJson = await res.json().catch(() => ({}));
+              if (res.status >= 400 && res.status < 500 && res.status !== 404) {
+                  return { ok: false, error: errJson?.error || 'Could not submit scam report.' };
+              }
+          }
+
+          if (user?.id) {
+              const cleanUuid = (val?: string | null) =>
+                  typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim())
+                      ? val.trim()
+                      : null;
+              const targetSummary = [
+                  params.targetLabel ? `Target: ${params.targetLabel}` : '',
+                  `Details: ${params.details.trim()}`,
+                  params.evidenceSnippet ? `Evidence: ${params.evidenceSnippet.trim()}` : '',
+              ]
+                  .filter(Boolean)
+                  .join(' | ')
+                  .slice(0, 1800);
+
+              const targetUserUuid = cleanUuid(params.targetUserId);
+              const targetEntityUuid = cleanUuid(params.targetId) || targetUserUuid;
+
+              const payload: Record<string, any> = {
+                  reporter_id: user.id,
+                  reported_profile_id: targetUserUuid,
+                  target_type: params.targetType || 'user',
+                  target_id: targetEntityUuid,
+                  target_content: targetSummary,
+                  reason: `scam:${params.category}`,
+                  severity: 'high',
+                  status: 'pending',
+              };
+
+              const optionalCols = ['severity', 'status', 'target_type', 'target_id', 'target_content'];
+              let triedNullFk = false;
+              let triedSelfReporter = false;
+              let lastError: any = null;
+
+              for (let attempt = 0; attempt < 8; attempt++) {
+                  const { error } = await supabase.from('reports').insert(payload);
+                  if (!error) return { ok: true };
+
+                  lastError = error;
+                  const code = String(error.code || '');
+                  const msg = String(error.message || '');
+
+                  if (code === 'PGRST204' || code === '42703' || /column .* does not exist|schema cache/i.test(msg)) {
+                      const nextOptional = optionalCols.find((col) => col in payload);
+                      if (nextOptional) {
+                          delete payload[nextOptional];
+                          if (nextOptional === 'target_content' && targetSummary) {
+                              payload.reason = `scam:${params.category} | ${targetSummary}`.slice(0, 1800);
+                          }
+                          continue;
+                      }
+                  }
+
+                  if (code === '23502' && !payload.reported_profile_id) {
+                      payload.reported_profile_id = triedNullFk ? user.id : (targetUserUuid || targetEntityUuid || user.id);
+                      triedSelfReporter = payload.reported_profile_id === user.id;
+                      continue;
+                  }
+
+                  if (code === '23503') {
+                      if ('target_id' in payload && payload.target_id !== null) {
+                          payload.target_id = null;
+                      }
+                      if (!triedNullFk && payload.reported_profile_id !== null) {
+                          payload.reported_profile_id = null;
+                          triedNullFk = true;
+                          continue;
+                      }
+                      if (!triedSelfReporter && payload.reported_profile_id !== user.id) {
+                          payload.reported_profile_id = user.id;
+                          triedSelfReporter = true;
+                          continue;
+                      }
+                  }
+
+                  break;
+              }
+
+              return {
+                  ok: false,
+                  error: lastError?.message || 'Could not record safety report right now. Please try again.',
+              };
+          }
+
+          return { ok: false, error: 'Please sign in to submit a safety report.' };
+      } catch (e: any) {
+          console.error('Error submitting scam report:', e);
+          return { ok: false, error: e?.message || 'Unable to send safety report.' };
       }
   },
 

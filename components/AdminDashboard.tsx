@@ -3929,7 +3929,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               {r.severity} priority
                             </span>
                             <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
-                            <span className="text-zinc-500 dark:text-zinc-400 capitalize">{r.reason}</span>
+                            <span className="text-zinc-500 dark:text-zinc-400 capitalize">
+                              {String(r.reason || 'other').replace(/^scam:/, 'Scam · ').replace(/_/g, ' ')}
+                            </span>
                             <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                             <span className="text-zinc-500 dark:text-zinc-400">Reported by {r.reporterName}</span>
                           </div>

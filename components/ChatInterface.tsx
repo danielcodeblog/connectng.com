@@ -5,7 +5,8 @@ import {
   Search, Video, MessageCircle,
   User, Check, CheckCheck, Clock, FileText, Download,
   ImagePlus, FileImage, FileSpreadsheet,
-  FileVideo, FileAudio, FileArchive, File
+  FileVideo, FileAudio, FileArchive, File,
+  ShieldCheck, AlertTriangle, X, Trash2, Loader2
 } from 'lucide-react';
 import { UserRole, Message, ChatSession } from '../types';
 import { StorageService } from '../services/storageService';
@@ -14,6 +15,8 @@ import { EncryptionService } from '../services/encryptionService';
 import { playChatNotificationSound } from '../services/soundService';
 import { StatusIndicator } from './StatusIndicator';
 import { safeMediaUrl } from '../lib/urlSafety';
+import { analyzeConversationSafety, getFlaggedMessageSnippet } from '../lib/scamProtection';
+import { ScammerBewareModal, ScammerBewareTab, ScammerBewareTarget } from './ScammerBewareModal';
 import gsap from 'gsap';
 import { glideIndicator, prefersReducedMotion, runPanelSwap, runStaggerEntrance } from '../lib/gsapMotion';
 
@@ -118,6 +121,11 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const [isLoadingChats, setIsLoadingChats] = useState(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [pendingMessageIds, setPendingMessageIds] = useState<string[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
+  const deleteNoticeTimerRef = useRef<any>(null);
 
   // Refs
   const chatRootRef = useRef<HTMLDivElement>(null);
@@ -135,6 +143,13 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
   const maxViewportHeightRef = useRef<number>(typeof window !== 'undefined' ? window.innerHeight : 0);
   const isKeyboardOpenRef = useRef<boolean>(false);
   const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  // Scammer Beware Safety State
+  const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  const [dismissedSafetyChatIds, setDismissedSafetyChatIds] = useState<Record<string, boolean>>({});
+  const [scamModalOpen, setScamModalOpen] = useState(false);
+  const [scamModalTab, setScamModalTab] = useState<ScammerBewareTab>('guide');
+  const [scamModalTarget, setScamModalTarget] = useState<ScammerBewareTarget | null>(null);
 
   // Keep refs in sync
   useEffect(() => {
@@ -251,6 +266,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
       if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (peerTypingTimeoutRef.current) clearTimeout(peerTypingTimeoutRef.current);
+      if (deleteNoticeTimerRef.current) clearTimeout(deleteNoticeTimerRef.current);
 
       window.removeEventListener('resize', scheduleMetrics);
       window.removeEventListener('orientationchange', handleOrientationChange);
@@ -278,6 +294,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
       const userId = await StorageService.getCurrentUserId();
       if (userId) {
         setCurrentUserId(userId);
+        setBlockedUserIds(StorageService.getBlockedUsers(userId).map((u) => u.id));
         await loadChats();
       }
     };
@@ -345,6 +362,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
     const sub = StorageService.subscribeToGlobalMessages(async (msg) => {
         if (msg._table === 'chats') {
+            await loadChats(true);
+            return;
+        }
+
+        if (msg._eventType === 'DELETE') {
+            if (msg.id && msg.chat_id === selectedChatId) {
+                setMessages(prev => prev.filter(m => m.id !== msg.id));
+                setConfirmDeleteId(prev => (prev === msg.id ? null : prev));
+            }
             await loadChats(true);
             return;
         }
@@ -421,6 +447,8 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
     setIsPeerTyping(false);
     setIsPeerOnline(false);
+    setConfirmDeleteId(null);
+    setDeleteNotice(null);
 
     const markActiveChatRead = async () => {
       // Clear local unread badge immediately when viewing the chat
@@ -501,6 +529,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
       } else if (payload.type === 'UPDATE') {
         const raw = payload.message;
         if (raw.chat_id !== selectedChatId) return;
+        if (raw.status === 'read' || raw.read_at) {
+          setConfirmDeleteId(prev => (prev === raw.id ? null : prev));
+        }
         setMessages(prev => prev.map(m => m.id === raw.id ? {
           ...m,
           status: raw.status || m.status,
@@ -508,9 +539,19 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
           readAt: raw.read_at || m.readAt,
           reactions: raw.reactions || m.reactions || []
         } : m));
+      } else if (payload.type === 'DELETE') {
+        if (!payload.id) return;
+        setMessages(prev => prev.filter(m => m.id !== payload.id));
+        setConfirmDeleteId(prev => (prev === payload.id ? null : prev));
+        loadChats(true);
       } else if (payload.type === 'READ_RECEIPT') {
         const ids = new Set(payload.messageIds || []);
         const readAt = payload.readAt || new Date().toISOString();
+        setConfirmDeleteId(prev => {
+          if (!prev) return null;
+          if (ids.has(prev) || payload.readerId) return null;
+          return prev;
+        });
         setMessages(prev => prev.map(m => {
           if (m.isMe && (ids.has(m.id) || (payload.readerId && m.status !== 'read'))) {
             return { ...m, status: 'read', deliveredAt: m.deliveredAt || readAt, readAt: m.readAt || readAt };
@@ -635,6 +676,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
     };
 
     setMessages(prev => [...prev, optimisticMsg]);
+    setPendingMessageIds(prev => (prev.includes(clientUuid) ? prev : [...prev, clientUuid]));
     setInput('');
     scrollToBottom({ smooth: true, force: true });
     setIsSending(true);
@@ -652,6 +694,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
     } catch (e) {
       console.error("Send failed", e);
     } finally {
+      setPendingMessageIds(prev => prev.filter(id => id !== clientUuid));
       setIsSending(false);
     }
   };
@@ -677,16 +720,92 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
     };
 
     setMessages(prev => [...prev, optimisticMsg]);
+    setPendingMessageIds(prev => (prev.includes(clientUuid) ? prev : [...prev, clientUuid]));
     scrollToBottom();
 
-    // Save message with the uploaded file URL
-    const saved = await StorageService.addMessage({
-        ...optimisticMsg,
-        text: fileUrl || file.name // Use URL if upload succeeded
-    }, selectedChatId);
-    if (saved) {
-       setMessages(prev => prev.map(m => m.id === clientUuid ? { ...saved, isMe: true, status: saved.status || m.status } : m));
-       loadChats(true);
+    try {
+      // Save message with the uploaded file URL
+      const saved = await StorageService.addMessage({
+          ...optimisticMsg,
+          text: fileUrl || file.name // Use URL if upload succeeded
+      }, selectedChatId);
+      if (saved) {
+         setMessages(prev => prev.map(m => m.id === clientUuid ? { ...saved, isMe: true, status: saved.status || m.status } : m));
+         loadChats(true);
+      }
+    } finally {
+      setPendingMessageIds(prev => prev.filter(id => id !== clientUuid));
+    }
+  };
+
+  const showDeleteNotice = (msgText: string) => {
+    setDeleteNotice(msgText);
+    if (deleteNoticeTimerRef.current) clearTimeout(deleteNoticeTimerRef.current);
+    deleteNoticeTimerRef.current = setTimeout(() => {
+      setDeleteNotice(null);
+    }, 4500);
+  };
+
+  const formatLastMessagePreview = (msg?: Message | null): string => {
+    if (!msg) return 'Matched! Say hello.';
+    if (msg.type === 'audio') return 'Audio';
+    if (msg.type === 'document') return msg.text || msg.fileName || 'Attachment';
+    if (msg.type === 'image') return msg.text || 'Image';
+    return msg.text || 'Message';
+  };
+
+  const handleDeleteUnreadMessage = async (msg: Message) => {
+    if (!msg?.id || !selectedChatId) return;
+    if (!msg.isMe || msg.id.startsWith('temp-') || pendingMessageIds.includes(msg.id)) return;
+    if (msg.status === 'read' || Boolean(msg.readAt)) {
+      setConfirmDeleteId(null);
+      showDeleteNotice('This message has already been read and cannot be deleted.');
+      return;
+    }
+
+    setDeletingMessageId(msg.id);
+    try {
+      const res = await StorageService.deleteUnreadMessage(msg.id);
+      if (res.ok) {
+        setConfirmDeleteId(null);
+        setMessages(prev => {
+          const remaining = prev.filter(m => m.id !== msg.id);
+          const newest = remaining[remaining.length - 1];
+          setChats(prevChats =>
+            prevChats.map(c =>
+              c.id === selectedChatId
+                ? {
+                    ...c,
+                    lastMessage: formatLastMessagePreview(newest),
+                    lastMessageSenderId: newest?.senderId,
+                    lastMessageStatus: newest?.status || 'sent',
+                    lastMessageReadAt: newest?.readAt ? String(newest.readAt) : null,
+                    timestamp: newest?.timestamp || c.timestamp
+                  }
+                : c
+            )
+          );
+          return remaining;
+        });
+        loadChats(true);
+      } else if (res.alreadyRead) {
+        setConfirmDeleteId(null);
+        const readAtVal = res.readAt || new Date().toISOString();
+        setMessages(prev =>
+          prev.map(m =>
+            m.id === msg.id
+              ? { ...m, status: 'read', deliveredAt: m.deliveredAt || readAtVal, readAt: m.readAt || readAtVal }
+              : m
+          )
+        );
+        loadChats(true);
+        showDeleteNotice(res.error || 'This message was just read and can no longer be deleted.');
+      } else {
+        setConfirmDeleteId(null);
+        showDeleteNotice(res.error || 'Could not delete this message.');
+      }
+    } finally {
+      setDeletingMessageId(null);
     }
   };
 
@@ -697,9 +816,15 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
 
   // --- Render Components ---
 
-  const unreadChatsCount = chats.filter(c => c.unread > 0).length;
+  const blockedSet = React.useMemo(() => new Set(blockedUserIds), [blockedUserIds]);
+  const visibleChats = React.useMemo(
+    () => chats.filter((c) => !c.startupId || !blockedSet.has(c.startupId)),
+    [chats, blockedSet]
+  );
 
-  const filteredChats = chats.filter(c => {
+  const unreadChatsCount = visibleChats.filter(c => c.unread > 0).length;
+
+  const filteredChats = visibleChats.filter(c => {
     const matchesSearch = c.startupName.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesFilter = chatFilter === 'all' || c.unread > 0;
     return matchesSearch && matchesFilter;
@@ -772,6 +897,26 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
     }
   }
 
+  const conversationRisk = React.useMemo(() => analyzeConversationSafety(messages), [messages]);
+  const flaggedMessageSnippet = React.useMemo(() => getFlaggedMessageSnippet(messages), [messages]);
+  const isSafetyNoticeDismissed = Boolean(selectedChatId && dismissedSafetyChatIds[selectedChatId]);
+
+  const openScammerBeware = (tab: ScammerBewareTab, evidence?: string) => {
+    setScamModalTab(tab);
+    setScamModalTarget(
+      activeChat
+        ? {
+            userId: activeChat.startupId || null,
+            targetId: activeChat.id,
+            targetType: 'chat',
+            name: headerName,
+            evidenceSnippet: evidence || '',
+          }
+        : null
+    );
+    setScamModalOpen(true);
+  };
+
   // Time formatter
   const formatTime = (dateStr: string | Date) => {
     const d = new Date(dateStr);
@@ -798,9 +943,9 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="text-[19px] font-bold tracking-[-0.025em] text-zinc-950 dark:text-white" id="chat-messages-header">Messages</h1>
-              {chats.length > 0 && (
+              {visibleChats.length > 0 && (
                 <span className="text-[11px] font-mono tabular-nums text-zinc-400 dark:text-zinc-500">
-                  {chats.length}
+                  {visibleChats.length}
                 </span>
               )}
             </div>
@@ -1035,6 +1180,96 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
               </div>
             </div>
 
+            {/* Scammer Beware Live Thread Alert / Advisory Bar */}
+            {conversationRisk.level !== 'safe' ? (
+              <div
+                role="alert"
+                className={`px-4 py-2.5 sm:px-6 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs shrink-0 ${
+                  conversationRisk.level === 'high'
+                    ? 'bg-red-50/95 dark:bg-red-950/35 border-red-200/90 dark:border-red-900/60 text-red-950 dark:text-red-200'
+                    : 'bg-amber-50/95 dark:bg-amber-950/25 border-amber-200/90 dark:border-amber-800/50 text-amber-950 dark:text-amber-200'
+                }`}
+              >
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                  <AlertTriangle
+                    size={15}
+                    className={`shrink-0 mt-0.5 sm:mt-0 ${
+                      conversationRisk.level === 'high'
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <span className="font-semibold">Scammer Beware: </span>
+                    <span className="opacity-90">
+                      {conversationRisk.signals[0]?.title || conversationRisk.summary}
+                      {conversationRisk.signals.length > 1 ? ` (+${conversationRisk.signals.length - 1} more)` : ''}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => openScammerBeware('guide')}
+                    className="px-3 py-1.5 rounded-lg border border-current/25 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Safety guide
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openScammerBeware('report', flaggedMessageSnippet || conversationRisk.signals[0]?.matchedText)}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Report &amp; Block
+                  </button>
+                </div>
+              </div>
+            ) : !isSafetyNoticeDismissed ? (
+              <div className="px-4 py-2 sm:px-6 border-b border-zinc-200/70 dark:border-zinc-800/70 bg-[#FAFAFB] dark:bg-[#131317] flex items-center justify-between gap-3 text-xs text-zinc-600 dark:text-zinc-400 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck size={14} className="text-amber-600 dark:text-[#EAB308] shrink-0" />
+                  <p className="truncate">
+                    <strong className="font-semibold text-zinc-800 dark:text-zinc-200">Scammer Beware:</strong>{' '}
+                    Never pay upfront fees, share OTPs, or send crypto before verified diligence.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openScammerBeware('guide')}
+                    className="px-2 py-1 rounded text-xs font-medium text-amber-700 dark:text-[#EAB308] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Safety guide
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectedChatId && setDismissedSafetyChatIds((prev) => ({ ...prev, [selectedChatId]: true }))}
+                    aria-label="Dismiss Scammer Beware tip"
+                    className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer shrink-0"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {deleteNotice && (
+              <div
+                role="status"
+                className="px-4 py-2 sm:px-6 border-b border-amber-200/80 dark:border-amber-800/50 bg-amber-50/90 dark:bg-amber-950/30 text-amber-950 dark:text-amber-200 text-xs flex items-center justify-between gap-2 shrink-0"
+              >
+                <span>{deleteNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setDeleteNotice(null)}
+                  aria-label="Dismiss notice"
+                  className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
             {/* Messages Area */}
             <div 
               ref={messagesContainerRef}
@@ -1072,6 +1307,14 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                       ? (isConsecutiveSameDay ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl rounded-tr-none') 
                       : (isConsecutiveSameDay ? 'rounded-2xl rounded-tl-md' : 'rounded-2xl rounded-tl-none');
 
+                    const canDeleteUnread = Boolean(
+                      isMe &&
+                      !msg.id.startsWith('temp-') &&
+                      !pendingMessageIds.includes(msg.id) &&
+                      msg.status !== 'read' &&
+                      !msg.readAt
+                    );
+
                     return (
                       <React.Fragment key={msg.id}>
                         {isNewDay && (
@@ -1084,7 +1327,7 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                           </div>
                         )}
 
-                        <div data-chat-msg className={`flex w-full ${isMe ? 'justify-end' : 'justify-start'} ${isConsecutiveSameDay ? 'mt-0.5' : 'mt-3'}`}>
+                        <div data-chat-msg className={`group/msg flex w-full ${isMe ? 'justify-end' : 'justify-start'} ${isConsecutiveSameDay ? 'mt-0.5' : 'mt-3'}`}>
                           <div className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-[85%] sm:max-w-[70%]`}>
                             
                             {showAvatar && !isMe && (
@@ -1205,6 +1448,43 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
                                   )}
                                 </div>
                               </div>
+
+                              {canDeleteUnread && (
+                                confirmDeleteId === msg.id ? (
+                                  <div className="flex items-center gap-1 mb-0.5 shrink-0 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-lg px-1.5 py-1 shadow-xs">
+                                    <button
+                                      type="button"
+                                      disabled={deletingMessageId === msg.id}
+                                      onClick={() => handleDeleteUnreadMessage(msg)}
+                                      className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-60 transition-colors cursor-pointer flex items-center gap-1"
+                                      aria-label="Confirm delete unread message"
+                                    >
+                                      {deletingMessageId === msg.id ? <Loader2 size={11} className="animate-spin" /> : null}
+                                      <span>{deletingMessageId === msg.id ? 'Deleting' : 'Delete'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={deletingMessageId === msg.id}
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="p-1 rounded text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 cursor-pointer"
+                                      aria-label="Cancel delete"
+                                      title="Cancel"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(msg.id)}
+                                    aria-label="Delete unread message"
+                                    title="Delete unread message"
+                                    className="mb-1 p-1.5 rounded-lg text-zinc-400 hover:text-red-600 dark:text-zinc-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all cursor-pointer shrink-0 opacity-70 md:opacity-0 md:group-hover/msg:opacity-100 focus-visible:opacity-100"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )
+                              )}
                             </div>
                             {isMe && readReceiptsEnabled && idx === messages.length - 1 && !msg.id.startsWith('temp-') && (
                               <span className="text-[10px] font-medium text-zinc-400 dark:text-zinc-500 mt-1 mr-1 select-none flex items-center gap-1">
@@ -1356,6 +1636,25 @@ const ChatInterface: React.FC<ChatInterfaceProps> = React.memo(({
            </div>
         </motion.div>
       )}
+
+      <ScammerBewareModal
+        isOpen={scamModalOpen}
+        onClose={() => setScamModalOpen(false)}
+        initialTab={scamModalTab}
+        initialTarget={scamModalTarget}
+        defaultRole={role === UserRole.INVESTOR ? 'investor' : 'founder'}
+        currentUserId={currentUserId}
+        onUserBlocked={(blockedId) => {
+          setBlockedUserIds((prev) => (prev.includes(blockedId) ? prev : [...prev, blockedId]));
+          if (activeChat?.startupId === blockedId) {
+            setSelectedChatId(null);
+          }
+          setScamModalOpen(false);
+        }}
+        onUserUnblocked={(unblockedId) => {
+          setBlockedUserIds((prev) => prev.filter((id) => id !== unblockedId));
+        }}
+      />
     </div>
 
   );

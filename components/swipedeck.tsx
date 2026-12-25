@@ -13,6 +13,7 @@ import UserProfileView from './UserProfileView';
 import { getCompanyLogo } from './CompanyLogos';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
 import { safeHttpUrl } from '../lib/urlSafety';
+import { SCAM_REPORT_CATEGORIES, ScamReportCategory } from '../lib/scamProtection';
 
 interface SwipeDeckProps {
   onMatch?: (startup: Startup) => void;
@@ -35,6 +36,8 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
   const [memoCard, setMemoCard] = useState<Startup | null>(null); 
   const [reportCard, setReportCard] = useState<Startup | null>(null);
   const [reportReason, setReportReason] = useState('');
+  const [reportCategory, setReportCategory] = useState<ScamReportCategory>('fake_traction_or_metrics');
+  const [reportNotice, setReportNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hasLoadedOnce, setHasLoadedOnce] = useState<boolean>(hasCachedDeck);
@@ -242,24 +245,38 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
   const handleOpenReport = (card: Startup) => {
     setReportCard(card);
     setReportReason('');
+    setReportCategory('fake_traction_or_metrics');
+    setReportNotice(null);
   };
 
   const handleCancelReport = () => {
     setReportCard(null);
     setReportReason('');
+    setReportNotice(null);
   };
 
   const handleSubmitReport = async () => {
     if (!reportCard || !reportReason.trim()) return;
     setIsSubmittingReport(true);
-    const success = await StorageService.submitReport(reportCard, reportReason);
+    setReportNotice(null);
+    const res = await StorageService.submitScamReport({
+      category: reportCategory,
+      targetType: 'startup',
+      targetUserId: reportCard.id,
+      targetId: reportCard.id,
+      targetLabel: reportCard.name,
+      details: reportReason.trim(),
+      alsoBlock: false,
+    });
     setIsSubmittingReport(false);
-    if (success) {
+    if (res.ok) {
+      setCards((prev) => prev.filter((c) => c.id !== reportCard.id));
       setReportCard(null);
       setReportReason('');
-      alert("Report submitted successfully. Thank you for keeping ConnectUp safe.");
+      setReportNotice({ type: 'success', text: 'Report sent to Trust & Safety.' });
+      setTimeout(() => setReportNotice(null), 4000);
     } else {
-      alert("Failed to submit report. Please try again.");
+      setReportNotice({ type: 'error', text: res.error || 'Failed to submit report. Please try again.' });
     }
   };
 
@@ -587,36 +604,60 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
             >
               <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-red-500 via-orange-500 to-red-500 opacity-90" />
               
-              <div className="flex items-center gap-3 mb-5">
+              <div className="flex items-center gap-3 mb-4">
                 <div className="w-10 h-10 rounded-2xl bg-red-50 border border-red-100 flex items-center justify-center text-red-500">
                   <AlertTriangle size={20} />
                 </div>
-                <h3 className="text-2xl font-display font-black tracking-tight text-zinc-900 leading-none">Report Profile</h3>
+                <div>
+                  <h3 className="text-xl font-display font-black tracking-tight text-zinc-900 leading-none">Scammer Beware</h3>
+                  <p className="text-[11px] font-medium text-zinc-500 mt-1">Report suspicious startup or scam</p>
+                </div>
               </div>
               
-              <p className="text-[13px] font-medium text-zinc-500 leading-relaxed mb-6">
-                Please specify the issue with <span className="text-zinc-900 font-bold">{reportCard.name}</span>. Your report will be processed immediately.
+              <p className="text-[13px] font-medium text-zinc-500 leading-relaxed mb-4">
+                Select what looks suspicious about <span className="text-zinc-900 font-bold">{reportCard.name}</span>. Confirmed fraud accounts are suspended.
               </p>
+
+              <div className="grid grid-cols-2 gap-1.5 mb-4">
+                {SCAM_REPORT_CATEGORIES.slice(0, 4).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setReportCategory(cat.id)}
+                    className={`px-2.5 py-2 rounded-xl text-[11px] font-semibold text-left border transition-colors cursor-pointer ${
+                      reportCategory === cat.id
+                        ? 'bg-red-50 border-red-300 text-red-700'
+                        : 'bg-zinc-50 border-zinc-200 text-zinc-600 hover:bg-zinc-100'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
               
               <textarea
                 value={reportReason}
                 onChange={(e) => setReportReason(e.target.value)}
-                placeholder="Describe details here..."
-                rows={4}
-                className="bg-zinc-50 border border-zinc-100 rounded-2xl p-4 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-4 focus:ring-red-500/10 focus:border-red-500/30 transition-all min-h-[120px] mb-6 resize-none"
+                placeholder="Describe details here (e.g. asks for upfront payment, fake metrics, phishing link)..."
+                rows={3}
+                className="bg-zinc-50 border border-zinc-200 rounded-2xl p-3.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-4 focus:ring-red-500/10 focus:border-red-500/30 transition-all min-h-[100px] mb-4 resize-none"
               />
+
+              {reportNotice?.type === 'error' && (
+                <p className="text-xs font-medium text-red-600 mb-3">{reportNotice.text}</p>
+              )}
 
               <div className="flex items-center gap-3 w-full">
                 <button 
                   onClick={handleCancelReport}
-                  className="flex-1 h-12 rounded-2xl font-black text-xs uppercase tracking-widest pl-[0.1em] text-zinc-400 border border-zinc-200 hover:border-zinc-300 hover:text-zinc-900 hover:bg-zinc-50 active:scale-[0.98] transition-all cursor-pointer"
+                  className="flex-1 h-12 rounded-2xl font-black text-xs uppercase tracking-widest pl-[0.1em] text-zinc-500 border border-zinc-200 hover:border-zinc-300 hover:text-zinc-900 hover:bg-zinc-50 active:scale-[0.98] transition-all cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button 
                   onClick={handleSubmitReport}
                   disabled={!reportReason.trim() || isSubmittingReport}
-                  className="flex-1 h-12 bg-red-500 text-white hover:bg-red-400 disabled:bg-zinc-800 disabled:text-zinc-600 rounded-2xl font-black text-xs uppercase tracking-widest pl-[0.1em] shadow-[0_8px_20px_rgba(239,68,68,0.15)] hover:shadow-[0_12px_28px_rgba(239,68,68,0.25)] disabled:shadow-none active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed"
+                  className="flex-1 h-12 bg-red-500 text-white hover:bg-red-400 disabled:bg-zinc-200 disabled:text-zinc-400 rounded-2xl font-black text-xs uppercase tracking-widest pl-[0.1em] shadow-[0_8px_20px_rgba(239,68,68,0.15)] hover:shadow-[0_12px_28px_rgba(239,68,68,0.25)] disabled:shadow-none active:scale-[0.98] transition-all cursor-pointer disabled:cursor-not-allowed"
                 >
                   {isSubmittingReport ? (
                     <div className="flex items-center justify-center gap-1">
@@ -628,6 +669,19 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
                 </button>
               </div>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {reportNotice?.type === 'success' && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 16 }}
+            className="fixed bottom-24 lg:bottom-8 left-1/2 -translate-x-1/2 z-[120] px-4 py-2.5 rounded-xl bg-zinc-950 text-white text-xs font-semibold shadow-lg border border-zinc-800 whitespace-nowrap"
+          >
+            {reportNotice.text}
           </motion.div>
         )}
       </AnimatePresence>

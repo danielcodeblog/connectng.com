@@ -316,6 +316,18 @@ const authCodeStatusLimiter = limitRate('auth_code_status', {
   message: 'Too many status checks. Please wait a moment.'
 });
 
+const scamReportLimiter = limitRate('scam_report', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  message: 'Too many safety reports submitted. Please wait before submitting another.'
+});
+
+const messageDeleteLimiter = limitRate('message_delete', {
+  windowMs: 5 * 60 * 1000, // 5 minutes
+  max: 60,
+  message: 'Too many message deletion requests. Please wait a moment.'
+});
+
 const isProd = process.env.NODE_ENV === 'production';
 const safeErrorMessage = (err: any, fallback: string) =>
   isProd ? fallback : (err?.message || fallback);
@@ -425,13 +437,13 @@ async function startServer() {
       'Content-Security-Policy',
       [
         "default-src 'self'",
-        `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"} https://js.paystack.co https://cdnjs.cloudflare.com`,
+        `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"} https://js.paystack.co https://cdnjs.cloudflare.com https://www.googletagmanager.com https://www.google-analytics.com`,
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
         "img-src 'self' data: blob: https:",
         "media-src 'self' blob: https:",
         "connect-src 'self' https: wss:",
-        "frame-src 'self' https://checkout.paystack.com https://*.paystack.co",
+        "frame-src 'self' https://checkout.paystack.com https://*.paystack.co https://www.googletagmanager.com",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
@@ -1074,6 +1086,289 @@ async function startServer() {
     } catch (err: any) {
       console.error("Delete account error:", err);
       res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete account') });
+    }
+  });
+
+  // Scammer Beware: Authenticated Scam / Fraud Reporting Endpoint
+  app.post('/api/safety/report-scam', requireAuth, scamReportLimiter, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      if (!isValidUuid(user?.id)) {
+        return res.status(401).json({ error: 'Unauthorized: Sign in required to submit safety reports' });
+      }
+
+      const rawCategory = typeof req.body?.category === 'string' ? req.body.category.trim().toLowerCase() : 'other';
+      const allowedCategories = new Set([
+        'advance_fee_scam',
+        'fake_investor_impersonation',
+        'crypto_or_wire_fraud',
+        'phishing_or_malicious_link',
+        'fake_traction_or_metrics',
+        'off_platform_harassment',
+        'other'
+      ]);
+      const category = allowedCategories.has(rawCategory) ? rawCategory : 'other';
+
+      const targetTypeRaw = typeof req.body?.targetType === 'string' ? req.body.targetType.trim().toLowerCase() : 'user';
+      const allowedTargetTypes = new Set(['user', 'chat', 'startup', 'post', 'video']);
+      const targetType = allowedTargetTypes.has(targetTypeRaw) ? targetTypeRaw : 'user';
+
+      const targetUserId = isValidUuid(req.body?.targetUserId) ? req.body.targetUserId.trim() : null;
+      const targetId = isValidUuid(req.body?.targetId) ? req.body.targetId.trim() : targetUserId;
+      const targetLabel = typeof req.body?.targetLabel === 'string' ? req.body.targetLabel.trim().slice(0, 140) : '';
+      const details = typeof req.body?.details === 'string' ? req.body.details.trim().slice(0, 1200) : '';
+      const evidenceSnippet = typeof req.body?.evidenceSnippet === 'string' ? req.body.evidenceSnippet.trim().slice(0, 500) : '';
+
+      if (!details) {
+        return res.status(400).json({ error: 'Please include brief details about the suspicious activity.' });
+      }
+
+      const targetContent = [
+        targetLabel ? `Target: ${targetLabel}` : '',
+        `Details: ${details}`,
+        evidenceSnippet ? `Evidence: ${evidenceSnippet}` : ''
+      ].filter(Boolean).join(' | ').slice(0, 1800);
+
+      const bearerToken = req.headers.authorization?.split(' ')[1];
+      const adminSupabase = getAdminSupabase();
+      const userSupabase = getUserScopedSupabase(bearerToken);
+      const dbClients = [adminSupabase, userSupabase].filter(
+        (client): client is NonNullable<ReturnType<typeof getAdminSupabase>> => Boolean(client)
+      );
+
+      const insertReportWithFallback = async (
+        client: NonNullable<ReturnType<typeof getAdminSupabase>>
+      ) => {
+        const payload: Record<string, any> = {
+          reporter_id: user.id,
+          reported_profile_id: targetUserId,
+          target_type: targetType,
+          target_id: targetId,
+          target_content: targetContent,
+          reason: `scam:${category}`,
+          severity: 'high',
+          status: 'pending',
+          notes: `Submitted via Scammer Beware (${category})`
+        };
+
+        const optionalColumns = ['notes', 'severity', 'status', 'target_type', 'target_id', 'target_content'];
+        let lastError: any = null;
+        let triedNullFkFallback = false;
+        let triedReporterFallback = false;
+
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const { error } = await client.from('reports').insert(payload);
+          if (!error) return { ok: true as const, error: null };
+
+          lastError = error;
+          const code = String(error.code || '');
+          const msg = String(error.message || '');
+
+          if (code === 'PGRST204' || code === '42703' || /column .* does not exist|schema cache/i.test(msg)) {
+            const quotedColMatch = msg.match(/'([a-z0-9_]+)'\s+column|column\s+"?([a-z0-9_]+)"?/i);
+            const matchedCol = quotedColMatch?.[1] || quotedColMatch?.[2];
+            if (matchedCol && optionalColumns.includes(matchedCol) && matchedCol in payload) {
+              delete payload[matchedCol];
+              if (matchedCol === 'target_content' && targetContent) {
+                payload.reason = `scam:${category} | ${targetContent}`.slice(0, 1800);
+              }
+              continue;
+            }
+            const nextOptional = optionalColumns.find((col) => col in payload);
+            if (nextOptional) {
+              delete payload[nextOptional];
+              if (nextOptional === 'target_content' && targetContent) {
+                payload.reason = `scam:${category} | ${targetContent}`.slice(0, 1800);
+              }
+              continue;
+            }
+          }
+
+          if (code === '23502' && !payload.reported_profile_id) {
+            payload.reported_profile_id = triedNullFkFallback ? user.id : (targetUserId || targetId || user.id);
+            triedReporterFallback = payload.reported_profile_id === user.id;
+            continue;
+          }
+
+          if (code === '23503') {
+            if ('target_id' in payload && payload.target_id !== null) {
+              payload.target_id = null;
+            }
+            if (!triedNullFkFallback && payload.reported_profile_id !== null) {
+              payload.reported_profile_id = null;
+              triedNullFkFallback = true;
+              continue;
+            }
+            if (!triedReporterFallback && payload.reported_profile_id !== user.id) {
+              payload.reported_profile_id = user.id;
+              triedReporterFallback = true;
+              continue;
+            }
+          }
+
+          break;
+        }
+
+        return { ok: false as const, error: lastError };
+      };
+
+      if (dbClients.length > 0) {
+        let persisted = false;
+        let lastErr: any = null;
+
+        for (const client of dbClients) {
+          const result = await insertReportWithFallback(client);
+          if (result.ok) {
+            persisted = true;
+            break;
+          }
+          lastErr = result.error;
+        }
+
+        if (!persisted) {
+          console.error(
+            '[Safety] Failed to persist scam report:',
+            lastErr?.code || 'UNKNOWN',
+            lastErr?.message || 'Insert failed',
+            lastErr?.details || '',
+            lastErr?.hint || ''
+          );
+          return res.status(500).json({ error: 'Could not record safety report right now.' });
+        }
+      }
+
+      return res.json({ success: true, message: 'Safety report recorded for trust & safety review.' });
+    } catch (err: any) {
+      console.error('[Safety] report-scam error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to submit safety report') });
+    }
+  });
+
+  // Delete an unread sent message (sender-only, blocked once read)
+  app.delete('/api/messages/:messageId', requireAuth, messageDeleteLimiter, async (req, res) => {
+    try {
+      const user = (req as any).user;
+      if (!isValidUuid(user?.id)) {
+        return res.status(401).json({ error: 'Unauthorized: Sign in required' });
+      }
+
+      const messageId = typeof req.params?.messageId === 'string' ? req.params.messageId.trim() : '';
+      if (!isValidUuid(messageId)) {
+        return res.status(400).json({ error: 'Invalid message ID' });
+      }
+
+      const bearerToken = req.headers.authorization?.split(' ')[1];
+      const adminSupabase = getAdminSupabase();
+      const userSupabase = getUserScopedSupabase(bearerToken);
+
+      if (adminSupabase) {
+        const { data: msg, error: fetchErr } = await adminSupabase
+          .from('messages')
+          .select('id, chat_id, sender_id, status, read_at')
+          .eq('id', messageId)
+          .maybeSingle();
+
+        if (fetchErr) {
+          console.error('[Messages] Delete lookup failed:', fetchErr.message);
+          return res.status(500).json({ error: 'Failed to verify message status' });
+        }
+
+        if (!msg) {
+          return res.status(404).json({ error: 'Message not found' });
+        }
+
+        if (msg.sender_id !== user.id) {
+          return res.status(403).json({ error: 'You can only delete your own messages' });
+        }
+
+        const { data: chatRow } = await adminSupabase
+          .from('chats')
+          .select('id, startup_id, investor_id')
+          .eq('id', msg.chat_id)
+          .maybeSingle();
+
+        if (!chatRow || (chatRow.startup_id !== user.id && chatRow.investor_id !== user.id)) {
+          return res.status(403).json({ error: 'Forbidden: Not a participant of this conversation' });
+        }
+
+        const { data: receipts } = await adminSupabase
+          .from('message_read_receipts')
+          .select('read_at')
+          .eq('message_id', messageId)
+          .neq('reader_id', user.id)
+          .limit(1);
+
+        const existingReadAt = msg.read_at || receipts?.[0]?.read_at || null;
+        if (msg.status === 'read' || Boolean(existingReadAt)) {
+          return res.status(409).json({
+            error: 'Cannot delete a message that has already been read.',
+            code: 'ALREADY_READ',
+            readAt: existingReadAt
+          });
+        }
+
+        const { data: deletedRows, error: delErr } = await adminSupabase
+          .from('messages')
+          .delete()
+          .eq('id', messageId)
+          .eq('sender_id', user.id)
+          .is('read_at', null)
+          .or('status.neq.read,status.is.null')
+          .select('id, chat_id');
+
+        if (delErr) {
+          console.error('[Messages] Delete failed:', delErr.message);
+          return res.status(500).json({ error: 'Failed to delete message' });
+        }
+
+        if (!deletedRows || deletedRows.length === 0) {
+          return res.status(409).json({
+            error: 'Cannot delete a message that has already been read.',
+            code: 'ALREADY_READ'
+          });
+        }
+
+        return res.json({
+          success: true,
+          deletedId: deletedRows[0].id,
+          chatId: deletedRows[0].chat_id
+        });
+      }
+
+      if (userSupabase) {
+        const { data: rpcData, error: rpcErr } = await userSupabase.rpc('delete_unread_message', {
+          p_message_id: messageId
+        });
+
+        if (!rpcErr && rpcData && typeof rpcData === 'object') {
+          if ((rpcData as any).deleted) {
+            return res.json({
+              success: true,
+              deletedId: messageId,
+              chatId: (rpcData as any).chat_id || null
+            });
+          }
+          const reason = (rpcData as any).reason;
+          if (reason === 'already_read') {
+            return res.status(409).json({
+              error: 'Cannot delete a message that has already been read.',
+              code: 'ALREADY_READ',
+              readAt: (rpcData as any).read_at || null
+            });
+          }
+          if (reason === 'forbidden') {
+            return res.status(403).json({ error: 'You can only delete your own messages' });
+          }
+          if (reason === 'not_found') {
+            return res.status(404).json({ error: 'Message not found' });
+          }
+        }
+      }
+
+      return res.status(503).json({ error: 'Message deletion service unavailable' });
+    } catch (err: any) {
+      console.error('[Messages] delete-unread error:', err?.message || err);
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to delete message') });
     }
   });
 

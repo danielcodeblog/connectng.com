@@ -367,9 +367,7 @@ export const StorageService = {
         }
         try {
             // Test connection with a simple query
-            console.log("Checking Supabase connection...");
             const { error: profileError } = await supabase.from('profiles').select('id').limit(1);
-            console.log("Supabase connection check result:", profileError ? profileError.message : "Success");
             
             if (profileError) {
                 const errorMsg = profileError.message?.toLowerCase() || '';
@@ -2484,7 +2482,6 @@ export const StorageService = {
           const user = await getAuthenticatedUser();
           if (!user) throw new Error("User not authenticated");
           
-          console.log("Adding comment to DB:", postId, content, user.id);
           const { data, error } = await supabase.from('community_comments').insert({
               post_id: postId,
               author_id: user.id,
@@ -2496,8 +2493,6 @@ export const StorageService = {
               console.error("Supabase error adding comment:", error);
               throw error;
           }
-
-          console.log("Comment added successfully:", data);
 
           // Send email to post author via server-side recipient lookup & template
           (async () => {
@@ -3894,7 +3889,6 @@ export const StorageService = {
               payload.reported_profile_id = user.id; // Emergency fallback
           }
 
-          console.log("Submitting report payload (Simplified):", payload);
           const { error } = await supabase.from('reports').insert(payload);
           
           if (error) {
@@ -3958,7 +3952,6 @@ export const StorageService = {
               payload.reported_profile_id = user.id; // Emergency fallback
           }
 
-          console.log("Submitting startup report payload (Simplified):", payload);
           const { error } = await supabase.from('reports').insert(payload);
           
           if (error) {

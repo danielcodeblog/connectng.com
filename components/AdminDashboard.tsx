@@ -162,16 +162,6 @@ const ModerationKpiGlyph = ({ className = 'w-4 h-4' }: { className?: string }) =
   </svg>
 );
 
-const TelemetryHeaderGlyph = ({ className = 'w-5 h-5' }: { className?: string }) => (
-  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-    <rect x="2.5" y="3.5" width="19" height="17" rx="4" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.4" />
-    <path d="M6 16.5L10 11.5L13.5 14L18 8" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M6 16.5L10 11.5L13.5 14L18 8V17.5H6V16.5Z" fill="#F59E0B" fillOpacity="0.16" />
-    <circle cx="18" cy="8" r="2.25" fill="#F59E0B" />
-    <circle cx="18" cy="8" r="4" stroke="#F59E0B" strokeOpacity="0.3" strokeWidth="1.2" />
-  </svg>
-);
-
 const AreaChartModeGlyph = ({ active }: { active: boolean }) => (
   <svg viewBox="0 0 16 16" fill="none" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
     <path
@@ -537,10 +527,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
       determinedCategory = 'SECURITY';
     }
 
-    const defaultTitle = 
-      determinedType === 'error' ? 'Notice' :
-      determinedType === 'warning' ? 'System Notification' :
-      determinedType === 'info' ? 'Console Notice' : 'Action Completed';
+    const defaultTitle =
+      determinedType === 'error' || determinedType === 'warning' || determinedType === 'info'
+        ? 'Notice'
+        : 'Done';
 
     const newToast: AdminToast = {
       id: `toast_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -1175,10 +1165,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
         fetchLogs(),
         fetchStaff()
       ]);
-      showToast("Console telemetry refreshed", "success", "Console Notification");
-    } catch (e) {
-      console.warn("Telemetry refresh warning:", e);
-      showToast("Console telemetry updated", "info", "Console Notification");
+      showToast("Dashboard refreshed", "success", "Updated");
+    } catch {
+      showToast("Dashboard updated", "info", "Updated");
     } finally {
       setIsRefreshing(false);
     }
@@ -4280,7 +4269,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white">Audit Logs</h2>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">Chronicle of admin operations, telemetry, and security events</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">Recent admin actions and security events</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -4996,7 +4985,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 </div>
               )}
 
-              {/* Activity & Network Telemetry Grid */}
+              {/* Activity & Network Summary Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
                   { label: 'Followers', value: selectedUserStats.followers },

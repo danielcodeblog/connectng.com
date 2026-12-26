@@ -42,7 +42,6 @@ const keyProjectRef = getProjectRefFromKey(rawKey);
 if (keyProjectRef) {
   const expectedUrl = `https://${keyProjectRef}.supabase.co`;
   if (!resolvedUrl || resolvedUrl.includes('placeholder') || !resolvedUrl.includes(keyProjectRef)) {
-    console.info(`[SupabaseClient] Aligning Supabase URL with API key project reference: ${expectedUrl}`);
     resolvedUrl = expectedUrl;
   }
 }
@@ -64,16 +63,8 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
   }
 });
 
-// Global listener to handle session errors
-supabase.auth.onAuthStateChange((event, session) => {
-  if (event === 'TOKEN_REFRESHED') {
-    console.log('Token refreshed successfully');
-  }
-  if (event === 'SIGNED_OUT') {
-    // Clear any local storage that might be stale
-    console.log('User signed out, clearing local storage');
-  }
-});
+// Global listener placeholder for auth lifecycle hooks
+supabase.auth.onAuthStateChange(() => {});
 
 // Diagnostic check
 export const checkConnection = async () => {
@@ -83,7 +74,6 @@ export const checkConnection = async () => {
             console.error('Supabase connection test failed:', error);
             return false;
         }
-        console.log('Supabase connection test successful');
         return true;
     } catch (e) {
         console.error('Supabase connection test exception:', e);

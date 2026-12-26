@@ -919,7 +919,6 @@ const App = () => {
       
       // Enforce transaction-based plan verification
       const verifiedPlan = await StorageService.performDataCheck();
-      console.log("Is mock mode:", StorageService.isMockMode());
       const profile = await StorageService.getUserProfile(uid);
       
       if (profile) {

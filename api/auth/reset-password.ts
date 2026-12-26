@@ -41,7 +41,10 @@ export default async function handler(req: any, res: any) {
 
     const adminSupabase = createAdminSupabase();
     if (!adminSupabase) {
-      return res.status(503).json({ error: 'Password reset service is not configured on this server.' });
+      console.warn('[ResetPassword] Missing SUPABASE_URL (or VITE_SUPABASE_URL) and/or SUPABASE_SERVICE_ROLE_KEY');
+      return res.status(503).json({
+        error: 'Password reset service is not configured on this server. Missing: SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY.',
+      });
     }
 
     const challenge = unsealChallenge(challengeToken);

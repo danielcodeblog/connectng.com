@@ -2823,7 +2823,15 @@ async function startServer() {
       const adminSupabase = getAdminSupabase();
       const smtpCfg = resolveSmtpConfig();
       if (!adminSupabase || !smtpCfg.smtpHost || !smtpCfg.smtpUser || !smtpCfg.smtpPassword) {
-        return res.status(503).json({ error: 'Password reset code delivery is not configured on this server.' });
+        const missing: string[] = [];
+        if (!supabaseUrl) missing.push('SUPABASE_URL (or VITE_SUPABASE_URL)');
+        if (!serviceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+        if (!smtpCfg.smtpUser) missing.push('GMAIL_USER (or SMTP_USER)');
+        if (!smtpCfg.smtpPassword) missing.push('GMAIL_APP_PASSWORD (or SMTP_PASS)');
+        console.warn('[ForgotPassword] Missing required server configuration:', missing);
+        return res.status(503).json({
+          error: `Password reset code delivery is not configured on this server. Missing: ${missing.join(', ')}.`,
+        });
       }
 
       // Evict expired challenges if map grows large
@@ -2945,7 +2953,13 @@ async function startServer() {
 
       const adminSupabase = getAdminSupabase();
       if (!adminSupabase) {
-        return res.status(503).json({ error: 'Password reset service is not configured on this server.' });
+        const missing: string[] = [];
+        if (!supabaseUrl) missing.push('SUPABASE_URL (or VITE_SUPABASE_URL)');
+        if (!serviceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+        console.warn('[ResetPassword] Missing required server configuration:', missing);
+        return res.status(503).json({
+          error: `Password reset service is not configured on this server. Missing: ${missing.join(', ')}.`,
+        });
       }
 
       let challenge = pendingAuthChallenges.get(challengeId) || null;

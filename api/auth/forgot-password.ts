@@ -42,7 +42,20 @@ export default async function handler(req: any, res: any) {
 
     const adminSupabase = createAdminSupabase();
     if (!adminSupabase || !isSmtpConfigured() || !isOtpSecretConfigured()) {
-      return res.status(503).json({ error: 'Password reset code delivery is not configured on this server.' });
+      const missing: string[] = [];
+      if (!adminSupabase) {
+        missing.push('SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY');
+      }
+      if (!isSmtpConfigured()) {
+        missing.push('GMAIL_USER (or SMTP_USER) and GMAIL_APP_PASSWORD (or SMTP_PASS)');
+      }
+      if (!isOtpSecretConfigured()) {
+        missing.push('OTP_SECRET (or SUPABASE_SERVICE_ROLE_KEY)');
+      }
+      console.warn('[ForgotPassword] Missing required server configuration:', missing);
+      return res.status(503).json({
+        error: `Password reset code delivery is not configured on this server. Missing: ${missing.join('; ')}.`,
+      });
     }
 
     let matchedUserId: string | undefined;

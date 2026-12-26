@@ -81,29 +81,33 @@ export default function FUIBentoGridDark({
   cards = DEFAULT_CARDS,
 }: FUIBentoGridDarkProps) {
   return (
-    <div className="relative w-full py-20 sm:py-28 px-4 sm:px-8 lg:px-16 bg-zinc-950/55 backdrop-blur-2xl border-y border-white/10 text-white overflow-hidden">
-      {/* Ambient refraction glows behind frosted glass cards */}
+    <div className="relative w-full py-20 sm:py-28 px-4 sm:px-8 lg:px-16 bg-[#09090B] border-y border-white/10 text-white overflow-hidden [contain:layout_paint]">
+      {/* Ambient refraction glows (radial gradients, zero blur filter cost) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 left-1/4 w-[420px] h-[420px] rounded-full bg-amber-400/12 blur-[120px]"
+        className="pointer-events-none absolute -top-24 left-1/4 w-[520px] h-[520px] rounded-full"
+        style={{ background: "radial-gradient(circle, rgba(251, 191, 36, 0.14) 0%, transparent 65%)" }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 right-1/5 w-[460px] h-[460px] rounded-full bg-indigo-400/10 blur-[130px]"
+        className="pointer-events-none absolute -bottom-24 right-1/5 w-[560px] h-[560px] rounded-full"
+        style={{ background: "radial-gradient(circle, rgba(129, 140, 248, 0.12) 0%, transparent 65%)" }}
       />
 
       <div className="relative z-10 max-w-7xl mx-auto flex flex-col">
-        <span className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#FACC15] mb-3">
-          {eyebrow}
-        </span>
-        <h2 className="font-sans tracking-tight text-3xl sm:text-4xl md:text-5xl font-bold text-white max-w-3xl leading-[1.12] [text-wrap:balance]">
-          {heading}
-        </h2>
-        <p className="max-w-2xl text-base sm:text-lg leading-relaxed tracking-tight mt-4 text-zinc-300/90">
-          {subheading}
-        </p>
+        <div data-gsap-reveal className="flex flex-col">
+          <span className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#FACC15] mb-3">
+            {eyebrow}
+          </span>
+          <h2 className="font-sans tracking-tight text-3xl sm:text-4xl md:text-5xl font-bold text-white max-w-3xl leading-[1.12] [text-wrap:balance]">
+            {heading}
+          </h2>
+          <p className="max-w-2xl text-base sm:text-lg leading-relaxed tracking-tight mt-4 text-zinc-300/90">
+            {subheading}
+          </p>
+        </div>
 
-        <div className="mt-12 grid grid-cols-1 gap-4 sm:mt-14 lg:grid-cols-6 lg:grid-rows-2">
+        <div data-gsap-stagger className="mt-12 grid grid-cols-1 gap-4 sm:mt-14 lg:grid-cols-6 lg:grid-rows-2">
           {cards.map((card, index) => (
             <BentoCard
               key={index}
@@ -159,12 +163,13 @@ export function BentoCard({
       }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       data-dark={dark ? "true" : undefined}
+      data-gsap-card
       className={clsx(
         "group relative flex flex-col justify-between overflow-hidden rounded-2xl",
-        "bg-white/[0.04] backdrop-blur-2xl backdrop-saturate-150 transform-gpu",
-        "border border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.18),0_20px_50px_-15px_rgba(0,0,0,0.65)]",
-        "hover:border-white/30 hover:bg-white/[0.07] hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_24px_60px_-12px_rgba(250,204,21,0.14)]",
-        "transition-all duration-200",
+        "bg-zinc-900/75 transform-gpu",
+        "border border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.16),0_20px_50px_-15px_rgba(0,0,0,0.65)]",
+        "hover:border-white/30 hover:bg-zinc-900/90 hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.26),0_24px_60px_-12px_rgba(250,204,21,0.14)]",
+        "transition-[border-color,background-color,box-shadow] duration-200",
         className
       )}
     >
@@ -184,7 +189,7 @@ export function BentoCard({
         )}
       </div>
 
-      <div className="relative p-7 sm:p-8 z-20 isolate mt-[-128px] bg-zinc-950/45 backdrop-blur-2xl backdrop-saturate-150 border-t border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] text-white">
+      <div className="relative p-7 sm:p-8 z-20 isolate mt-[-128px] bg-zinc-950/80 border-t border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] text-white">
         <div className="text-xs font-mono font-semibold uppercase tracking-wider text-[#FACC15]">
           {eyebrow}
         </div>

@@ -16,6 +16,7 @@ import { Pricing } from './Pricing';
 import FooterSection5 from './ui/footer-section-5';
 import foundersBg from '../src/assets/images/founders.png';
 import goldenGateBg from '../src/assets/images/golden_gate_bridge_1785141940553.jpg';
+import { runResponsiveLandingMotion } from '../lib/gsapMotion';
 
 const reviews = [
   {
@@ -87,6 +88,10 @@ export default function LandingSite({
       // Check if we are on mobile/tablet to disable heavy features
       setShowVideo(true);
     }, []);
+
+    useEffect(() => {
+      return runResponsiveLandingMotion(contentRef.current);
+    }, []);
   
     const [isScrolled, setIsScrolled] = useState(false);
   
@@ -96,7 +101,7 @@ export default function LandingSite({
         if (!ticking) {
           window.requestAnimationFrame(() => {
             const scrollPos = window.scrollY;
-            setIsScrolled(scrollPos > 30);
+            setIsScrolled((prev) => (prev ? scrollPos > 16 : scrollPos > 40));
             ticking = false;
           });
           ticking = true;
@@ -199,7 +204,7 @@ export default function LandingSite({
   };
 
   return (
-    <ShaderBackground paused={isMobileMenuOpen} className="font-poppins bg-[#0D0D0F] text-white min-h-screen flex flex-col relative selection:bg-[#FFBF00] selection:text-black overflow-x-hidden max-w-full">
+    <ShaderBackground paused={isMobileMenuOpen} className="font-poppins bg-[#0D0D0F] text-white min-h-screen flex flex-col relative selection:bg-[#FFBF00] selection:text-black overflow-x-clip max-w-full">
       {/* Shared Landing Navbar */}
       <LandingNavbar 
         currentPage={currentPage}
@@ -211,7 +216,7 @@ export default function LandingSite({
       />
 
       {/* Main Content Area */}
-      <main ref={contentRef} className="flex-1 w-full flex flex-col overflow-x-hidden max-w-full">
+      <main ref={contentRef} className="flex-1 w-full flex flex-col overflow-x-clip max-w-full">
         <section id="home" className="w-full">
             <LandingHome onNavigate={navigateTo} onLoginClick={onLoginClick} showVideo={showVideo} />
         </section>
@@ -222,32 +227,34 @@ export default function LandingSite({
         <section id="why" className="w-full">
             <LandingWhy />
         </section>
-        <section id="founders" className="w-full relative py-12 md:py-24 bg-zinc-950 overflow-hidden">
-          <div 
-            className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-40 pointer-events-none"
+        <section id="founders" className="w-full relative py-12 md:py-24 bg-zinc-950 overflow-hidden [contain:layout_paint]">
+          <div
+            data-gsap-parallax="soft"
+            className="absolute -inset-y-[10%] inset-x-0 bg-cover bg-center bg-no-repeat opacity-40 pointer-events-none will-change-transform transform-gpu"
             style={{ backgroundImage: `url(${foundersBg})` }}
           />
           <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/80 via-zinc-950/40 to-zinc-950/90 pointer-events-none" />
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <div data-gsap-reveal className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
             <FounderSlider founders={reviews} className="rounded-3xl" />
           </div>
         </section>
-        <section id="pricing" className="w-full relative z-10 overflow-hidden max-w-full bg-white">
+        <section id="pricing" className="w-full relative z-10 overflow-x-clip max-w-full bg-white">
           <Pricing onPlanSelect={onLoginClick} />
         </section>
         <FAQSection />
 
         {/* Partnering CTA Banner Section */}
-        <section className="w-full relative py-28 md:py-36 flex items-center justify-center overflow-hidden bg-zinc-900 border-t border-white/10">
-          <div 
-            className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-80 scale-105 transition-transform duration-1000"
-            style={{ 
-              backgroundImage: `url(${goldenGateBg})` 
+        <section className="w-full relative py-28 md:py-36 flex items-center justify-center overflow-hidden [contain:layout_paint] bg-zinc-900 border-t border-white/10">
+          <div
+            data-gsap-parallax="soft"
+            className="absolute -inset-y-[12%] inset-x-0 bg-cover bg-center bg-no-repeat opacity-80 scale-105 will-change-transform transform-gpu"
+            style={{
+              backgroundImage: `url(${goldenGateBg})`
             }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/40 to-black/60" />
 
-          <div className="max-w-5xl mx-auto px-6 text-center relative z-10">
+          <div data-gsap-reveal className="max-w-5xl mx-auto px-6 text-center relative z-10">
             <h2 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-display font-medium text-white tracking-tight leading-tight drop-shadow-md">
               Build what's next.
             </h2>

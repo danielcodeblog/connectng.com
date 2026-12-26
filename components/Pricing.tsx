@@ -128,6 +128,14 @@ export function Pricing({
       }
     };
 
+    // Track width so mobile vertical scroll (address-bar resize) never snaps scrollLeft
+    let lastWidth = window.innerWidth;
+    const handleResize = () => {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      centerPopularCard();
+    };
+
     // Run on mount
     centerPopularCard();
 
@@ -135,12 +143,12 @@ export function Pricing({
     const timer1 = setTimeout(centerPopularCard, 50);
     const timer2 = setTimeout(centerPopularCard, 200);
 
-    window.addEventListener("resize", centerPopularCard);
+    window.addEventListener("resize", handleResize);
 
     return () => {
       clearTimeout(timer1);
       clearTimeout(timer2);
-      window.removeEventListener("resize", centerPopularCard);
+      window.removeEventListener("resize", handleResize);
     };
   }, [plans]);
 
@@ -162,7 +170,7 @@ export function Pricing({
   };
 
   return (
-    <div className="container mx-auto py-24 sm:py-32 px-4 sm:px-6 relative z-10 max-w-[1400px] w-full overflow-hidden md:overflow-visible text-zinc-900 bg-white">
+    <div className="container mx-auto py-24 sm:py-32 px-4 sm:px-6 relative z-10 max-w-[1400px] w-full overflow-x-clip md:overflow-visible text-zinc-900 bg-white">
       {/* Aesthetic Water Drop Divider as a top border line */}
       
 
@@ -225,7 +233,7 @@ export function Pricing({
               <div
                 key={index}
                 className={cn(
-                  "w-[85vw] max-w-[385px] sm:max-w-[420px] lg:w-full shrink-0 snap-center lg:snap-align-none lg:shrink rounded-[1.8rem] sm:rounded-[2.2rem] border p-6 sm:p-8 lg:p-9 flex flex-col justify-between relative transition-all duration-500 min-h-[560px] md:min-h-[600px] lg:min-h-[640px]",
+                  "w-[85vw] max-w-[385px] sm:max-w-[420px] lg:w-full shrink-0 snap-center lg:snap-align-none lg:shrink rounded-[1.8rem] sm:rounded-[2.2rem] border p-6 sm:p-8 lg:p-9 flex flex-col justify-between relative transition-[border-color,box-shadow] duration-200 min-h-[560px] md:min-h-[600px] lg:min-h-[640px]",
                   plan.isPopular 
                     ? "bg-[#FFBF00] text-zinc-950 border-amber-300 z-10 shadow-xl" 
                     : "bg-black border-zinc-800 hover:border-zinc-700 z-0 text-white shadow-xl"

@@ -30,8 +30,8 @@ const faqs = [
   }
 ];
 
-// Generate an extended list for continuous, infinite rolling (20 cycles of 5 items = 100 items)
-const REPEAT_CYCLES = 20;
+// Generate an extended list for continuous rolling (5 cycles of 5 items = 25 items)
+const REPEAT_CYCLES = 5;
 const extendedFaqs = Array.from({ length: faqs.length * REPEAT_CYCLES }, (_, i) => ({
   ...faqs[i % faqs.length],
   virtualId: i,
@@ -39,8 +39,8 @@ const extendedFaqs = Array.from({ length: faqs.length * REPEAT_CYCLES }, (_, i) 
 }));
 
 export const FAQSection = () => {
-  // Start in the middle cycle (cycle 5, index 25) so previous clicks also work smoothly
-  const [virtualIndex, setVirtualIndex] = useState(faqs.length * 5);
+  // Start in the middle cycle (cycle 2, index 10) so previous clicks also work smoothly
+  const [virtualIndex, setVirtualIndex] = useState(faqs.length * 2);
   const [viewMode, setViewMode] = useState<'mobile' | 'tablet' | 'desktop'>('desktop');
 
   useEffect(() => {
@@ -74,7 +74,7 @@ export const FAQSection = () => {
     : `calc(-${virtualIndex - 1} * (100% + 1.5rem) / 3)`;
 
   return (
-    <section id="faq" className="w-full py-16 sm:py-24 lg:py-32 bg-white relative z-10 px-4 sm:px-8 lg:px-12 overflow-hidden border-0">
+    <section id="faq" className="w-full py-16 sm:py-24 lg:py-32 bg-white relative z-10 px-4 sm:px-8 lg:px-12 overflow-hidden [contain:layout_paint] border-0">
       <div className="max-w-7xl mx-auto">
         {/* Header Section */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 sm:gap-8 mb-10 sm:mb-14 lg:mb-16">
@@ -115,8 +115,8 @@ export const FAQSection = () => {
 
         {/* Rolling Cards Carousel */}
         <div className="relative w-full overflow-hidden pt-3 pb-8 px-1">
-          <motion.div 
-            className="flex gap-6 items-center"
+          <motion.div
+            className="flex gap-6 items-center will-change-transform transform-gpu"
             animate={{
               x: xOffset
             }}
@@ -129,7 +129,7 @@ export const FAQSection = () => {
                 <div
                   key={faq.virtualId}
                   onClick={() => setVirtualIndex(faq.virtualId)}
-                  className={`w-full sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)] shrink-0 cursor-pointer rounded-[2rem] sm:rounded-[2.25rem] p-6 sm:p-8 lg:p-10 min-h-[350px] sm:min-h-[390px] lg:min-h-[430px] flex flex-col justify-between transition-all duration-500 ${
+                  className={`w-full sm:w-[calc(50%-0.75rem)] lg:w-[calc(33.333%-1rem)] shrink-0 cursor-pointer rounded-[2rem] sm:rounded-[2.25rem] p-6 sm:p-8 lg:p-10 min-h-[350px] sm:min-h-[390px] lg:min-h-[430px] flex flex-col justify-between transition-[transform,opacity,background-color,border-color] duration-300 transform-gpu ${
                     isActive
                       ? 'bg-[#FACC15] text-zinc-950 scale-[1.04] sm:scale-[1.05] z-20 border-2 border-amber-400'
                       : 'bg-slate-50 hover:bg-amber-50/70 text-zinc-800 scale-[0.96] opacity-85 z-10 border border-zinc-200/80'

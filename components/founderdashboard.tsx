@@ -718,13 +718,13 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
   }, [showProUpgradeModal]);
 
   return (
-    <div ref={dashboardRootRef} className="founder-console flex flex-col h-screen w-full relative text-zinc-900 dark:text-zinc-100 overflow-hidden bg-[#F6F6F7] dark:bg-[#09090B] transition-colors duration-200">
+    <div ref={dashboardRootRef} className="founder-console flex flex-col h-[100dvh] w-full relative text-zinc-900 dark:text-zinc-100 overflow-hidden bg-[#F6F6F7] dark:bg-[#09090B] transition-colors duration-200">
       {/* Pull to refresh indicator */}
       <div
         className={`fixed inset-x-0 top-16 flex items-center justify-center pointer-events-none z-50 transition-opacity duration-200 ${
           isRefreshing || isPulling ? 'opacity-100' : 'opacity-0'
         }`}
-        style={{ transform: isRefreshing ? 'none' : `translateY(${Math.min(pullDistance * 0.3, 28)}px)` }}
+        style={isPulling && !isRefreshing ? { transform: `translateY(${Math.min(pullDistance * 0.3, 28)}px)` } : undefined}
       >
         <div className="w-8 h-8 rounded-full bg-white dark:bg-[#141418] border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-center">
           <Loader2 size={15} className={`text-zinc-700 dark:text-zinc-200 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -736,11 +736,12 @@ const FounderDashboard: React.FC<FounderDashboardProps> = React.memo(({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        style={{
-          transform: isPulling ? `translateY(${pullDistance}px)` : 'none',
-          transition: isPulling ? 'none' : 'transform 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-        className="w-full flex-1 overflow-y-auto custom-scrollbar pb-28 lg:pb-12 px-4 sm:px-6 lg:px-8"
+        style={
+          isPulling && pullDistance > 0
+            ? { transform: `translateY(${pullDistance}px)`, transition: 'none' }
+            : undefined
+        }
+        className="w-full flex-1 overflow-y-auto overscroll-y-contain custom-scrollbar pb-28 lg:pb-12 px-4 sm:px-6 lg:px-8"
       >
         <div className="max-w-[1200px] mx-auto pt-6 sm:pt-8 space-y-6">
           {/* Greeting Header & Primary Actions */}

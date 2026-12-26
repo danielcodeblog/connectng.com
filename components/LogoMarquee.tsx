@@ -34,11 +34,11 @@ const logos = [
 
 export const LogoMarquee = () => {
   return (
-    <div className="w-full py-6 bg-[#0D0D10] border-y border-white/[0.08] relative z-10 flex flex-col gap-4 overflow-hidden">
+    <div className="w-full py-6 bg-[#0D0D10] border-y border-white/[0.08] relative z-10 flex flex-col gap-4 overflow-hidden [contain:layout_paint]">
       {/* Moving Row */}
       <div className="w-full overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)]">
         <motion.div
-          className="flex gap-16 sm:gap-24 whitespace-nowrap min-w-max items-center py-2"
+          className="flex gap-16 sm:gap-24 whitespace-nowrap min-w-max items-center py-2 will-change-transform transform-gpu"
           animate={{ x: [0, "-50%"] }}
           transition={{ repeat: Infinity, duration: 32, ease: "linear" }}
         >

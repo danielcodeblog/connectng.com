@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from '@studio-freight/lenis';
 import { TypewriterSequence } from '../TypewriterSequence';
 
 export function ParallaxComponent() {
@@ -9,50 +8,107 @@ export function ParallaxComponent() {
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
+    ScrollTrigger.config({ ignoreMobileResize: true });
+
     const rootEl = parallaxRef.current;
     const triggerElement = rootEl?.querySelector('[data-parallax-layers]');
 
     if (!rootEl || !triggerElement) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
-    const ctx = gsap.context(() => {
+    const mm = gsap.matchMedia();
+
+    const buildParallax = (config: {
+      scrub: boolean | number;
+      layers: { layer: string; yPercent: number; scale?: number; opacity?: number }[];
+    }) => {
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: rootEl,
           start: "top top",
           end: "bottom top",
-          scrub: 0.6,
-          invalidateOnRefresh: true,
+          scrub: config.scrub,
+          fastScrollEnd: true,
         }
       });
 
-      const layers = [
-        { layer: "1", yPercent: 40 },
-        { layer: "2", yPercent: 30 },
-        { layer: "3", yPercent: 20 },
-        { layer: "4", yPercent: 5 }
-      ];
-
-      layers.forEach((layerObj, idx) => {
-        tl.to(
-          triggerElement.querySelectorAll(`[data-parallax-layer="${layerObj.layer}"]`),
-          {
-            yPercent: layerObj.yPercent,
-            ease: "none",
-            force3D: true,
-          },
-          idx === 0 ? 0 : "<"
-        );
+      config.layers.forEach((layerObj, idx) => {
+        const targets = triggerElement.querySelectorAll(`[data-parallax-layer="${layerObj.layer}"]`);
+        if (!targets.length) return;
+        const vars: gsap.TweenVars = {
+          yPercent: layerObj.yPercent,
+          ease: "none",
+          force3D: true,
+        };
+        if (layerObj.scale !== undefined) vars.scale = layerObj.scale;
+        if (layerObj.opacity !== undefined) vars.opacity = layerObj.opacity;
+        tl.to(targets, vars, idx === 0 ? 0 : "<");
       });
-    }, parallaxRef);
+    };
+
+    // Laptop / Desktop: rich layered depth + damped scrub for mousewheel & trackpad
+    mm.add('(min-width: 1024px) and (prefers-reduced-motion: no-preference)', () => {
+      const headline = triggerElement.querySelector('[data-parallax-layer="3"] h2');
+      if (headline) {
+        gsap.fromTo(
+          headline,
+          { opacity: 0, y: 24 },
+          { opacity: 1, y: 0, duration: 0.75, ease: 'power3.out', force3D: true, clearProps: 'transform,opacity' }
+        );
+      }
+      buildParallax({
+        scrub: 0.45,
+        layers: [
+          { layer: "1", yPercent: 48, scale: 1.05 },
+          { layer: "2", yPercent: 34, scale: 1.02 },
+          { layer: "3", yPercent: 22, opacity: 0.72 },
+          { layer: "4", yPercent: 6 },
+        ],
+      });
+    });
+
+    // Tablet: balanced mid-depth + light damping for smooth touch & keyboard scrolling
+    mm.add('(min-width: 768px) and (max-width: 1023px) and (prefers-reduced-motion: no-preference)', () => {
+      const headline = triggerElement.querySelector('[data-parallax-layer="3"] h2');
+      if (headline) {
+        gsap.fromTo(
+          headline,
+          { opacity: 0, y: 18 },
+          { opacity: 1, y: 0, duration: 0.6, ease: 'power3.out', force3D: true, clearProps: 'transform,opacity' }
+        );
+      }
+      buildParallax({
+        scrub: 0.25,
+        layers: [
+          { layer: "1", yPercent: 32, scale: 1.03 },
+          { layer: "2", yPercent: 22 },
+          { layer: "3", yPercent: 14, opacity: 0.82 },
+          { layer: "4", yPercent: 4 },
+        ],
+      });
+    });
+
+    // Mobile: compact 1:1 finger-locked parallax with zero lag
+    mm.add('(max-width: 767px) and (prefers-reduced-motion: no-preference)', () => {
+      buildParallax({
+        scrub: true,
+        layers: [
+          { layer: "1", yPercent: 22 },
+          { layer: "2", yPercent: 14 },
+          { layer: "3", yPercent: 10 },
+          { layer: "4", yPercent: 2 },
+        ],
+      });
+    });
 
     return () => {
-      ctx.revert();
+      mm.revert();
     };
   }, []);
 
   return (
-    <div className="relative w-full overflow-hidden bg-[#0A0A0C]" ref={parallaxRef}>
-      <section className="relative w-full h-screen overflow-hidden">
+    <div className="relative w-full overflow-hidden [contain:layout_paint] bg-[#0A0A0C]" ref={parallaxRef}>
+      <section className="relative w-full h-[100svh] min-h-[560px] overflow-hidden">
         <div className="absolute inset-0 flex items-center justify-center">
           
           <div data-parallax-layers className="absolute inset-x-0 -top-[20%] h-[140%] w-full">

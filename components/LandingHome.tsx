@@ -15,10 +15,11 @@ export const LandingHome = ({ onNavigate, onLoginClick, showVideo }: HomeViewPro
   const homeRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     const ctx = gsap.context(() => {
       gsap.fromTo(homeRef.current,
         { opacity: 0 },
-        { opacity: 1, duration: 0.65, ease: "power2.out", clearProps: "opacity" }
+        { opacity: 1, duration: 0.5, ease: "power2.out", clearProps: "opacity" }
       );
     }, homeRef);
 

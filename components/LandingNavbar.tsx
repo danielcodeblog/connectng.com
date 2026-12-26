@@ -73,8 +73,15 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
 
   useEffect(() => {
     if (externalScrolled !== undefined) return;
+    let ticking = false;
     const handleScroll = () => {
-      setInternalScrolled(window.scrollY > 30);
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const y = window.scrollY;
+        setInternalScrolled((prev) => (prev ? y > 16 : y > 40));
+        ticking = false;
+      });
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     handleScroll();
@@ -220,19 +227,17 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
       </AnimatePresence>
 
       {/* Primary Sticky / Floating Header */}
-      <header 
-        className={`fixed top-0 left-0 right-0 z-[90] pointer-events-none transition-all duration-500 ease-in-out ${
-          scrolled ? 'pt-3 px-3 sm:px-6' : 'pt-0 px-0'
-        }`}
+      <header
+        className="fixed top-0 left-0 right-0 z-[90] pointer-events-none pt-3 px-3 sm:px-6"
       >
         {/* Desktop Navbar Bar */}
         <div
-          className={`hidden lg:flex mx-auto transition-all duration-500 ease-in-out items-center justify-between pointer-events-auto ${
+          className={`hidden lg:flex mx-auto max-w-5xl h-14 rounded-full px-6 items-center justify-between pointer-events-auto transition-[background-color,border-color,box-shadow] duration-200 ease-out ${
             scrolled
               ? isLight
-                ? 'max-w-5xl h-14 rounded-full px-6 border border-zinc-200/90 bg-white/90 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.08)]'
-                : 'max-w-5xl h-14 rounded-full px-6 border border-white/20 bg-[#0D0D0F]/90 backdrop-blur-2xl shadow-[0_16px_50px_rgba(0,0,0,0.6)]'
-              : 'w-full max-w-7xl h-20 px-8 bg-transparent border-none backdrop-blur-none shadow-none'
+                ? 'border border-zinc-200/90 bg-white/92 backdrop-blur-md shadow-[0_10px_30px_rgba(0,0,0,0.08)]'
+                : 'border border-white/20 bg-[#0D0D0F]/92 backdrop-blur-md shadow-[0_12px_36px_rgba(0,0,0,0.55)]'
+              : 'bg-transparent border border-transparent shadow-none'
           }`}
         >
           {/* Brand Logo */}
@@ -292,14 +297,14 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
         </div>
 
         {/* Mobile Navbar Bar */}
-        <div 
+        <div
           id="landing-mobile-navbar"
-          className={`lg:hidden mx-auto flex items-center justify-between pointer-events-auto transition-all duration-500 ease-in-out ${
+          className={`lg:hidden mx-auto max-w-lg h-14 rounded-full px-4 flex items-center justify-between pointer-events-auto transition-[background-color,border-color,box-shadow] duration-200 ease-out ${
             scrolled
               ? isLight
-                ? 'max-w-lg h-13 rounded-full px-4 border border-zinc-200/90 bg-white/95 backdrop-blur-2xl shadow-lg' 
-                : 'max-w-lg h-13 rounded-full px-4 border border-white/20 bg-[#0D0D0F]/90 backdrop-blur-2xl shadow-2xl'
-              : 'w-full max-w-full h-16 px-5 bg-transparent border-none backdrop-blur-none shadow-none'
+                ? 'border border-zinc-200/90 bg-white/95 backdrop-blur-md shadow-lg'
+                : 'border border-white/20 bg-[#0D0D0F]/92 backdrop-blur-md shadow-xl'
+              : 'bg-transparent border border-transparent shadow-none'
           }`}
         >
           {/* Logo */}

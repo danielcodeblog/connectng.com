@@ -80,7 +80,7 @@ export default function FooterSection5({ onNavigate, onLegalView }: FooterSectio
       {/* Main Panel Section */}
       <div className="relative w-full bg-[#FFBF00] z-10 min-h-[350px]">
         {/* Background Shader */}
-        <div className="absolute inset-0 z-0 pointer-events-none opacity-20">
+        <div className="absolute inset-0 z-0 pointer-events-none opacity-20 [contain:layout_paint] transform-gpu">
           <FlutedGlass
             size={0.89}
             shape="lines"
@@ -104,9 +104,17 @@ export default function FooterSection5({ onNavigate, onLegalView }: FooterSectio
           />
         </div>
 
-        {/* Ambient Glows */}
-        <div className="absolute top-1/2 left-1/4 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] rounded-full bg-[#E0B0FF]/30 blur-[90px] pointer-events-none z-0" />
-        <div className="absolute bottom-12 right-1/4 translate-x-1/2 w-[300px] h-[300px] rounded-full bg-[#CFB53B]/30 blur-[80px] pointer-events-none z-0" />
+        {/* Ambient Glows (radial gradients, zero blur filter cost) */}
+        <div
+          aria-hidden="true"
+          className="absolute top-1/2 left-1/4 -translate-x-1/2 -translate-y-1/2 w-[460px] h-[460px] rounded-full pointer-events-none z-0"
+          style={{ background: "radial-gradient(circle, rgba(224, 176, 255, 0.3) 0%, transparent 65%)" }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute bottom-12 right-1/4 translate-x-1/2 w-[380px] h-[380px] rounded-full pointer-events-none z-0"
+          style={{ background: "radial-gradient(circle, rgba(207, 181, 59, 0.3) 0%, transparent 65%)" }}
+        />
 
         {/* Content */}
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 md:py-20 flex flex-col justify-between gap-16">

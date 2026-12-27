@@ -759,7 +759,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200/80 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300'
                       }`}
                     >
-                      {bannerError || (bannerDidFail ? 'Banner failed to load from database. Please upload a new image.' : bannerSuccess)}
+                      {bannerError || (bannerDidFail ? 'Banner failed to load. Please upload a new image.' : bannerSuccess)}
                     </div>
                   )}
                 </section>

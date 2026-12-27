@@ -928,7 +928,7 @@ export const StorageService = {
           };
         }
         if (res.status !== 404 && res.status !== 502 && res.status !== 503) {
-          return { ok: false, error: body?.error || 'Failed to save banner to database.' };
+          return { ok: false, error: body?.error || 'Failed to save banner. Please try again.' };
         }
       }
     } catch (apiErr) {
@@ -970,7 +970,7 @@ export const StorageService = {
           error: "Database column 'banner_url' is missing on public.profiles. Run: ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;"
         };
       }
-      return { ok: false, error: updateErr.message || 'Failed to save banner to database.' };
+      return { ok: false, error: updateErr.message || 'Failed to save banner. Please try again.' };
     }
     if (!updatedRow) {
       return { ok: false, error: 'Profile record not found in database.' };
@@ -1007,7 +1007,7 @@ export const StorageService = {
           return { ok: true };
         }
         if (res.status !== 404 && res.status !== 502 && res.status !== 503) {
-          return { ok: false, error: body?.error || 'Failed to remove banner from database.' };
+          return { ok: false, error: body?.error || 'Failed to remove banner. Please try again.' };
         }
       }
     } catch (apiErr) {
@@ -1030,7 +1030,7 @@ export const StorageService = {
           error: "Database column 'banner_url' is missing on public.profiles. Run: ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS banner_url TEXT;"
         };
       }
-      return { ok: false, error: updateErr.message || 'Failed to remove banner from database.' };
+      return { ok: false, error: updateErr.message || 'Failed to remove banner. Please try again.' };
     }
     if (!updatedRow) {
       return { ok: false, error: 'Profile record not found in database.' };

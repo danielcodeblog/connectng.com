@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { 
-  X, FileText, RefreshCcw, Check, MessageCircle, User, Flag, Volume2, VolumeX, AlertTriangle,
+  X, FileText, RefreshCcw, RotateCcw, Check, MessageCircle, User, Flag, Volume2, VolumeX, AlertTriangle,
   Globe, ExternalLink, Award
 } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring, animate, MotionValue } from 'motion/react';
@@ -40,6 +40,9 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
   const [reportNotice, setReportNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isSubmittingReport, setIsSubmittingReport] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshMode, setRefreshMode] = useState<'check' | 'replay' | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState<{ type: 'empty' | 'error'; text: string } | null>(null);
+  const [sessionStats, setSessionStats] = useState<{ reviewed: number; connected: number }>({ reviewed: 0, connected: 0 });
   const [hasLoadedOnce, setHasLoadedOnce] = useState<boolean>(hasCachedDeck);
   const [matchedStartup, setMatchedStartup] = useState<Startup | null>(null);
   const [isSwiping, setIsSwiping] = useState(false);
@@ -50,6 +53,7 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
   const topCardId = cards[cards.length - 1]?.id;
   const deckStageRef = useRef<HTMLDivElement>(null);
   const swipeTriggerRef = useRef<((dir: 'left' | 'right', vx?: number) => void) | null>(null);
+  const refreshDataRef = useRef<((resetSwipes?: boolean, isUserAction?: boolean) => Promise<void>) | null>(null);
   const wheelAccumXRef = useRef(0);
   const wheelResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelCooldownRef = useRef<{ active: boolean; committedAt: number; lastEventAt: number; lastAbsDelta: number }>({
@@ -73,9 +77,9 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
     matchedStartup || currentInfoOpen || reportCard || selectedProfileId || activeTab !== 'discover' || isRefreshing
   );
 
-  // Laptop keyboard arrow swipe (Left = Pass, Right = Connect)
+  // Laptop keyboard shortcuts (Left = Pass, Right = Connect, R = Check for new when empty)
   useEffect(() => {
-    if (hasActiveOverlay || cards.length === 0) return;
+    if (hasActiveOverlay) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -84,6 +88,13 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
         target &&
         (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)
       ) {
+        return;
+      }
+      if (cards.length === 0) {
+        if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          void refreshDataRef.current?.(false, true);
+        }
         return;
       }
       if (e.key === 'ArrowLeft') {
@@ -191,17 +202,57 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
     refreshData(false);
   }, [userKey]);
 
-  const refreshData = async (resetSwipes = false) => {
+  const refreshData = useCallback(async (resetSwipes = false, isUserAction = false) => {
+    const startedAt = Date.now();
     setIsRefreshing(true);
-    if (resetSwipes) {
-       await StorageService.resetSwipes();
+    setRefreshMode(resetSwipes ? 'replay' : 'check');
+    setRefreshNotice(null);
+
+    try {
+      if (resetSwipes) {
+        await StorageService.resetSwipes();
+      }
+      const data = await StorageService.getStartups();
+
+      if (isUserAction) {
+        const elapsed = Date.now() - startedAt;
+        const minSpinMs = 360;
+        if (elapsed < minSpinMs) {
+          await new Promise((resolve) => setTimeout(resolve, minSpinMs - elapsed));
+        }
+      }
+
+      swipeDeckCache = { userKey, cards: data, loaded: true };
+      topCardX.jump(0);
+      topCardY.jump(0);
+      setCards(data);
+      setHasLoadedOnce(true);
+
+      if (resetSwipes) {
+        setSessionStats({ reviewed: 0, connected: 0 });
+      }
+
+      if (isUserAction && data.length === 0) {
+        const timeLabel = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        setRefreshNotice({
+          type: 'empty',
+          text: resetSwipes
+            ? `No startups available yet · Checked ${timeLabel}`
+            : `No new startups yet · Checked ${timeLabel}`,
+        });
+      }
+    } catch {
+      setRefreshNotice({
+        type: 'error',
+        text: 'Could not refresh right now. Check your connection and try again.',
+      });
+    } finally {
+      setIsRefreshing(false);
+      setRefreshMode(null);
     }
-    const data = await StorageService.getStartups();
-    swipeDeckCache = { userKey, cards: data, loaded: true };
-    setCards(data);
-    setHasLoadedOnce(true);
-    setIsRefreshing(false);
-  };
+  }, [userKey, topCardX, topCardY]);
+
+  refreshDataRef.current = refreshData;
 
   const handleSwipe = useCallback((direction: 'left' | 'right', startup: Startup) => {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
@@ -209,6 +260,12 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
     }
 
     StorageService.processSwipe(startup.id, direction);
+
+    setSessionStats((prev) => ({
+      reviewed: prev.reviewed + 1,
+      connected: prev.connected + (direction === 'right' ? 1 : 0),
+    }));
+    setRefreshNotice(null);
     
     if (direction === 'right') {
       // Automatically register the connection in the background
@@ -310,15 +367,106 @@ const SwipeDeck: React.FC<SwipeDeckProps> = React.memo(({ onMatch, userProfile, 
             </div>
           )}
 
-          {cards.length === 0 && !isRefreshing && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center z-10 px-6 text-center animate-in fade-in duration-500">
-              <RefreshCcw 
-                size={78} 
-                className="p-6 text-brand-primary bg-white border border-zinc-200 rounded-full shadow-[0_12px_40px_rgba(0,0,0,0.1)] hover:shadow-[0_16px_48px_rgba(234,179,8,0.22)] hover:border-brand-primary/45 hover:scale-110 active:scale-95 transition-all duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] cursor-pointer mb-8 hover:rotate-180" 
-                onClick={() => refreshData(true)}
-              />
-              <h2 className="text-3xl sm:text-4xl font-display font-[950] tracking-tight text-zinc-900 md:text-white mb-3 leading-none transition-all duration-300 pointer-events-none select-none">All Caught Up</h2>
-            </div>
+          {cards.length === 0 && hasLoadedOnce && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0 flex flex-col items-center justify-center z-10 px-6 text-center"
+            >
+              <div className="w-full max-w-sm flex flex-col items-center">
+                {/* Tactile miniature deck silhouette echoing the swipe stack */}
+                <div className="relative w-28 h-32 mb-7 flex items-center justify-center" aria-hidden="true">
+                  <div
+                    className={`absolute inset-x-3 inset-y-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 md:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 md:bg-zinc-900/70 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      isRefreshing ? '-rotate-12 -translate-x-2 opacity-60' : '-rotate-8 -translate-x-1.5'
+                    }`}
+                  />
+                  <div
+                    className={`absolute inset-x-3 inset-y-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 md:border-zinc-800 bg-zinc-100/80 dark:bg-zinc-900/90 md:bg-zinc-900/90 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                      isRefreshing ? 'rotate-12 translate-x-2 opacity-60' : 'rotate-7 translate-x-1.5'
+                    }`}
+                  />
+                  <div className="relative w-22 h-28 rounded-2xl border border-zinc-200 dark:border-zinc-700/80 md:border-zinc-700/80 bg-white dark:bg-zinc-900 md:bg-zinc-900 shadow-[0_12px_32px_rgba(0,0,0,0.08)] md:shadow-[0_16px_40px_rgba(0,0,0,0.45)] flex items-center justify-center">
+                    {isRefreshing ? (
+                      <RefreshCcw className="w-6 h-6 text-brand-primary animate-spin" />
+                    ) : (
+                      <Check className="w-7 h-7 text-brand-primary stroke-[2.5]" />
+                    )}
+                  </div>
+                </div>
+
+                <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-[-0.025em] text-zinc-900 dark:text-white md:text-white leading-tight [text-wrap:balance]">
+                  All caught up
+                </h2>
+                <p className="mt-2.5 text-sm leading-relaxed text-zinc-500 dark:text-zinc-400 md:text-zinc-400 max-w-xs">
+                  You&apos;ve reviewed every active startup in your deck. Check for newly listed pitches or replay past cards.
+                </p>
+
+                {sessionStats.reviewed > 0 && (
+                  <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 md:text-zinc-400 tabular-nums">
+                    {sessionStats.reviewed} reviewed this session
+                    {sessionStats.connected > 0 && (
+                      <>
+                        <span aria-hidden="true" className="mx-2 text-zinc-300 dark:text-zinc-700 md:text-zinc-700">·</span>
+                        <span>{sessionStats.connected} connected</span>
+                      </>
+                    )}
+                  </p>
+                )}
+
+                {/* Dual refresh actions */}
+                <div className="mt-7 w-full flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isRefreshing}
+                    onClick={() => void refreshData(false, true)}
+                    className="min-h-[44px] px-5 rounded-xl bg-brand-primary hover:bg-amber-400 text-zinc-950 text-sm font-semibold transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#0D0D0F] md:focus-visible:ring-offset-zinc-950"
+                  >
+                    <RefreshCcw className={`w-4 h-4 ${refreshMode === 'check' ? 'animate-spin' : ''}`} />
+                    <span>{refreshMode === 'check' ? 'Checking…' : 'Check for new'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isRefreshing}
+                    onClick={() => void refreshData(true, true)}
+                    className="min-h-[44px] px-5 rounded-xl border border-zinc-200 dark:border-zinc-700/90 md:border-zinc-700/90 bg-white dark:bg-zinc-900 md:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 md:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-100 md:text-zinc-100 text-sm font-medium transition-all duration-150 inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65 disabled:cursor-not-allowed active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                  >
+                    <RotateCcw className={`w-4 h-4 ${refreshMode === 'replay' ? 'animate-spin' : ''}`} />
+                    <span>{refreshMode === 'replay' ? 'Resetting…' : 'Replay deck'}</span>
+                  </button>
+                </div>
+
+                {/* Live refresh feedback */}
+                <div className="min-h-[24px] mt-4 flex items-center justify-center">
+                  <AnimatePresence mode="wait">
+                    {refreshNotice ? (
+                      <motion.p
+                        key={refreshNotice.text}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                        role="status"
+                        aria-live="polite"
+                        className={`text-xs tabular-nums ${
+                          refreshNotice.type === 'error'
+                            ? 'text-red-600 dark:text-red-400 md:text-red-400'
+                            : 'text-zinc-500 dark:text-zinc-400 md:text-zinc-400'
+                        }`}
+                      >
+                        {refreshNotice.text}
+                      </motion.p>
+                    ) : (
+                      <p className="hidden md:block text-xs text-zinc-500 select-none">
+                        Press R to check for new startups
+                      </p>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </motion.div>
           )}
 
           <div ref={deckStageRef} className="relative w-full h-full">

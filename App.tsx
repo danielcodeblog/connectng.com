@@ -1462,13 +1462,13 @@ const App = () => {
       const result = await StorageService.saveProfileBanner(file);
       if (result.ok && result.bannerUrl) {
         setUserProfile(prev => ({ ...prev, bannerUrl: result.bannerUrl || '' }));
-        setBannerSuccess('Banner saved to database.');
+        setBannerSuccess('Banner updated.');
         setTimeout(() => setBannerSuccess(null), 3500);
       } else {
-        setBannerError(result.error || 'Could not save banner to database.');
+        setBannerError(result.error || 'Could not save banner. Please try again.');
       }
     } catch (err: any) {
-      setBannerError(err?.message || 'Failed to save banner to database.');
+      setBannerError(err?.message || 'Failed to save banner. Please try again.');
     } finally {
       setIsUploadingBanner(false);
       e.target.value = '';
@@ -1483,13 +1483,13 @@ const App = () => {
       const result = await StorageService.removeProfileBanner();
       if (result.ok) {
         setUserProfile(prev => ({ ...prev, bannerUrl: '' }));
-        setBannerSuccess('Banner removed from database.');
+        setBannerSuccess('Banner removed.');
         setTimeout(() => setBannerSuccess(null), 3000);
       } else {
-        setBannerError(result.error || 'Could not remove banner from database.');
+        setBannerError(result.error || 'Could not remove banner. Please try again.');
       }
     } catch (err: any) {
-      setBannerError(err?.message || 'Failed to remove banner from database.');
+      setBannerError(err?.message || 'Failed to remove banner. Please try again.');
     } finally {
       setIsUploadingBanner(false);
     }

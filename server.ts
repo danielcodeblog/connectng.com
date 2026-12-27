@@ -1208,7 +1208,7 @@ async function startServer() {
           });
         }
         console.error('[Banner] Failed to update profiles.banner_url:', code, msg);
-        return res.status(500).json({ error: safeErrorMessage(updateErr, 'Failed to save banner to database.') });
+        return res.status(500).json({ error: safeErrorMessage(updateErr, 'Failed to save banner.') });
       }
 
       if (!updatedRow) {
@@ -1224,7 +1224,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('[Banner] Upload handler error:', err?.message || err);
-      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to save banner to database.') });
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to save banner.') });
     }
   });
 
@@ -1270,7 +1270,7 @@ async function startServer() {
             code: 'MISSING_COLUMN'
           });
         }
-        return res.status(500).json({ error: safeErrorMessage(updateErr, 'Failed to remove banner from database.') });
+        return res.status(500).json({ error: safeErrorMessage(updateErr, 'Failed to remove banner.') });
       }
 
       if (!updatedRow) {
@@ -1289,7 +1289,7 @@ async function startServer() {
       return res.json({ success: true, bannerUrl: '' });
     } catch (err: any) {
       console.error('[Banner] Delete handler error:', err?.message || err);
-      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to remove banner from database.') });
+      return res.status(500).json({ error: safeErrorMessage(err, 'Failed to remove banner.') });
     }
   });
 

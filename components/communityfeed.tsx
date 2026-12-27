@@ -54,6 +54,9 @@ interface CommunityFeedProps {
 
 type CommunityMode = 'dispatches' | 'exchange' | 'townhall' | 'milestones';
 
+let communityPostsCache: { userKey: string; posts: CommunityPost[]; hasMore: boolean } | null = null;
+let communityTopicsCache: string[] | null = null;
+
 const CommunityFeed: React.FC<CommunityFeedProps> = ({ 
   userProfile, 
   onMessage, 
@@ -139,8 +142,16 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
     }
   });
 
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
-  const [loading, setLoading] = useState(true);
+  const userCacheKey = (userProfile?.id || userProfile?.email || '').toString().trim().toLowerCase() || '__default__';
+  const hasCachedPosts = Boolean(
+    userCacheKey !== '__default__' &&
+    communityPostsCache &&
+    communityPostsCache.userKey === userCacheKey
+  );
+  const [posts, setPosts] = useState<CommunityPost[]>(() =>
+    hasCachedPosts && communityPostsCache ? communityPostsCache.posts : []
+  );
+  const [loading, setLoading] = useState(() => !hasCachedPosts);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -180,7 +191,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
   const [bookmarked, setBookmarked] = useState<Record<string, boolean>>({});
 
   // Topics
-  const [topics, setTopics] = useState<string[]>([]);
+  const [topics, setTopics] = useState<string[]>(() => communityTopicsCache || []);
   const [showAddTopicModal, setShowAddTopicModal] = useState(false);
   const [newTopicInput, setNewTopicInput] = useState('');
   const [activeTopicModal, setActiveTopicModal] = useState<string | null>(null);
@@ -239,7 +250,10 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
   useEffect(() => {
     if (!isProMember) return;
     StorageService.getCurrentUserId().then(id => setCurrentUserId(id));
-    StorageService.getCommunityTopics().then(dbTopics => setTopics(dbTopics));
+    StorageService.getCommunityTopics().then(dbTopics => {
+      communityTopicsCache = dbTopics;
+      setTopics(dbTopics);
+    });
   }, [isProMember]);
 
   // Handle initial tab
@@ -257,22 +271,33 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
       setLoadingMore(false);
       return;
     }
+    const cacheHit =
+      pageNum === 0 &&
+      !isRefresh &&
+      Boolean(communityPostsCache && communityPostsCache.userKey === userCacheKey && communityPostsCache.posts.length > 0);
     if (isRefresh) {
       setIsRefreshing(true);
     } else if (pageNum === 0) {
-      setLoading(true);
+      if (!cacheHit) setLoading(true);
     } else {
       setLoadingMore(true);
     }
 
     try {
       const fetched = await StorageService.getCommunityPosts(pageNum, 15);
+      const nextHasMore = fetched.length === 15;
       if (pageNum === 0) {
         setPosts(fetched);
+        communityPostsCache = { userKey: userCacheKey, posts: fetched, hasMore: nextHasMore };
       } else {
-        setPosts(prev => [...prev, ...fetched]);
+        setPosts(prev => {
+          const seen = new Set(prev.map(p => p.id));
+          const merged = [...prev, ...fetched.filter(p => !seen.has(p.id))];
+          communityPostsCache = { userKey: userCacheKey, posts: merged, hasMore: nextHasMore };
+          return merged;
+        });
       }
-      setHasMore(fetched.length === 15);
+      setHasMore(nextHasMore);
     } catch (err) {
       console.error('Error loading community posts:', err);
     } finally {
@@ -280,13 +305,24 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
       setIsRefreshing(false);
       setLoadingMore(false);
     }
-  }, [isProMember]);
+  }, [isProMember, userCacheKey]);
+
+  // Keep in-memory cache synced with optimistic mutations (likes, comments, follows, new posts, deletes)
+  useEffect(() => {
+    if (posts.length > 0 && isProMember) {
+      communityPostsCache = {
+        userKey: userCacheKey,
+        posts,
+        hasMore,
+      };
+    }
+  }, [posts, hasMore, userCacheKey, isProMember]);
 
   useEffect(() => {
     if (!isProMember) return;
     setPage(0);
     loadPosts(0);
-  }, [isProMember, refreshTrigger, selectedTag, loadPosts]);
+  }, [isProMember, refreshTrigger, loadPosts]);
 
   const handleRefresh = useCallback(() => {
     setPage(0);
@@ -998,7 +1034,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                             className="w-11 h-11 rounded-full overflow-hidden cursor-pointer relative bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 shadow-xs ring-2 ring-zinc-100 dark:ring-zinc-800/60"
                           >
                             {post.avatar ? (
-                              <img src={post.avatar} alt={post.author} className="w-full h-full object-cover" />
+                              <img src={post.avatar} alt={post.author} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-zinc-500 font-bold text-sm">
                                 {post.author?.[0] || 'U'}
@@ -1212,7 +1248,7 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
                                         <div key={comment.id} className="flex gap-2.5 text-left pt-2 first:pt-0">
                                           <div className="w-7 h-7 rounded-full bg-zinc-200 dark:bg-zinc-700 overflow-hidden shrink-0">
                                             {comment.avatar ? (
-                                              <img src={comment.avatar} alt={comment.author} className="w-full h-full object-cover" />
+                                              <img src={comment.avatar} alt={comment.author} loading="lazy" decoding="async" className="w-full h-full object-cover" />
                                             ) : (
                                               <div className="w-full h-full flex items-center justify-center text-[10px] font-bold text-zinc-500">
                                                 {comment.author?.[0] || 'U'}

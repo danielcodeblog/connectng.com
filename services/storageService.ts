@@ -396,34 +396,10 @@ export const StorageService = {
                 }
             }
 
-            // Optimized table check: We only check 'profiles' to establish connectivity.
-            // Full schema validation is redundant for end users on every load.
-            const tablesToCheck = ['profiles'];
-            const missingTables: string[] = [];
-            
-            for (const table of tablesToCheck) {
-                try {
-                    const { error } = await supabase.from(table).select('id').limit(1);
-                    if (error) {
-                        if (error.code === '42P01') {
-                            missingTables.push(table);
-                        } else if (error.message && (error.message.toLowerCase().includes('fetch') || error.message.toLowerCase().includes('network'))) {
-                            console.warn(`Fetch error checking table ${table}. Switching to Mock Mode.`);
-                            _isMock = true;
-                            return { success: false, isMock: true };
-                        }
-                    }
-                } catch (e) {
-                    console.warn(`Exception checking table ${table}:`, e);
-                    _isMock = true;
-                    return { success: false, isMock: true };
-                }
-            }
-
-            // Still return success even if other tables might be missing (they will be caught on use)
-            if (missingTables.length > 0) {
-                console.warn("Database schema incomplete. Initial table missing:", missingTables);
-                return { success: true, missingTables };
+            // Reuse the initial connectivity probe above instead of issuing a duplicate profiles query
+            if (profileError?.code === '42P01') {
+                console.warn("Database schema incomplete. Initial table missing:", ['profiles']);
+                return { success: true, missingTables: ['profiles'] };
             }
 
             // Initialize encryption in the background
@@ -2119,8 +2095,6 @@ export const StorageService = {
   getCommunityPosts: async (page: number = 0, limit: number = 10, sortBy: 'recent' | 'liked' = 'recent', tag?: string | null): Promise<CommunityPost[]> => {
       await StorageService.init();
       try {
-          const user = await getAuthenticatedUser();
-          
           const start = page * limit;
           const end = start + limit - 1;
 
@@ -2138,86 +2112,106 @@ export const StorageService = {
               query = query.order('created_at', { ascending: false });
           }
           
-          const { data: posts, error } = await query.range(start, end);
+          // Batch 1: fetch auth user and posts concurrently
+          const [user, postsRes] = await Promise.all([
+              getAuthenticatedUser(),
+              query.range(start, end)
+          ]);
+          const { data: posts, error } = postsRes;
             
           if (error) throw error;
           if (!posts || posts.length === 0) return [];
           
           const postIds = posts.map((p: any) => p.id);
-          const quotedPostIds = posts.map((p: any) => p.quoted_post_id).filter(Boolean);
-          const authorIds = [...new Set(posts.map((p: any) => p.author_id || p.user_id || p.profile_id))];
-          
-          // Fetch quoted posts if any
-          let quotedPostsMap = new Map<string, any>();
-          if (quotedPostIds.length > 0) {
-              const { data: qpData } = await supabase.from('community_posts').select('*').in('id', quotedPostIds);
-              if (qpData) {
-                  const qpAuthorIds = qpData.map((qp: any) => qp.author_id || qp.user_id || qp.profile_id);
-                  const { data: qpProfiles } = await supabase.from('profiles').select('*').in('id', qpAuthorIds);
-                  const qpProfileMap = new Map(qpProfiles?.map((p: any) => [p.id, p]) || []);
-                  
-                  qpData.forEach((qp: any) => {
-                      const qpAuthorId = qp.author_id || qp.user_id || qp.profile_id;
-                      const qpProfile = qpProfileMap.get(qpAuthorId);
-                      quotedPostsMap.set(qp.id, {
-                          id: qp.id,
-                          authorId: qpAuthorId,
-                          author: qpProfile?.full_name || 'User',
-                          role: qpProfile?.title || 'Member',
-                          avatar: qpProfile?.avatar_url || '',
-                          authorVerified: qpProfile?.plan === 'pro' || qpProfile?.subscription_tier === 'pro' || qpProfile?.subscription_tier === 'Pro',
-                          content: qp.content,
-                          imageUrl: qp.image_url,
-                          tags: qp.tags,
-                          likes: qp.likes || 0,
-                          time: new Date(qp.created_at).toLocaleDateString(),
-                      });
-                  });
+          const quotedPostIds = Array.from(new Set(posts.map((p: any) => p.quoted_post_id).filter(Boolean)));
+          const authorIds = Array.from(new Set(posts.map((p: any) => p.author_id || p.user_id || p.profile_id).filter(Boolean)));
+
+          // Batch 2: fetch comments, quoted posts, and user-scoped likes/follows in parallel
+          const [commentsRes, quotedPostsRes, likesRes, followsRes] = await Promise.all([
+              supabase
+                .from('community_comments')
+                .select('id, post_id, author_id, content, created_at')
+                .in('post_id', postIds),
+              quotedPostIds.length > 0
+                ? supabase.from('community_posts').select('*').in('id', quotedPostIds)
+                : Promise.resolve({ data: [] as any[] }),
+              user
+                ? supabase.from('community_likes').select('post_id').eq('user_id', user.id).in('post_id', postIds)
+                : Promise.resolve({ data: [] as any[] }),
+              user && authorIds.length > 0
+                ? supabase.from('follows').select('following_id').eq('follower_id', user.id).in('following_id', authorIds)
+                : Promise.resolve({ data: [] as any[] })
+          ]);
+
+          const comments = commentsRes.data || [];
+          const qpData = quotedPostsRes.data || [];
+          const userLikes = new Set<string>((likesRes.data || []).map((l: any) => l.post_id));
+          const userFollows = new Set<string>((followsRes.data || []).map((f: any) => f.following_id));
+
+          // Batch 3: single projected profiles fetch covering post authors, commenters, and quoted authors
+          const commentAuthorIds = comments.map((c: any) => c.author_id).filter(Boolean);
+          const qpAuthorIds = qpData.map((qp: any) => qp.author_id || qp.user_id || qp.profile_id).filter(Boolean);
+          const allProfileIds = Array.from(new Set([...authorIds, ...commentAuthorIds, ...qpAuthorIds]));
+
+          let profileRows: any[] = [];
+          if (allProfileIds.length > 0) {
+              const primaryProfiles = await supabase
+                .from('profiles')
+                .select('id, full_name, title, avatar_url, plan, subscription_tier, last_seen, location')
+                .in('id', allProfileIds);
+              if (primaryProfiles.error?.code === '42703') {
+                  const fallbackProfiles = await supabase
+                    .from('profiles')
+                    .select('id, full_name, title, avatar_url, plan, location')
+                    .in('id', allProfileIds);
+                  profileRows = fallbackProfiles.data || [];
+              } else {
+                  profileRows = primaryProfiles.data || [];
               }
           }
+          const profileMap = new Map<string, any>(profileRows.map((p: any) => [p.id, p]));
 
-          // Fetch comments
-          const { data: comments } = await supabase
-            .from('community_comments')
-            .select('id, post_id, author_id, content, created_at')
-            .in('post_id', postIds);
-            
-          const commentAuthorIds = [...new Set(comments?.map((c: any) => c.author_id) || [])];
-          const allProfileIds = [...new Set([...authorIds, ...commentAuthorIds])];
-          
-          const { data: profiles } = await supabase.from('profiles').select('*').in('id', allProfileIds);
-          const profileMap = new Map<string, any>(profiles?.map((p: any) => [p.id, p]) || []);
-          
-          let userLikes = new Set<string>();
-          let userFollows = new Set<string>();
-          
-          if (user) {
-              const [likesRes, followsRes] = await Promise.all([
-                  supabase.from('community_likes').select('post_id').eq('user_id', user.id),
-                  supabase.from('follows').select('following_id').eq('follower_id', user.id)
-              ]);
-              
-              if (likesRes.data) userLikes = new Set(likesRes.data.map((l: any) => l.post_id));
-              if (followsRes.data) userFollows = new Set(followsRes.data.map((f: any) => f.following_id));
+          // Build quoted posts map
+          const quotedPostsMap = new Map<string, any>();
+          qpData.forEach((qp: any) => {
+              const qpAuthorId = qp.author_id || qp.user_id || qp.profile_id;
+              const qpProfile = profileMap.get(qpAuthorId);
+              quotedPostsMap.set(qp.id, {
+                  id: qp.id,
+                  authorId: qpAuthorId,
+                  author: qpProfile?.full_name || 'User',
+                  role: qpProfile?.title || 'Member',
+                  avatar: qpProfile?.avatar_url || '',
+                  authorVerified: qpProfile?.plan === 'pro' || qpProfile?.subscription_tier === 'pro' || qpProfile?.subscription_tier === 'Pro',
+                  content: qp.content,
+                  imageUrl: qp.image_url,
+                  tags: qp.tags,
+                  likes: qp.likes || 0,
+                  time: new Date(qp.created_at).toLocaleDateString(),
+              });
+          });
+
+          // Group comments by post_id in O(n)
+          const commentsByPost = new Map<string, any[]>();
+          for (const c of comments) {
+              const commentProfile = profileMap.get(c.author_id);
+              const entry = {
+                  id: c.id,
+                  authorId: c.author_id,
+                  author: commentProfile?.full_name || 'Member',
+                  avatar: commentProfile?.avatar_url || '',
+                  content: c.content,
+                  time: c.created_at ? new Date(c.created_at).toLocaleDateString() : 'Recently'
+              };
+              const list = commentsByPost.get(c.post_id);
+              if (list) list.push(entry);
+              else commentsByPost.set(c.post_id, [entry]);
           }
           
           return posts.map((p: any) => {
               const authorId = p.author_id || p.user_id || p.profile_id;
               const profile = profileMap.get(authorId);
-              
-              const postComments = (comments || [])
-                .filter((c: any) => c.post_id === p.id)
-                .map((c: any) => {
-                    const commentProfile = profileMap.get(c.author_id);
-                    return {
-                        id: c.id,
-                        authorId: c.author_id,
-                        author: commentProfile?.full_name || 'Member',
-                        avatar: commentProfile?.avatar_url || '',
-                        content: c.content,
-                        time: c.created_at ? new Date(c.created_at).toLocaleDateString() : 'Recently'
-                    };
-                });
+              const postComments = commentsByPost.get(p.id) || [];
 
               return {
                   id: p.id,

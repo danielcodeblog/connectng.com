@@ -28,10 +28,18 @@ import fellowshipImg from '../../src/assets/images/community_fellowship_circle_1
 import { getStoredCommunityTheme, CommunityThemeConfig } from './communityTheme';
 import { safeHttpUrl, safeMediaUrl } from '../../lib/urlSafety';
 import {
+  TownHallQuestionRecord,
   fetchTownHallBoards,
   subscribeToTownHallBoards,
   toggleTownHallBoardRsvp,
   writeCachedTownHallBoards,
+  fetchTownHallQuestions,
+  createTownHallQuestion,
+  toggleTownHallQuestionVote,
+  deleteTownHallQuestion,
+  subscribeToTownHallQuestions,
+  readCachedTownHallQuestions,
+  writeCachedTownHallQuestions,
 } from '../../services/townhallService';
 
 const FALLBACK_IMAGES = [summitImg, pavilionImg, fellowshipImg];
@@ -39,19 +47,7 @@ const FALLBACK_IMAGES = [summitImg, pavilionImg, fellowshipImg];
 const QUESTION_TOPICS = ['Fundraising', 'Product', 'GTM', 'Hiring', 'Strategy', 'General'] as const;
 type QuestionTopic = (typeof QUESTION_TOPICS)[number];
 
-interface TownHallQuestion {
-  id: string;
-  boardId?: string;
-  topic?: QuestionTopic | string;
-  author: string;
-  authorId?: string;
-  authorTitle: string;
-  authorAvatar?: string;
-  question: string;
-  votes: number;
-  hasVoted: boolean;
-  createdAt?: string;
-}
+type TownHallQuestion = TownHallQuestionRecord;
 
 interface CommunityTownHallProps {
   userProfile?: any;
@@ -190,33 +186,12 @@ function readStoredBoards(): TownHallBoard[] {
   return [];
 }
 
-function readStoredQuestions(): TownHallQuestion[] {
-  try {
-    const saved = localStorage.getItem('connectup_townhall_questions');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (q: any) =>
-            !q.id?.startsWith('q-1') &&
-            !q.id?.startsWith('q-2') &&
-            !q.id?.startsWith('q-3') &&
-            q.author !== 'Samir Patel' &&
-            q.author !== 'Hannah Meier' &&
-            q.author !== 'Daniel Vance'
-        );
-      }
-    }
-  } catch {}
-  return [];
-}
-
 export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfile, theme: propTheme }) => {
   const theme = propTheme || getStoredCommunityTheme();
   const questionSectionRef = useRef<HTMLDivElement>(null);
 
   const [boards, setBoards] = useState<TownHallBoard[]>(readStoredBoards);
-  const [questions, setQuestions] = useState<TownHallQuestion[]>(readStoredQuestions);
+  const [questions, setQuestions] = useState<TownHallQuestion[]>(readCachedTownHallQuestions);
 
   // Selected board override (lets members inspect any session on the main stage)
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
@@ -234,6 +209,8 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
   const [newQuestionTopic, setNewQuestionTopic] = useState<QuestionTopic>('Strategy');
   const [attachToActiveBoard, setAttachToActiveBoard] = useState(true);
   const [showQuestionInput, setShowQuestionInput] = useState(false);
+  const [isSubmittingQuestion, setIsSubmittingQuestion] = useState(false);
+  const [questionError, setQuestionError] = useState<string | null>(null);
   const [questionSort, setQuestionSort] = useState<'top' | 'newest'>('top');
   const [questionScope, setQuestionScope] = useState<'all' | 'session'>('all');
   const [topicFilter, setTopicFilter] = useState<string>('All');
@@ -276,43 +253,48 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
 
   useEffect(() => {
     try {
-      localStorage.setItem('connectup_townhall_questions', JSON.stringify(questions));
-    } catch {}
-  }, [questions]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem('connectup_townhall_user_rsvps', JSON.stringify(rsvpdBoards));
     } catch {}
   }, [rsvpdBoards]);
 
-  // Sync boards from Supabase (+ Realtime) and questions across tabs
+  // Sync boards and questions from Supabase (+ Realtime) and across tabs
   useEffect(() => {
     let active = true;
     const loadRemoteBoards = async () => {
       const { boards: remoteBoards } = await fetchTownHallBoards();
       if (active) setBoards(remoteBoards);
     };
+    const loadRemoteQuestions = async () => {
+      const { questions: remoteQuestions } = await fetchTownHallQuestions(userProfile?.id);
+      if (active) setQuestions(remoteQuestions);
+    };
     loadRemoteBoards();
-    const unsubscribe = subscribeToTownHallBoards(() => {
+    loadRemoteQuestions();
+    const unsubscribeBoards = subscribeToTownHallBoards(() => {
       loadRemoteBoards();
+    });
+    const unsubscribeQuestions = subscribeToTownHallQuestions(() => {
+      loadRemoteQuestions();
     });
 
     const syncBoards = () => setBoards(readStoredBoards());
-    const syncQuestions = () => setQuestions(readStoredQuestions());
+    const syncQuestions = () => setQuestions(readCachedTownHallQuestions());
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'connectup_townhall_boards') syncBoards();
       if (e.key === 'connectup_townhall_questions') syncQuestions();
     };
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('connectup_townhall_updated', syncBoards);
+    window.addEventListener('connectup_townhall_questions_updated', syncQuestions);
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribeBoards();
+      unsubscribeQuestions();
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('connectup_townhall_updated', syncBoards);
+      window.removeEventListener('connectup_townhall_questions_updated', syncQuestions);
     };
-  }, []);
+  }, [userProfile?.id]);
 
   const resolveBoardImage = (board: TownHallBoard, index = 0): string => {
     const fallback = FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
@@ -383,51 +365,98 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
     setTimeout(() => setSavedCalendarBoardId((curr) => (curr === board.id ? null : curr)), 2000);
   };
 
-  const handleVote = (id: string) => {
-    setQuestions((prev) =>
-      prev.map((q) => {
-        if (q.id === id) {
-          return {
-            ...q,
-            votes: q.hasVoted ? Math.max(0, q.votes - 1) : q.votes + 1,
-            hasVoted: !q.hasVoted,
-          };
-        }
-        return q;
-      })
-    );
+  const handleVote = async (id: string) => {
+    setQuestionError(null);
+    const previous = questions.find((q) => q.id === id);
+    if (!previous) return;
+
+    const optimisticVoted = !previous.hasVoted;
+    const optimisticVotes = optimisticVoted
+      ? previous.votes + 1
+      : Math.max(0, previous.votes - 1);
+
+    setQuestions((prev) => {
+      const next = prev.map((q) =>
+        q.id === id ? { ...q, votes: optimisticVotes, hasVoted: optimisticVoted } : q
+      );
+      writeCachedTownHallQuestions(next);
+      return next;
+    });
+
+    const res = await toggleTownHallQuestionVote(id);
+    if (!res.ok) {
+      setQuestions((prev) => {
+        const reverted = prev.map((q) =>
+          q.id === id ? { ...q, votes: previous.votes, hasVoted: previous.hasVoted } : q
+        );
+        writeCachedTownHallQuestions(reverted);
+        return reverted;
+      });
+      setQuestionError(res.error || 'Could not save your vote. Please try again.');
+      return;
+    }
+
+    setQuestions((prev) => {
+      const synced = prev.map((q) =>
+        q.id === id ? { ...q, votes: res.votes, hasVoted: res.hasVoted } : q
+      );
+      writeCachedTownHallQuestions(synced);
+      return synced;
+    });
   };
 
-  const handleDeleteQuestion = (id: string) => {
-    setQuestions((prev) => prev.filter((q) => q.id !== id));
+  const handleDeleteQuestion = async (id: string) => {
+    setQuestionError(null);
+    const { ok, error } = await deleteTownHallQuestion(id);
+    if (!ok) {
+      setQuestionError(error || 'Failed to delete question.');
+      return;
+    }
+    setQuestions((prev) => {
+      const next = prev.filter((q) => q.id !== id);
+      writeCachedTownHallQuestions(next);
+      return next;
+    });
   };
 
-  const submitQuestion = () => {
+  const submitQuestion = async () => {
     const trimmed = newQuestionText.trim();
-    if (!trimmed) return;
+    if (!trimmed || isSubmittingQuestion) return;
 
-    const newQ: TownHallQuestion = {
-      id: `q-${Date.now()}`,
-      boardId: attachToActiveBoard && activeBoard ? activeBoard.id : undefined,
-      topic: newQuestionTopic,
-      author: userProfile?.name || userProfile?.full_name || 'Fellow Founder',
-      authorId: userProfile?.id,
-      authorTitle: userProfile?.title || userProfile?.role || 'Ecosystem Operator',
-      authorAvatar: safeMediaUrl(userProfile?.avatar_url || userProfile?.avatarUrl) || undefined,
-      question: trimmed.slice(0, 500),
-      votes: 1,
-      hasVoted: true,
-      createdAt: new Date().toISOString(),
-    };
+    setIsSubmittingQuestion(true);
+    setQuestionError(null);
 
-    setQuestions((prev) => [newQ, ...prev]);
-    setNewQuestionText('');
-    setShowQuestionInput(false);
+    try {
+      const { question: created, error } = await createTownHallQuestion({
+        boardId: attachToActiveBoard && activeBoard ? activeBoard.id : undefined,
+        topic: newQuestionTopic,
+        authorName: userProfile?.name || userProfile?.full_name || 'Fellow Founder',
+        authorTitle: userProfile?.title || userProfile?.role || 'Ecosystem Operator',
+        authorAvatar: userProfile?.avatar_url || userProfile?.avatarUrl || undefined,
+        question: trimmed.slice(0, 500),
+      });
+
+      if (error || !created) {
+        setQuestionError(error || 'Failed to submit your question.');
+        return;
+      }
+
+      setQuestions((prev) => {
+        const deduped = prev.filter((q) => q.id !== created.id);
+        const next = [created, ...deduped];
+        writeCachedTownHallQuestions(next);
+        return next;
+      });
+      setNewQuestionText('');
+      setShowQuestionInput(false);
+    } finally {
+      setIsSubmittingQuestion(false);
+    }
   };
 
   const handleAddQuestion = (e: React.FormEvent) => {
     e.preventDefault();
-    submitQuestion();
+    void submitQuestion();
   };
 
   const openComposerAndScroll = () => {
@@ -1040,6 +1069,20 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
           </button>
         </div>
 
+        {questionError && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/80 dark:bg-red-950/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+            <span>{questionError}</span>
+            <button
+              type="button"
+              onClick={() => setQuestionError(null)}
+              aria-label="Dismiss error"
+              className="text-red-500 hover:text-red-700 dark:hover:text-red-200 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Submit Question Form */}
         <AnimatePresence>
           {showQuestionInput && (
@@ -1086,14 +1129,15 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
                 value={newQuestionText}
                 onChange={(e) => setNewQuestionText(e.target.value.slice(0, 500))}
                 onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && newQuestionText.trim()) {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && newQuestionText.trim() && !isSubmittingQuestion) {
                     e.preventDefault();
-                    submitQuestion();
+                    void submitQuestion();
                   }
                 }}
                 placeholder="Ask about fundraising, product trade-offs, GTM strategy, hiring, or unit economics..."
                 rows={3}
-                className={`w-full p-3.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm leading-relaxed focus:outline-none ${theme.ringFocus} text-zinc-950 dark:text-white resize-none`}
+                disabled={isSubmittingQuestion}
+                className={`w-full p-3.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm leading-relaxed focus:outline-none ${theme.ringFocus} text-zinc-950 dark:text-white resize-none disabled:opacity-60`}
                 autoFocus
               />
 
@@ -1104,17 +1148,21 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowQuestionInput(false)}
-                    className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer transition-colors"
+                    onClick={() => {
+                      setShowQuestionInput(false);
+                      setQuestionError(null);
+                    }}
+                    disabled={isSubmittingQuestion}
+                    className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer transition-colors disabled:opacity-50"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    disabled={!newQuestionText.trim()}
+                    disabled={!newQuestionText.trim() || isSubmittingQuestion}
                     className={`h-9 px-4 rounded-lg text-xs font-semibold disabled:opacity-45 cursor-pointer transition-colors whitespace-nowrap ${theme.buttonClass}`}
                   >
-                    Post question
+                    {isSubmittingQuestion ? 'Posting…' : 'Post question'}
                   </button>
                 </div>
               </div>

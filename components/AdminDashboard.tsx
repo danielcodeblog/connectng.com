@@ -22,6 +22,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { VideoPlayer } from './VideoPlayer';
 import { StorageService } from '../services/storageService';
 import {
+  TownHallQuestionRecord,
   fetchTownHallBoards,
   createTownHallBoard,
   updateTownHallBoard,
@@ -29,6 +30,11 @@ import {
   setActiveTownHallStage,
   subscribeToTownHallBoards,
   writeCachedTownHallBoards,
+  fetchTownHallQuestions,
+  deleteTownHallQuestion,
+  subscribeToTownHallQuestions,
+  readCachedTownHallQuestions,
+  writeCachedTownHallQuestions,
 } from '../services/townhallService';
 import { supabase, isSupabaseConfigured, createEphemeralSupabaseClient } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
@@ -238,14 +244,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
     }
   });
 
-  const [townhallQuestions, setTownhallQuestions] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem('connectup_townhall_questions');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [townhallQuestions, setTownhallQuestions] = useState<TownHallQuestionRecord[]>(() =>
+    readCachedTownHallQuestions()
+  );
 
   const [showCreateBoardModal, setShowCreateBoardModal] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
@@ -291,10 +292,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('connectup_townhall_questions', JSON.stringify(townhallQuestions));
-    } catch {}
+    writeCachedTownHallQuestions(townhallQuestions, true);
   }, [townhallQuestions]);
+
+  useEffect(() => {
+    let active = true;
+    const loadQuestions = async () => {
+      const { questions } = await fetchTownHallQuestions();
+      if (active) setTownhallQuestions(questions);
+    };
+    loadQuestions();
+    const unsubscribe = subscribeToTownHallQuestions(() => {
+      loadQuestions();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   // Live database counts
   const [startupsCount, setStartupsCount] = useState(0);
@@ -1055,8 +1070,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
     showToast(`Session marked as ${newStatus}`, "info");
   };
 
-  const handleDeleteTownHallQuestion = (questionId: string) => {
+  const handleDeleteTownHallQuestion = async (questionId: string) => {
+    const { ok, error } = await deleteTownHallQuestion(questionId);
+    if (!ok) {
+      showToast(error || "Failed to remove question", "error", "Delete Failed");
+      return;
+    }
     setTownhallQuestions(prev => prev.filter(q => q.id !== questionId));
+    recordLog("Removed Town Hall Question", `Moderated question ${questionId}`);
     showToast("Question removed from queue", "info");
   };
 
@@ -4322,20 +4343,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
 
                   {townhallQuestions.length > 0 ? (
                     <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                      {townhallQuestions.map((q: any) => (
+                      {townhallQuestions.map((q) => (
                         <div key={q.id} className="py-3 flex items-start justify-between gap-4">
                           <div className="space-y-1 min-w-0">
                             <p className="text-xs text-zinc-900 dark:text-zinc-100 font-medium">
                               {q.question}
                             </p>
-                            <div className="flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 font-mono">
                               <span className="font-bold text-zinc-600 dark:text-zinc-300">{q.author}</span>
+                              {q.topic && (
+                                <>
+                                  <span>·</span>
+                                  <span>{q.topic}</span>
+                                </>
+                              )}
                               <span>·</span>
                               <span>{q.votes || 0} Votes</span>
                             </div>
                           </div>
                           <button
-                            onClick={() => handleDeleteTownHallQuestion(q.id)}
+                            onClick={() => void handleDeleteTownHallQuestion(q.id)}
                             title="Remove Question"
                             className="p-1.5 text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
                           >

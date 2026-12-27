@@ -27,6 +27,12 @@ import pavilionImg from '../../src/assets/images/community_pavilion_hero_1791197
 import fellowshipImg from '../../src/assets/images/community_fellowship_circle_1791197936277.jpg';
 import { getStoredCommunityTheme, CommunityThemeConfig } from './communityTheme';
 import { safeHttpUrl, safeMediaUrl } from '../../lib/urlSafety';
+import {
+  fetchTownHallBoards,
+  subscribeToTownHallBoards,
+  toggleTownHallBoardRsvp,
+  writeCachedTownHallBoards,
+} from '../../services/townhallService';
 
 const FALLBACK_IMAGES = [summitImg, pavilionImg, fellowshipImg];
 
@@ -280,8 +286,18 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
     } catch {}
   }, [rsvpdBoards]);
 
-  // Sync boards & questions across tabs and same-tab custom events
+  // Sync boards from Supabase (+ Realtime) and questions across tabs
   useEffect(() => {
+    let active = true;
+    const loadRemoteBoards = async () => {
+      const { boards: remoteBoards } = await fetchTownHallBoards();
+      if (active) setBoards(remoteBoards);
+    };
+    loadRemoteBoards();
+    const unsubscribe = subscribeToTownHallBoards(() => {
+      loadRemoteBoards();
+    });
+
     const syncBoards = () => setBoards(readStoredBoards());
     const syncQuestions = () => setQuestions(readStoredQuestions());
     const handleStorageChange = (e: StorageEvent) => {
@@ -291,6 +307,8 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('connectup_townhall_updated', syncBoards);
     return () => {
+      active = false;
+      unsubscribe();
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('connectup_townhall_updated', syncBoards);
     };
@@ -322,10 +340,20 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
         }
         return b;
       });
-      try {
-        localStorage.setItem('connectup_townhall_boards', JSON.stringify(updated));
-      } catch {}
+      writeCachedTownHallBoards(updated);
       return updated;
+    });
+
+    toggleTownHallBoardRsvp(boardId, newRsvpState).then((serverCount) => {
+      if (typeof serverCount === 'number') {
+        setBoards((prev) => {
+          const synced = prev.map((b) =>
+            b.id === boardId ? { ...b, rsvpCount: serverCount } : b
+          );
+          writeCachedTownHallBoards(synced);
+          return synced;
+        });
+      }
     });
   };
 

@@ -21,6 +21,15 @@ import { UserRole, TownHallBoard } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
 import { VideoPlayer } from './VideoPlayer';
 import { StorageService } from '../services/storageService';
+import {
+  fetchTownHallBoards,
+  createTownHallBoard,
+  updateTownHallBoard,
+  deleteTownHallBoard,
+  setActiveTownHallStage,
+  subscribeToTownHallBoards,
+  writeCachedTownHallBoards,
+} from '../services/townhallService';
 import { supabase, isSupabaseConfigured, createEphemeralSupabaseClient } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
 import { AdminStaffManager, AdminStaffRecord } from './AdminStaffManager';
@@ -240,6 +249,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
 
   const [showCreateBoardModal, setShowCreateBoardModal] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
+  const [deleteBoardCandidate, setDeleteBoardCandidate] = useState<TownHallBoard | null>(null);
+  const [isDeletingBoard, setIsDeletingBoard] = useState(false);
+  const [deleteBoardError, setDeleteBoardError] = useState<string | null>(null);
   const [boardSearch, setBoardSearch] = useState('');
   const [boardStatusFilter, setBoardStatusFilter] = useState<'all' | 'upcoming' | 'live' | 'completed'>('all');
 
@@ -259,10 +271,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
   const [boardIsActiveStage, setBoardIsActiveStage] = useState(true);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('connectup_townhall_boards', JSON.stringify(townhallBoards));
-    } catch {}
+    writeCachedTownHallBoards(townhallBoards, true);
   }, [townhallBoards]);
+
+  useEffect(() => {
+    let active = true;
+    const loadBoards = async () => {
+      const { boards } = await fetchTownHallBoards();
+      if (active) setTownhallBoards(boards);
+    };
+    loadBoards();
+    const unsubscribe = subscribeToTownHallBoards(() => {
+      loadBoards();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -927,7 +953,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
     }
   };
 
-  const handleSaveBoard = (e: React.FormEvent) => {
+  const handleSaveBoard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isUploadingBoardImage) return;
     if (!boardTitle.trim() || !boardDescription.trim()) {
@@ -935,85 +961,98 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
       return;
     }
 
+    const payload = {
+      title: boardTitle.trim(),
+      episodeTag: boardEpisodeTag.trim() || (editingBoardId ? 'Town Hall Session' : `Town Hall Session · Episode ${townhallBoards.length + 1}`),
+      description: boardDescription.trim(),
+      date: boardDate.trim() || 'TBD',
+      time: boardTime.trim() || '5:00 PM UTC',
+      speakers: boardSpeakers.trim(),
+      meetingLink: boardMeetingLink.trim(),
+      imageUrl: boardImageUrl.trim() || undefined,
+      status: boardStatus,
+      isActiveStage: boardIsActiveStage,
+    };
+
     if (editingBoardId) {
+      const { board, error } = await updateTownHallBoard(editingBoardId, payload);
+      if (error || !board) {
+        showToast(error || "Failed to update Town Hall session", "error", "Save Failed");
+        return;
+      }
       setTownhallBoards(prev => prev.map(b => {
-        if (b.id === editingBoardId) {
-          return {
-            ...b,
-            title: boardTitle.trim(),
-            episodeTag: boardEpisodeTag.trim() || 'Town Hall Session',
-            description: boardDescription.trim(),
-            date: boardDate.trim(),
-            time: boardTime.trim(),
-            speakers: boardSpeakers.trim(),
-            meetingLink: boardMeetingLink.trim(),
-            imageUrl: boardImageUrl.trim() || undefined,
-            status: boardStatus,
-            isActiveStage: boardIsActiveStage,
-          };
-        }
-        if (boardIsActiveStage) {
-          return { ...b, isActiveStage: false };
-        }
+        if (b.id === board.id) return board;
+        if (board.isActiveStage) return { ...b, isActiveStage: false };
         return b;
       }));
-      recordLog("Updated Town Hall Board", `Modified session: ${boardTitle}`);
-      showToast("Town Hall session updated", "success", "Session Saved");
+      recordLog("Updated Town Hall Board", `Modified session: ${board.title}`);
+      showToast("Town Hall session updated for all users", "success", "Session Saved");
     } else {
-      const newBoard: TownHallBoard = {
-        id: `thb-${Date.now()}`,
-        title: boardTitle.trim(),
-        episodeTag: boardEpisodeTag.trim() || `Town Hall Session · Episode ${townhallBoards.length + 1}`,
-        description: boardDescription.trim(),
-        date: boardDate.trim() || 'TBD',
-        time: boardTime.trim() || '5:00 PM UTC',
-        speakers: boardSpeakers.trim(),
-        meetingLink: boardMeetingLink.trim(),
-        imageUrl: boardImageUrl.trim() || undefined,
-        rsvpCount: 0,
-        status: boardStatus,
-        isActiveStage: boardIsActiveStage,
-        createdAt: new Date().toISOString()
-      };
-
+      const { board, error } = await createTownHallBoard(payload);
+      if (error || !board) {
+        showToast(error || "Failed to publish Town Hall session", "error", "Publish Failed");
+        return;
+      }
       setTownhallBoards(prev => {
-        const others = boardIsActiveStage ? prev.map(b => ({ ...b, isActiveStage: false })) : prev;
-        return [newBoard, ...others];
+        const others = board.isActiveStage ? prev.map(b => ({ ...b, isActiveStage: false })) : prev;
+        return [board, ...others];
       });
-      recordLog("Created Town Hall Board", `Scheduled new live session: ${boardTitle}`);
-      showToast("New Town Hall session published to community", "success", "Session Created");
+      recordLog("Created Town Hall Board", `Scheduled new live session: ${board.title}`);
+      showToast("New Town Hall session published to all users", "success", "Session Created");
     }
 
     setShowCreateBoardModal(false);
   };
 
-  const handleDeleteBoard = (boardId: string) => {
-    const board = townhallBoards.find(b => b.id === boardId);
-    if (window.confirm(`Are you sure you want to delete Town Hall board "${board?.title || boardId}"?`)) {
-      setTownhallBoards(prev => prev.filter(b => b.id !== boardId));
-      recordLog("Deleted Town Hall Board", `Removed board ${boardId}`);
-      showToast("Town Hall board deleted", "info", "Board Removed");
+  const handleConfirmDeleteBoard = async () => {
+    if (!deleteBoardCandidate || isDeletingBoard) return;
+    const board = deleteBoardCandidate;
+    setIsDeletingBoard(true);
+    setDeleteBoardError(null);
+    try {
+      const { ok, error } = await deleteTownHallBoard(board.id);
+      if (!ok) {
+        const msg = error || 'Failed to delete Town Hall session';
+        setDeleteBoardError(msg);
+        showToast(msg, 'error', 'Delete Failed');
+        return;
+      }
+      setTownhallBoards(prev => prev.filter(b => b.id !== board.id));
+      recordLog('Deleted Town Hall Board', `Removed session: ${board.title}`);
+      showToast('Town Hall session deleted', 'info', 'Session Removed');
+      setDeleteBoardCandidate(null);
+    } catch (e: any) {
+      const msg = e?.message || 'Failed to delete Town Hall session';
+      setDeleteBoardError(msg);
+      showToast(msg, 'error', 'Delete Failed');
+    } finally {
+      setIsDeletingBoard(false);
     }
   };
 
-  const handleToggleBoardActiveStage = (boardId: string) => {
+  const handleToggleBoardActiveStage = async (boardId: string) => {
+    const { ok, error } = await setActiveTownHallStage(boardId);
+    if (!ok) {
+      showToast(error || "Failed to promote active stage", "error", "Update Failed");
+      return;
+    }
     setTownhallBoards(prev => prev.map(b => ({
       ...b,
       isActiveStage: b.id === boardId
     })));
     recordLog("Set Active Town Hall Stage", `Activated board ${boardId} on community stage`);
-    showToast("Active stage board updated", "success", "Stage Live");
+    showToast("Active stage session updated for all users", "success", "Stage Live");
   };
 
-  const handleToggleBoardStatus = (boardId: string, newStatus: 'upcoming' | 'live' | 'completed') => {
-    setTownhallBoards(prev => prev.map(b => {
-      if (b.id === boardId) {
-        return { ...b, status: newStatus };
-      }
-      return b;
-    }));
+  const handleToggleBoardStatus = async (boardId: string, newStatus: 'upcoming' | 'live' | 'completed') => {
+    const { board, error } = await updateTownHallBoard(boardId, { status: newStatus });
+    if (error || !board) {
+      showToast(error || "Failed to update session status", "error", "Update Failed");
+      return;
+    }
+    setTownhallBoards(prev => prev.map(b => (b.id === boardId ? board : b)));
     recordLog("Changed Board Status", `Set board ${boardId} status to ${newStatus}`);
-    showToast(`Board marked as ${newStatus}`, "info");
+    showToast(`Session marked as ${newStatus}`, "info");
   };
 
   const handleDeleteTownHallQuestion = (questionId: string) => {
@@ -4231,8 +4270,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               </button>
 
                               <button
-                                onClick={() => handleDeleteBoard(board.id)}
-                                title="Delete Board"
+                                type="button"
+                                onClick={() => {
+                                  setDeleteBoardError(null);
+                                  setDeleteBoardCandidate(board);
+                                }}
+                                title="Delete Session"
                                 className="p-1.5 rounded-lg text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                               >
                                 <Trash2 size={15} />
@@ -6123,6 +6166,84 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL 6: CONFIRM DELETE TOWN HALL SESSION */}
+      <AnimatePresence>
+        {deleteBoardCandidate && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+              onClick={() => !isDeletingBoard && setDeleteBoardCandidate(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 shadow-xl z-10 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-zinc-950 dark:text-white">Delete Town Hall Session</h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                    Remove <span className="font-semibold text-zinc-800 dark:text-zinc-200">{deleteBoardCandidate.title}</span>? This cannot be undone.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isDeletingBoard}
+                  onClick={() => setDeleteBoardCandidate(null)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 disabled:opacity-50"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 text-xs space-y-1">
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Schedule</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate">{deleteBoardCandidate.date} · {deleteBoardCandidate.time}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Tag</span>
+                  <span className="text-zinc-700 dark:text-zinc-300 truncate">{deleteBoardCandidate.episodeTag}</span>
+                </div>
+              </div>
+
+              {deleteBoardError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+                  {deleteBoardError}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isDeletingBoard}
+                  onClick={() => setDeleteBoardCandidate(null)}
+                  className="flex-1 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold text-xs hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeletingBoard}
+                  onClick={handleConfirmDeleteBoard}
+                  className="flex-1 h-9 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  {isDeletingBoard ? (
+                    <>
+                      <RefreshCw size={13} className="animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <span>Delete Session</span>
+                  )}
+                </button>
+              </div>
             </motion.div>
           </div>
         )}

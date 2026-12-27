@@ -12,7 +12,7 @@ import CommunityFeed from './communityfeed';
 import UserProfileView from './UserProfileView';
 import { getCompanyLogo } from './CompanyLogos';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
-import { safeHttpUrl } from '../lib/urlSafety';
+import { safeHttpUrl, safeMediaUrl } from '../lib/urlSafety';
 import { SCAM_REPORT_CATEGORIES, ScamReportCategory } from '../lib/scamProtection';
 
 interface SwipeDeckProps {
@@ -1237,10 +1237,11 @@ const SwipeCard = ({
       <div className="absolute inset-0 w-full h-full bg-zinc-950 overflow-hidden">
         {/* Wide TikTok Theater Ambient Backdrop (desktop/laptop wings) */}
         <div className="hidden md:block absolute inset-0 pointer-events-none overflow-hidden transform-gpu">
-          {card.imageUrl ? (
+          {safeMediaUrl(card.imageUrl) ? (
             <img
-              src={card.imageUrl}
+              src={safeMediaUrl(card.imageUrl)!}
               draggable={false}
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover scale-110 blur-xl opacity-35 select-none transform-gpu"
               alt=""
             />
@@ -1253,10 +1254,10 @@ const SwipeCard = ({
         {/* Centered 9:16 Portrait Video/Media Stage inside Wide Card */}
         <div className="relative z-10 w-full h-full md:[container-type:size] md:flex md:items-center md:justify-center">
           <div className="relative w-full h-full md:aspect-[9/16] md:w-[min(100cqw,calc(100cqh*9/16))] md:h-[min(100cqh,calc(100cqw*16/9))] md:bg-zinc-900 md:shadow-2xl overflow-hidden">
-            {isVideo ? (
+            {isVideo && safeHttpUrl(card.videoUrl) ? (
               <VideoPlayer 
                 key={card.id} 
-                src={card.videoUrl} 
+                src={safeHttpUrl(card.videoUrl)!} 
                 className="w-full h-full object-cover" 
                 autoPlay={false} 
                 playing={shouldPlayVideo}
@@ -1271,8 +1272,8 @@ const SwipeCard = ({
                   }
                 }}
               />
-            ) : card.imageUrl ? (
-              <img src={card.imageUrl} draggable={false} className="w-full h-full object-cover pointer-events-none select-none" alt="" />
+            ) : safeMediaUrl(card.imageUrl) ? (
+              <img src={safeMediaUrl(card.imageUrl)!} draggable={false} referrerPolicy="no-referrer" className="w-full h-full object-cover pointer-events-none select-none" alt="" />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-zinc-900 via-zinc-950 to-black flex flex-col items-center justify-center p-8">
                 <div className="w-24 h-24 rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 flex items-center justify-center shadow-2xl p-4">

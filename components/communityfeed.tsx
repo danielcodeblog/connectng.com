@@ -1618,12 +1618,14 @@ const CommunityFeed: React.FC<CommunityFeedProps> = ({
 
               {/* Lightbox Image Viewport */}
               <div className="p-3 sm:p-6 flex-1 flex items-center justify-center overflow-auto bg-[#09090B] min-h-[300px]">
-                <img
-                  src={viewingImage.url}
-                  alt={viewingImage.caption || 'Wide Image View'}
-                  className="max-h-[75vh] max-w-full w-auto h-auto object-contain rounded-xl ring-1 ring-white/10"
-                  referrerPolicy="no-referrer"
-                />
+                {safeMediaUrl(viewingImage.url) && (
+                  <img
+                    src={safeMediaUrl(viewingImage.url)!}
+                    alt={viewingImage.caption || 'Wide Image View'}
+                    className="max-h-[75vh] max-w-full w-auto h-auto object-contain rounded-xl ring-1 ring-white/10"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
               </div>
 
               {/* Lightbox Footer Bar */}

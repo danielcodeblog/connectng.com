@@ -1,5 +1,6 @@
 import { TownHallBoard } from '../types';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { safeHttpUrl, safeMediaUrl } from '../lib/urlSafety';
 
 const STORAGE_KEY = 'connectup_townhall_boards';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,9 +27,9 @@ function mapRowToBoard(row: any): TownHallBoard {
     date: row.date || 'TBD',
     time: row.time || '5:00 PM UTC',
     rsvpCount: typeof row.rsvp_count === 'number' ? row.rsvp_count : 0,
-    imageUrl: row.image_url || undefined,
+    imageUrl: safeMediaUrl(row.image_url) || undefined,
     status: row.status === 'live' || row.status === 'completed' ? row.status : 'upcoming',
-    meetingLink: row.meeting_link || undefined,
+    meetingLink: safeHttpUrl(row.meeting_link) || undefined,
     speakers: row.speakers || undefined,
     isActiveStage: Boolean(row.is_active_stage),
     createdAt: row.created_at || undefined,
@@ -110,6 +111,17 @@ export async function createTownHallBoard(
       .eq('is_active_stage', true);
   }
 
+  const rawMeetingLink = input.meetingLink?.trim() || '';
+  const cleanMeetingLink = rawMeetingLink ? safeHttpUrl(rawMeetingLink) : null;
+  if (rawMeetingLink && !cleanMeetingLink) {
+    return { board: null, error: 'Meeting link must be a valid http:// or https:// URL.' };
+  }
+  const rawImageUrl = input.imageUrl?.trim() || '';
+  const cleanImageUrl = rawImageUrl ? safeMediaUrl(rawImageUrl) : null;
+  if (rawImageUrl && !cleanImageUrl) {
+    return { board: null, error: 'Cover image must be a valid image URL or raster image upload.' };
+  }
+
   const { data: userData } = await supabase.auth.getUser();
   const payload = {
     episode_tag: input.episodeTag.trim() || 'Town Hall Session',
@@ -118,8 +130,8 @@ export async function createTownHallBoard(
     date: input.date.trim() || 'TBD',
     time: input.time.trim() || '5:00 PM UTC',
     speakers: input.speakers?.trim() || null,
-    meeting_link: input.meetingLink?.trim() || null,
-    image_url: input.imageUrl?.trim() || null,
+    meeting_link: cleanMeetingLink,
+    image_url: cleanImageUrl,
     status: input.status,
     is_active_stage: input.isActiveStage,
     rsvp_count: 0,
@@ -172,8 +184,22 @@ export async function updateTownHallBoard(
   if (input.date !== undefined) patch.date = input.date.trim() || 'TBD';
   if (input.time !== undefined) patch.time = input.time.trim() || '5:00 PM UTC';
   if (input.speakers !== undefined) patch.speakers = input.speakers.trim() || null;
-  if (input.meetingLink !== undefined) patch.meeting_link = input.meetingLink.trim() || null;
-  if (input.imageUrl !== undefined) patch.image_url = input.imageUrl.trim() || null;
+  if (input.meetingLink !== undefined) {
+    const rawLink = input.meetingLink.trim();
+    const cleanLink = rawLink ? safeHttpUrl(rawLink) : null;
+    if (rawLink && !cleanLink) {
+      return { board: null, error: 'Meeting link must be a valid http:// or https:// URL.' };
+    }
+    patch.meeting_link = cleanLink;
+  }
+  if (input.imageUrl !== undefined) {
+    const rawImg = input.imageUrl.trim();
+    const cleanImg = rawImg ? safeMediaUrl(rawImg) : null;
+    if (rawImg && !cleanImg) {
+      return { board: null, error: 'Cover image must be a valid image URL or raster image upload.' };
+    }
+    patch.image_url = cleanImg;
+  }
   if (input.status !== undefined) patch.status = input.status;
   if (input.isActiveStage !== undefined) patch.is_active_stage = input.isActiveStage;
 

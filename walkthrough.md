@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 22
-**Issues Resolved**: 18
+**Reviewed Files**: 25
+**Issues Resolved**: 23
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -23,15 +23,21 @@
 | World-Readable Profiles PII | `supabase_schema.sql`, `services/schema.sql` | 62, 19 | `public.profiles` `SELECT` policy used `USING (true)` for anonymous callers, exposing emails and billing metadata. | High | Fixed | Restricted `public.profiles` `SELECT` to `authenticated` users and added a non-PII `public.public_profiles` view for public projection. |
 | Post-Send Chat Message Tampering | `realtime_chat_read_receipts.sql` | 200 | `protect_message_immutable_fields` prevented non-senders from editing text but still let the original sender alter `content` and attachment metadata after read receipts. | Medium | Fixed | Locked `content`, `type`, `file_name`, `file_size`, and `duration` on updates by `sender_id`. |
 | SPA Rewrite Shadowing `/api/*` | `vercel.json` | 3 | Catch-all `/(.*)` rewrite routed `/api/*` requests to `/index.html` and omitted static security headers. | Medium | Fixed | Updated rewrite to `/((?!api/).*)` and added `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS headers. |
-| Dev Dependency Outdated (`vite`) | `package.json` | 52 | `vite` (`^6.2.0`) dev server carries advisory notices (`<=6.4.3`); flagged for upgrade when updating dev tooling. | Low | Needs Follow-Up | Documented in the deployment report with the upgrade path to `vite@^6.4.6`. |
+| Dev Dependency Outdated (`vite`) | `package.json` | 52 | `vite` (`6.4.1`) dev server carried advisory notices (`<6.4.6`). | High | Fixed | Upgraded `vite` to `^6.4.6` (installed `6.4.6`) and confirmed all Vite advisories are cleared. |
+| Vulnerable Dependency (`dompurify`) | `package.json` | 26 | Outdated `dompurify` (`3.4.17`) had a template-sanitization bypass affecting sanitized rich HTML rendering. | High | Fixed | Upgraded `dompurify` to `^3.5.0` and confirmed the advisory is cleared. |
+| Unvalidated Town Hall URLs on Read & Write | `services/townhallService.ts` | 30, 115, 189 | Town Hall board `meetingLink` and `imageUrl` values were stored and mapped without scheme checks on create, update, or read. | Medium | Fixed | Added `safeHttpUrl` and `safeMediaUrl` checks in `mapRowToBoard`, `createTownHallBoard`, and `updateTownHallBoard`, rejecting invalid non-empty URLs before saving. |
+| Unvalidated Lightbox Image URL | `components/communityfeed.tsx` | 1621 | The full-screen image lightbox rendered `viewingImage.url` directly in `<img src>` even though the download link checked `safeMediaUrl`. | Medium | Fixed | Conditionally rendered the lightbox `<img>` only when `safeMediaUrl(viewingImage.url)` returns a safe URL and passed the sanitized value to `src`. |
+| Unvalidated Swipe Card Media URLs | `components/swipedeck.tsx` | 1240, 1257, 1275 | Swipe deck card backdrop images, foreground images, and video sources were rendered directly without URL validation or referrer policy. | Medium | Fixed | Guarded `card.imageUrl` with `safeMediaUrl` (+ `referrerPolicy="no-referrer"`) and `card.videoUrl` with `safeHttpUrl`. |
+| Nested Transitive Package Advisories | `bun.lock` | — | Dependency audit flagged 42 remaining advisories across nested packages (`proxy-addr`, `ws`, `path-to-regexp`, `qs`, `es-toolkit`, `postcss`, and build tooling). | Low–Critical (mostly dev/transitive) | Needs Follow-Up | Run controlled dependency updates during routine maintenance, re-running build and security tests afterward. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| API Keys & Secrets | `server.ts`, `.env.example` | Service-role keys, Paystack secret keys, SMTP credentials, and Gemini API keys are read from server `process.env` and never bundled into client assets. |
+| API Keys & Secrets | `server.ts`, `.env.example` | Service-role keys, Paystack secret keys, SMTP credentials, and Gemini API keys are read from server `process.env`; no secret values were found in `VITE_` client environment variables. |
 | Auth & Admin Role Checks | `server.ts`, `App.tsx` | Backend `requireAuth` validates Supabase JWTs via `auth.getUser(token)`, and `requireAdmin` verifies `profiles.role === 'ADMIN'` in the database before executing admin routes. |
-| Client Rich Text / Bio HTML | `components/community/CommunityTownHall.tsx`, `components/communityfeed.tsx` | Rich HTML rendering is sanitized with `DOMPurify` before rendering. |
-| Database Privilege Protection | `supabase_schema.sql`, `services/schema.sql` | `protect_profile_fields` trigger prevents authenticated/anonymous users from modifying `role`, `plan`, or subscription billing columns directly via Supabase client queries. |
+| Client Rich Text & Media Safety | `components/AdminBlogManager.tsx`, `components/BlogSection.tsx`, `components/BlogPage.tsx`, `components/communityfeed.tsx`, `components/swipedeck.tsx`, `services/townhallService.ts` | Dynamic HTML rendering passes through `DOMPurify` (`^3.5.0`), external links use `safeHttpUrl`, and user/board media sources use `safeMediaUrl` with `referrerPolicy="no-referrer"`. |
+| Email Sending & Ownership Checks | `server.ts` | `/api/send-email` requires authentication, verifies caller ownership of the referenced chat/comment/meeting, escapes HTML email templates, and sanitizes meeting links. |
+| Database Privilege Protection | `supabase_schema.sql`, `services/schema.sql` | `protect_profile_fields` trigger prevents authenticated/anonymous users from modifying `role`, `plan`, or subscription billing columns directly via Supabase client queries, and Town Hall writes check `is_caller_admin()`. |
 | Messaging Access Control | `supabase_schema.sql`, `realtime_chat_read_receipts.sql` | Messages and read receipts verify participant membership in `public.chats` and block receipt forgery by message senders. |
 
 ## PoC Verification
@@ -153,3 +159,27 @@ Restricted `public.profiles` `SELECT` to `authenticated` users with a PII-free `
 
 #### Conclusion
 **Fix Verified** - Database policies and triggers prevent anonymous profile PII scraping, cross-user storage writes, and silent message rewriting.
+
+---
+
+### 6. Town Hall Links, Community Lightbox & Swipe Card Media URL Validation
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unsanitized URL & Media Rendering |
+| Impact | Medium |
+| Affected File | `services/townhallService.ts:30`, `services/townhallService.ts:115`, `services/townhallService.ts:189`, `components/communityfeed.tsx:1621`, `components/swipedeck.tsx:1240` |
+| Test Scenario | Saving or reading a Town Hall board with a `javascript:` `meetingLink`, opening a community image lightbox with a `data:text/html` URL, or rendering a swipe card with an unsafe `imageUrl` or `videoUrl`. |
+
+#### How It Was Fixed
+Sanitized and rejected invalid non-empty Town Hall URLs in `services/townhallService.ts`, gated the `communityfeed.tsx` lightbox `<img>` on `safeMediaUrl(viewingImage.url)`, and guarded `swipedeck.tsx` card image/video sources with `safeMediaUrl` and `safeHttpUrl` plus `referrerPolicy="no-referrer"`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Admin submits a Town Hall board with `meetingLink: "javascript:alert(1)"` (`services/townhallService.ts:115`). | `safeHttpUrl` returns `null` and creation/update throws a validation error |
+| 2 | Stored Town Hall row with an unsafe `image_url` or `meeting_link` is loaded (`services/townhallService.ts:30`). | `mapRowToBoard` strips it to `undefined` |
+| 3 | User opens lightbox or swipe card with `data:text/html,...` media URL (`components/communityfeed.tsx:1621`, `components/swipedeck.tsx:1240`). | **Handled Safely** (`safeMediaUrl` / `safeHttpUrl` returns `null` and element is skipped) |
+
+#### Conclusion
+**Fix Verified** - Unsafe URL schemes are rejected on Town Hall writes and omitted when rendering Town Hall data, community lightbox images, and swipe deck media.

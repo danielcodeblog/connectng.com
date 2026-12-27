@@ -1,19 +1,15 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Calendar,
   Clock,
   Users,
-  ThumbsUp,
-  MessageSquare,
   Check,
-  Plus,
   Radio,
   Play,
   Share2,
   Shield,
   CalendarPlus,
-  Trash2,
   Search,
   RotateCcw,
   ChevronDown,
@@ -28,26 +24,13 @@ import fellowshipImg from '../../src/assets/images/community_fellowship_circle_1
 import { getStoredCommunityTheme, CommunityThemeConfig } from './communityTheme';
 import { safeHttpUrl, safeMediaUrl } from '../../lib/urlSafety';
 import {
-  TownHallQuestionRecord,
   fetchTownHallBoards,
   subscribeToTownHallBoards,
   toggleTownHallBoardRsvp,
   writeCachedTownHallBoards,
-  fetchTownHallQuestions,
-  createTownHallQuestion,
-  toggleTownHallQuestionVote,
-  deleteTownHallQuestion,
-  subscribeToTownHallQuestions,
-  readCachedTownHallQuestions,
-  writeCachedTownHallQuestions,
 } from '../../services/townhallService';
 
 const FALLBACK_IMAGES = [summitImg, pavilionImg, fellowshipImg];
-
-const QUESTION_TOPICS = ['Fundraising', 'Product', 'GTM', 'Hiring', 'Strategy', 'General'] as const;
-type QuestionTopic = (typeof QUESTION_TOPICS)[number];
-
-type TownHallQuestion = TownHallQuestionRecord;
 
 interface CommunityTownHallProps {
   userProfile?: any;
@@ -188,10 +171,8 @@ function readStoredBoards(): TownHallBoard[] {
 
 export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfile, theme: propTheme }) => {
   const theme = propTheme || getStoredCommunityTheme();
-  const questionSectionRef = useRef<HTMLDivElement>(null);
 
   const [boards, setBoards] = useState<TownHallBoard[]>(readStoredBoards);
-  const [questions, setQuestions] = useState<TownHallQuestion[]>(readCachedTownHallQuestions);
 
   // Selected board override (lets members inspect any session on the main stage)
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(null);
@@ -203,18 +184,6 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
   // Feedback states for utility actions
   const [copiedBoardId, setCopiedBoardId] = useState<string | null>(null);
   const [savedCalendarBoardId, setSavedCalendarBoardId] = useState<string | null>(null);
-
-  // Question board controls
-  const [newQuestionText, setNewQuestionText] = useState('');
-  const [newQuestionTopic, setNewQuestionTopic] = useState<QuestionTopic>('Strategy');
-  const [attachToActiveBoard, setAttachToActiveBoard] = useState(true);
-  const [showQuestionInput, setShowQuestionInput] = useState(false);
-  const [isSubmittingQuestion, setIsSubmittingQuestion] = useState(false);
-  const [questionError, setQuestionError] = useState<string | null>(null);
-  const [questionSort, setQuestionSort] = useState<'top' | 'newest'>('top');
-  const [questionScope, setQuestionScope] = useState<'all' | 'session'>('all');
-  const [topicFilter, setTopicFilter] = useState<string>('All');
-  const [questionSearch, setQuestionSearch] = useState('');
 
   // Track RSVPs per board
   const [rsvpdBoards, setRsvpdBoards] = useState<Record<string, boolean>>(() => {
@@ -257,44 +226,31 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
     } catch {}
   }, [rsvpdBoards]);
 
-  // Sync boards and questions from Supabase (+ Realtime) and across tabs
+  // Sync boards from Supabase (+ Realtime) across tabs
   useEffect(() => {
     let active = true;
     const loadRemoteBoards = async () => {
       const { boards: remoteBoards } = await fetchTownHallBoards();
       if (active) setBoards(remoteBoards);
     };
-    const loadRemoteQuestions = async () => {
-      const { questions: remoteQuestions } = await fetchTownHallQuestions(userProfile?.id);
-      if (active) setQuestions(remoteQuestions);
-    };
     loadRemoteBoards();
-    loadRemoteQuestions();
-    const unsubscribeBoards = subscribeToTownHallBoards(() => {
+    const unsubscribe = subscribeToTownHallBoards(() => {
       loadRemoteBoards();
-    });
-    const unsubscribeQuestions = subscribeToTownHallQuestions(() => {
-      loadRemoteQuestions();
     });
 
     const syncBoards = () => setBoards(readStoredBoards());
-    const syncQuestions = () => setQuestions(readCachedTownHallQuestions());
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'connectup_townhall_boards') syncBoards();
-      if (e.key === 'connectup_townhall_questions') syncQuestions();
     };
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('connectup_townhall_updated', syncBoards);
-    window.addEventListener('connectup_townhall_questions_updated', syncQuestions);
     return () => {
       active = false;
-      unsubscribeBoards();
-      unsubscribeQuestions();
+      unsubscribe();
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('connectup_townhall_updated', syncBoards);
-      window.removeEventListener('connectup_townhall_questions_updated', syncQuestions);
     };
-  }, [userProfile?.id]);
+  }, []);
 
   const resolveBoardImage = (board: TownHallBoard, index = 0): string => {
     const fallback = FALLBACK_IMAGES[index % FALLBACK_IMAGES.length];
@@ -365,107 +321,6 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
     setTimeout(() => setSavedCalendarBoardId((curr) => (curr === board.id ? null : curr)), 2000);
   };
 
-  const handleVote = async (id: string) => {
-    setQuestionError(null);
-    const previous = questions.find((q) => q.id === id);
-    if (!previous) return;
-
-    const optimisticVoted = !previous.hasVoted;
-    const optimisticVotes = optimisticVoted
-      ? previous.votes + 1
-      : Math.max(0, previous.votes - 1);
-
-    setQuestions((prev) => {
-      const next = prev.map((q) =>
-        q.id === id ? { ...q, votes: optimisticVotes, hasVoted: optimisticVoted } : q
-      );
-      writeCachedTownHallQuestions(next);
-      return next;
-    });
-
-    const res = await toggleTownHallQuestionVote(id);
-    if (!res.ok) {
-      setQuestions((prev) => {
-        const reverted = prev.map((q) =>
-          q.id === id ? { ...q, votes: previous.votes, hasVoted: previous.hasVoted } : q
-        );
-        writeCachedTownHallQuestions(reverted);
-        return reverted;
-      });
-      setQuestionError(res.error || 'Could not save your vote. Please try again.');
-      return;
-    }
-
-    setQuestions((prev) => {
-      const synced = prev.map((q) =>
-        q.id === id ? { ...q, votes: res.votes, hasVoted: res.hasVoted } : q
-      );
-      writeCachedTownHallQuestions(synced);
-      return synced;
-    });
-  };
-
-  const handleDeleteQuestion = async (id: string) => {
-    setQuestionError(null);
-    const { ok, error } = await deleteTownHallQuestion(id);
-    if (!ok) {
-      setQuestionError(error || 'Failed to delete question.');
-      return;
-    }
-    setQuestions((prev) => {
-      const next = prev.filter((q) => q.id !== id);
-      writeCachedTownHallQuestions(next);
-      return next;
-    });
-  };
-
-  const submitQuestion = async () => {
-    const trimmed = newQuestionText.trim();
-    if (!trimmed || isSubmittingQuestion) return;
-
-    setIsSubmittingQuestion(true);
-    setQuestionError(null);
-
-    try {
-      const { question: created, error } = await createTownHallQuestion({
-        boardId: attachToActiveBoard && activeBoard ? activeBoard.id : undefined,
-        topic: newQuestionTopic,
-        authorName: userProfile?.name || userProfile?.full_name || 'Fellow Founder',
-        authorTitle: userProfile?.title || userProfile?.role || 'Ecosystem Operator',
-        authorAvatar: userProfile?.avatar_url || userProfile?.avatarUrl || undefined,
-        question: trimmed.slice(0, 500),
-      });
-
-      if (error || !created) {
-        setQuestionError(error || 'Failed to submit your question.');
-        return;
-      }
-
-      setQuestions((prev) => {
-        const deduped = prev.filter((q) => q.id !== created.id);
-        const next = [created, ...deduped];
-        writeCachedTownHallQuestions(next);
-        return next;
-      });
-      setNewQuestionText('');
-      setShowQuestionInput(false);
-    } finally {
-      setIsSubmittingQuestion(false);
-    }
-  };
-
-  const handleAddQuestion = (e: React.FormEvent) => {
-    e.preventDefault();
-    void submitQuestion();
-  };
-
-  const openComposerAndScroll = () => {
-    setShowQuestionInput(true);
-    setTimeout(() => {
-      questionSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 60);
-  };
-
   const isAdmin = userProfile?.role === 'ADMIN' || userProfile?.role === 'admin';
 
   // Aggregate summary metrics from real state
@@ -497,49 +352,12 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
     });
   }, [boards, boardFilter, boardSearch]);
 
-  const availableTopics = useMemo(() => {
-    const present = new Set<string>();
-    questions.forEach((q) => {
-      if (q.topic) present.add(q.topic);
-    });
-    return ['All', ...QUESTION_TOPICS.filter((t) => present.has(t))];
-  }, [questions]);
-
-  const visibleQuestions = useMemo(() => {
-    const query = questionSearch.trim().toLowerCase();
-    const list = questions.filter((q) => {
-      if (questionScope === 'session' && activeBoard && q.boardId && q.boardId !== activeBoard.id) return false;
-      if (questionScope === 'session' && activeBoard && !q.boardId) return false;
-      if (topicFilter !== 'All' && q.topic !== topicFilter) return false;
-      if (query) {
-        const hay = `${q.question} ${q.author} ${q.authorTitle || ''} ${q.topic || ''}`.toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
-
-    return [...list].sort((a, b) => {
-      if (questionSort === 'newest') {
-        const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-        const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-        return tb - ta;
-      }
-      if (b.votes !== a.votes) return b.votes - a.votes;
-      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return tb - ta;
-    });
-  }, [questions, questionScope, activeBoard, topicFilter, questionSearch, questionSort]);
-
   const activeBoardSpeakers = useMemo(() => parseSpeakers(activeBoard?.speakers), [activeBoard?.speakers]);
   const activeBoardIndex = activeBoard ? Math.max(0, boards.findIndex((b) => b.id === activeBoard.id)) : 0;
   const activeBoardSafeMeetingUrl =
     activeBoard && activeBoard.status === 'live' ? safeHttpUrl(activeBoard.meetingLink) : null;
   const hasUpcomingMeetingLink =
     activeBoard && activeBoard.status === 'upcoming' && !!safeHttpUrl(activeBoard.meetingLink);
-
-  const hasActiveQuestionFilters =
-    topicFilter !== 'All' || questionScope === 'session' || questionSearch.trim().length > 0;
 
   return (
     <div className="space-y-6">
@@ -555,10 +373,6 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
             </span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">{totalRsvps} seats reserved</span>
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">
-              {questions.length} {questions.length === 1 ? 'question' : 'questions'}
-            </span>
           </p>
         </div>
 
@@ -825,18 +639,8 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
                 <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
                   {isAdmin
                     ? 'Publish your first live or upcoming session from Admin Dashboard → Town Hall Boards.'
-                    : 'Queue a question below and upvote what matters most—topics shape the next live session.'}
+                    : 'Upcoming live sessions will appear here as soon as they are scheduled.'}
                 </p>
-              </div>
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={openComposerAndScroll}
-                  className={`h-9 px-4 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${theme.buttonClass}`}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Ask a question</span>
-                </button>
               </div>
             </div>
           </motion.section>
@@ -1025,389 +829,6 @@ export const CommunityTownHall: React.FC<CommunityTownHallProps> = ({ userProfil
           )}
         </section>
       )}
-
-      {/* Question Board Section */}
-      <section
-        ref={questionSectionRef}
-        className={`rounded-2xl border p-5 sm:p-6 space-y-5 ${theme.bgSurfaceClass}`}
-        aria-label="Town Hall Question Board"
-      >
-        {/* Header & Primary Action */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <h3 className="font-semibold tracking-[-0.015em] text-base text-zinc-950 dark:text-white">
-                Question Board
-              </h3>
-              <span className="text-xs text-zinc-400 tabular-nums">{visibleQuestions.length}</span>
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Upvote the questions you want speakers to address live.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowQuestionInput((prev) => !prev)}
-            className={`h-9 px-3.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto ${
-              showQuestionInput
-                ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
-                : theme.buttonClass
-            }`}
-          >
-            {showQuestionInput ? (
-              <>
-                <X className="w-3.5 h-3.5" />
-                <span>Close</span>
-              </>
-            ) : (
-              <>
-                <Plus className="w-3.5 h-3.5" />
-                <span>Ask question</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        {questionError && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/80 dark:bg-red-950/30 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
-            <span>{questionError}</span>
-            <button
-              type="button"
-              onClick={() => setQuestionError(null)}
-              aria-label="Dismiss error"
-              className="text-red-500 hover:text-red-700 dark:hover:text-red-200 cursor-pointer shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Submit Question Form */}
-        <AnimatePresence>
-          {showQuestionInput && (
-            <motion.form
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              onSubmit={handleAddQuestion}
-              className="space-y-3.5 pt-4 pb-5 border-y border-zinc-200/80 dark:border-zinc-800/80"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800">
-                  {QUESTION_TOPICS.map((topic) => (
-                    <button
-                      key={topic}
-                      type="button"
-                      onClick={() => setNewQuestionTopic(topic)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        newQuestionTopic === topic
-                          ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      {topic}
-                    </button>
-                  ))}
-                </div>
-
-                {activeBoard && (
-                  <button
-                    type="button"
-                    onClick={() => setAttachToActiveBoard((v) => !v)}
-                    className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors cursor-pointer"
-                  >
-                    {attachToActiveBoard
-                      ? `For: ${activeBoard.title.slice(0, 28)}${activeBoard.title.length > 28 ? '…' : ''}`
-                      : 'General queue (click to attach)'}
-                  </button>
-                )}
-              </div>
-
-              <textarea
-                value={newQuestionText}
-                onChange={(e) => setNewQuestionText(e.target.value.slice(0, 500))}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && newQuestionText.trim() && !isSubmittingQuestion) {
-                    e.preventDefault();
-                    void submitQuestion();
-                  }
-                }}
-                placeholder="Ask about fundraising, product trade-offs, GTM strategy, hiring, or unit economics..."
-                rows={3}
-                disabled={isSubmittingQuestion}
-                className={`w-full p-3.5 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl text-sm leading-relaxed focus:outline-none ${theme.ringFocus} text-zinc-950 dark:text-white resize-none disabled:opacity-60`}
-                autoFocus
-              />
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-zinc-400 tabular-nums">
-                  {newQuestionText.length} / 500 · Press Cmd/Ctrl + Enter to submit
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowQuestionInput(false);
-                      setQuestionError(null);
-                    }}
-                    disabled={isSubmittingQuestion}
-                    className="h-9 px-3 rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white cursor-pointer transition-colors disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!newQuestionText.trim() || isSubmittingQuestion}
-                    className={`h-9 px-4 rounded-lg text-xs font-semibold disabled:opacity-45 cursor-pointer transition-colors whitespace-nowrap ${theme.buttonClass}`}
-                  >
-                    {isSubmittingQuestion ? 'Posting…' : 'Post question'}
-                  </button>
-                </div>
-              </div>
-            </motion.form>
-          )}
-        </AnimatePresence>
-
-        {/* Controls Bar (only when there are questions to browse) */}
-        {questions.length > 0 && (
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
-            <div className="flex flex-wrap items-center gap-2">
-              {activeBoard && boards.length > 1 && (
-                <div className="inline-flex items-center gap-0.5 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800">
-                  <button
-                    type="button"
-                    onClick={() => setQuestionScope('all')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      questionScope === 'all'
-                        ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    All sessions
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setQuestionScope('session')}
-                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                      questionScope === 'session'
-                        ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    This session
-                  </button>
-                </div>
-              )}
-
-              {availableTopics.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1">
-                  {availableTopics.map((topic) => (
-                    <button
-                      key={topic}
-                      type="button"
-                      onClick={() => setTopicFilter(topic)}
-                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                        topicFilter === topic
-                          ? `${theme.accentBgSubtle} ${theme.accentText}`
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      {topic}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {questions.length > 3 && (
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={questionSearch}
-                    onChange={(e) => setQuestionSearch(e.target.value)}
-                    placeholder="Search questions..."
-                    className={`h-8 pl-8 pr-3 rounded-lg border text-xs bg-white dark:bg-zinc-900/70 border-zinc-200 dark:border-zinc-800 focus:outline-none ${theme.ringFocus} w-44`}
-                  />
-                </div>
-              )}
-
-              <div className="inline-flex items-center gap-0.5 p-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setQuestionSort('top')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    questionSort === 'top'
-                      ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  Top voted
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuestionSort('newest')}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                    questionSort === 'newest'
-                      ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white shadow-xs'
-                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  Newest
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Questions List */}
-        {visibleQuestions.length > 0 ? (
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
-            {visibleQuestions.map((q, idx) => {
-              const isTopQuestion = questionSort === 'top' && idx === 0 && q.votes >= 2;
-              const relativeTime = formatRelativeTime(q.createdAt);
-              const linkedBoard = q.boardId ? boards.find((b) => b.id === q.boardId) : null;
-              const currentUserName = userProfile?.name || userProfile?.full_name;
-              const canDelete =
-                isAdmin ||
-                (userProfile?.id && q.authorId && userProfile.id === q.authorId) ||
-                (!q.authorId && currentUserName && q.author === currentUserName);
-
-              return (
-                <article key={q.id} className="py-4 first:pt-1 last:pb-1 flex items-start gap-4">
-                  <button
-                    type="button"
-                    onClick={() => handleVote(q.id)}
-                    aria-label={q.hasVoted ? `Remove upvote (${q.votes})` : `Upvote question (${q.votes})`}
-                    className={`flex flex-col items-center justify-center w-12 h-14 rounded-xl border transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 ${
-                      q.hasVoted
-                        ? `${theme.accentBgSubtle} ${theme.accentBorder} ${theme.accentText}`
-                        : 'bg-zinc-50 dark:bg-zinc-900/60 border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
-                    }`}
-                  >
-                    <ThumbsUp className={`w-3.5 h-3.5 ${q.hasVoted ? 'fill-current' : ''}`} />
-                    <span className="text-xs font-mono font-semibold tabular-nums mt-1">{q.votes}</span>
-                  </button>
-
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                      {isTopQuestion && (
-                        <span className={`font-semibold ${theme.accentText}`}>Top question</span>
-                      )}
-                      {isTopQuestion && (q.topic || linkedBoard) && (
-                        <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">
-                          ·
-                        </span>
-                      )}
-                      {q.topic && <span className="text-zinc-500 dark:text-zinc-400">{q.topic}</span>}
-                      {q.topic && linkedBoard && (
-                        <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">
-                          ·
-                        </span>
-                      )}
-                      {linkedBoard && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedBoardId(linkedBoard.id)}
-                          className="text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors cursor-pointer truncate max-w-[220px]"
-                        >
-                          {linkedBoard.title}
-                        </button>
-                      )}
-                    </div>
-
-                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 leading-relaxed">
-                      {q.question}
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-                        {q.authorAvatar ? (
-                          <img
-                            src={q.authorAvatar}
-                            alt={q.author}
-                            className="w-5 h-5 rounded-full object-cover shrink-0"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <span className="w-5 h-5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 flex items-center justify-center shrink-0">
-                            {getInitials(q.author)}
-                          </span>
-                        )}
-                        <span className="font-medium text-zinc-800 dark:text-zinc-200">{q.author}</span>
-                        {q.authorTitle && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{q.authorTitle}</span>
-                          </>
-                        )}
-                        {relativeTime && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{relativeTime}</span>
-                          </>
-                        )}
-                      </div>
-
-                      {canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteQuestion(q.id)}
-                          className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-red-500 transition-colors cursor-pointer"
-                          aria-label="Remove question"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        ) : hasActiveQuestionFilters ? (
-          <div className="py-10 text-center space-y-2.5 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl px-4">
-            <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              No questions match your filters
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setTopicFilter('All');
-                setQuestionScope('all');
-                setQuestionSearch('');
-              }}
-              className="h-8 px-3 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
-            >
-              Clear filters
-            </button>
-          </div>
-        ) : (
-          <div className="py-12 text-center space-y-3 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl px-4">
-            <MessageSquare className="w-6 h-6 text-zinc-400 mx-auto" />
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                No questions queued yet
-              </p>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto leading-relaxed">
-                Start the conversation with a fundraising, product, or go-to-market question for the next session.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowQuestionInput(true)}
-              className="h-8 px-3.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Ask the first question</span>
-            </button>
-          </div>
-        )}
-      </section>
     </div>
   );
 };

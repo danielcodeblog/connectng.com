@@ -22,7 +22,6 @@ import { motion, AnimatePresence } from 'motion/react';
 import { VideoPlayer } from './VideoPlayer';
 import { StorageService } from '../services/storageService';
 import {
-  TownHallQuestionRecord,
   fetchTownHallBoards,
   createTownHallBoard,
   updateTownHallBoard,
@@ -30,11 +29,6 @@ import {
   setActiveTownHallStage,
   subscribeToTownHallBoards,
   writeCachedTownHallBoards,
-  fetchTownHallQuestions,
-  deleteTownHallQuestion,
-  subscribeToTownHallQuestions,
-  readCachedTownHallQuestions,
-  writeCachedTownHallQuestions,
 } from '../services/townhallService';
 import { supabase, isSupabaseConfigured, createEphemeralSupabaseClient } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
@@ -244,10 +238,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
     }
   });
 
-  const [townhallQuestions, setTownhallQuestions] = useState<TownHallQuestionRecord[]>(() =>
-    readCachedTownHallQuestions()
-  );
-
   const [showCreateBoardModal, setShowCreateBoardModal] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   const [deleteBoardCandidate, setDeleteBoardCandidate] = useState<TownHallBoard | null>(null);
@@ -284,26 +274,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
     loadBoards();
     const unsubscribe = subscribeToTownHallBoards(() => {
       loadBoards();
-    });
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    writeCachedTownHallQuestions(townhallQuestions, true);
-  }, [townhallQuestions]);
-
-  useEffect(() => {
-    let active = true;
-    const loadQuestions = async () => {
-      const { questions } = await fetchTownHallQuestions();
-      if (active) setTownhallQuestions(questions);
-    };
-    loadQuestions();
-    const unsubscribe = subscribeToTownHallQuestions(() => {
-      loadQuestions();
     });
     return () => {
       active = false;
@@ -1068,17 +1038,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
     setTownhallBoards(prev => prev.map(b => (b.id === boardId ? board : b)));
     recordLog("Changed Board Status", `Set board ${boardId} status to ${newStatus}`);
     showToast(`Session marked as ${newStatus}`, "info");
-  };
-
-  const handleDeleteTownHallQuestion = async (questionId: string) => {
-    const { ok, error } = await deleteTownHallQuestion(questionId);
-    if (!ok) {
-      showToast(error || "Failed to remove question", "error", "Delete Failed");
-      return;
-    }
-    setTownhallQuestions(prev => prev.filter(q => q.id !== questionId));
-    recordLog("Removed Town Hall Question", `Moderated question ${questionId}`);
-    showToast("Question removed from queue", "info");
   };
 
   const fetchReports = async () => {
@@ -4128,7 +4087,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   <div>
                     <h2 className="text-lg font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">Town Hall Stage &amp; Session Boards</h2>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                      Schedule live sessions, activate community stage broadcasts, and moderate Town Hall question queues.
+                      Schedule live sessions and activate community stage broadcasts.
                     </p>
                   </div>
 
@@ -4320,60 +4279,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       >
                         Schedule First Board
                       </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Town Hall Question Queue Moderation */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#111114] border border-zinc-200/80 dark:border-zinc-800/80 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-zinc-950 dark:text-white flex items-center gap-2">
-                        <MessageSquare size={16} className="text-amber-500" />
-                        <span>Submitted Questions Moderation Queue</span>
-                      </h3>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Review questions submitted by founders &amp; investors. Delete spam or irrelevant queries.
-                      </p>
-                    </div>
-                    <span className="text-xs font-mono text-zinc-400">
-                      {townhallQuestions.length} Questions
-                    </span>
-                  </div>
-
-                  {townhallQuestions.length > 0 ? (
-                    <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                      {townhallQuestions.map((q) => (
-                        <div key={q.id} className="py-3 flex items-start justify-between gap-4">
-                          <div className="space-y-1 min-w-0">
-                            <p className="text-xs text-zinc-900 dark:text-zinc-100 font-medium">
-                              {q.question}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 font-mono">
-                              <span className="font-bold text-zinc-600 dark:text-zinc-300">{q.author}</span>
-                              {q.topic && (
-                                <>
-                                  <span>·</span>
-                                  <span>{q.topic}</span>
-                                </>
-                              )}
-                              <span>·</span>
-                              <span>{q.votes || 0} Votes</span>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => void handleDeleteTownHallQuestion(q.id)}
-                            title="Remove Question"
-                            className="p-1.5 text-zinc-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="py-8 text-center text-xs text-zinc-400 font-mono">
-                      No user questions currently in the moderation queue.
                     </div>
                   )}
                 </div>

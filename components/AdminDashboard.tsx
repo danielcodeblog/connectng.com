@@ -7,10 +7,11 @@ import {
   Mail, Edit3, Trash2, ShieldAlert, FileText, Ban, Activity,
   BarChart3, PieChart, ArrowUpRight, ArrowDownRight, CreditCard, Lock,
   UserPlus, Check, Eye, ChevronRight, X, AlertCircle, Clock, Send, FileSpreadsheet,
-  Settings, HelpCircle, Bell, LogOut, LayoutGrid, Mic, Play, Copy, ExternalLink,
-  ChevronDown, Sun, Moon, Database, Laptop, Layers, KeyRound,
-  CheckCircle2, Info, BellRing, Receipt, Printer, Radio, MessageSquare,
-  PauseCircle, PlayCircle, MapPin, Globe, Calendar, Flag, UserCheck, UserX, Briefcase
+  Settings, HelpCircle, Bell, LogOut, LayoutDashboard, Mic, Play, Copy, ExternalLink,
+  ChevronDown, Sun, Moon, Database, Laptop, Layers, UserCog,
+  CheckCircle2, Info, BellRing, Receipt, ReceiptText, Printer, Radio, MessageSquare, MessagesSquare,
+  PauseCircle, PlayCircle, MapPin, Globe, Calendar, Flag, UserCheck, UserX, Briefcase, RotateCcw,
+  UsersRound, BookOpenText, History, SlidersHorizontal, Upload, ImagePlus
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -122,70 +123,6 @@ export interface AdminToast {
   onAction?: () => void;
 }
 
-const UsersKpiGlyph = ({ className = 'w-4 h-4' }: { className?: string }) => (
-  <svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
-    <circle cx="8" cy="7" r="3" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M2.75 16.25c.6-2.45 2.75-3.75 5.25-3.75s4.65 1.3 5.25 3.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    <circle cx="14.5" cy="7.5" r="2" stroke="currentColor" strokeWidth="1.4" opacity="0.7" />
-    <path d="M14.75 12.25c1.55.35 2.75 1.35 3.25 3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" opacity="0.7" />
-  </svg>
-);
-
-const RevenueKpiGlyph = ({ className = 'w-4 h-4' }: { className?: string }) => (
-  <svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
-    <rect x="2.5" y="4.5" width="15" height="11" rx="2.5" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.5" />
-    <path d="M2.5 8.25h15" stroke="currentColor" strokeWidth="1.5" />
-    <rect x="5" y="11" width="4" height="1.75" rx="0.875" fill="#F59E0B" />
-    <circle cx="14.25" cy="11.875" r="1.125" fill="currentColor" opacity="0.7" />
-  </svg>
-);
-
-const VelocityKpiGlyph = ({ className = 'w-4 h-4' }: { className?: string }) => (
-  <svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
-    <rect x="3" y="11.5" width="3.2" height="5.5" rx="1" fill="currentColor" fillOpacity="0.3" />
-    <rect x="8.4" y="7.5" width="3.2" height="9.5" rx="1" fill="currentColor" fillOpacity="0.55" />
-    <rect x="13.8" y="3.5" width="3.2" height="13.5" rx="1" fill="#F59E0B" />
-  </svg>
-);
-
-const ModerationKpiGlyph = ({ className = 'w-4 h-4' }: { className?: string }) => (
-  <svg viewBox="0 0 20 20" fill="none" className={className} aria-hidden="true">
-    <path
-      d="M10 2.5L16.25 5.1v4.65c0 3.7-2.65 6.8-6.25 7.75-3.6-.95-6.25-4.05-6.25-7.75V5.1L10 2.5z"
-      fill="currentColor"
-      fillOpacity="0.14"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinejoin="round"
-    />
-    <path d="M7.5 10l1.75 1.75L12.75 8" stroke="#10B981" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
-
-const AreaChartModeGlyph = ({ active }: { active: boolean }) => (
-  <svg viewBox="0 0 16 16" fill="none" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
-    <path
-      d="M2 12.5C4.2 12.5 4.8 7 7 7C9.2 7 9.8 10 11.5 9C13 8.1 13.5 4.2 14.5 3.5V13.5H2V12.5Z"
-      fill={active ? '#F59E0B' : 'currentColor'}
-      fillOpacity={active ? 0.28 : 0.14}
-    />
-    <path
-      d="M2 12.5C4.2 12.5 4.8 7 7 7C9.2 7 9.8 10 11.5 9C13 8.1 13.5 4.2 14.5 3.5"
-      stroke={active ? '#F59E0B' : 'currentColor'}
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    />
-  </svg>
-);
-
-const BarChartModeGlyph = ({ active }: { active: boolean }) => (
-  <svg viewBox="0 0 16 16" fill="none" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
-    <rect x="2" y="8.5" width="3" height="5" rx="1" fill={active ? '#F59E0B' : 'currentColor'} fillOpacity={active ? 0.55 : 0.4} />
-    <rect x="6.5" y="3.5" width="3" height="10" rx="1" fill={active ? '#F59E0B' : 'currentColor'} />
-    <rect x="11" y="6" width="3" height="7.5" rx="1" fill={active ? '#10B981' : 'currentColor'} fillOpacity={active ? 0.85 : 0.65} />
-  </svg>
-);
-
 interface ActivityTooltipProps {
   active?: boolean;
   payload?: Array<{
@@ -226,7 +163,7 @@ const ActivityChartTooltip: React.FC<ActivityTooltipProps> = ({ active, payload,
         </div>
         <div className="flex items-center justify-between gap-5">
           <span className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
-            <span className="w-2 h-0.5 rounded-full bg-emerald-500" />
+            <span className="w-2 h-0.5 rounded-full bg-[#4A7298]" />
             <span>New Users</span>
           </span>
           <span className="font-mono tabular-nums font-semibold text-zinc-950 dark:text-white">{growthVal}</span>
@@ -315,6 +252,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
   const [boardSpeakers, setBoardSpeakers] = useState('');
   const [boardMeetingLink, setBoardMeetingLink] = useState('');
   const [boardImageUrl, setBoardImageUrl] = useState('');
+  const [isUploadingBoardImage, setIsUploadingBoardImage] = useState(false);
+  const [boardImageUploadError, setBoardImageUploadError] = useState<string | null>(null);
+  const boardImageInputRef = useRef<HTMLInputElement | null>(null);
   const [boardStatus, setBoardStatus] = useState<'upcoming' | 'live' | 'completed'>('upcoming');
   const [boardIsActiveStage, setBoardIsActiveStage] = useState(true);
 
@@ -421,6 +361,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
   const [isUpdatingUserStatus, setIsUpdatingUserStatus] = useState(false);
   const [selectedReport, setSelectedReport] = useState<AdminReport | null>(null);
   const [selectedTransactionDetail, setSelectedTransactionDetail] = useState<AdminSubscription | null>(null);
+  const [refundCandidate, setRefundCandidate] = useState<AdminSubscription | null>(null);
+  const [isProcessingRefund, setIsProcessingRefund] = useState(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
+  const [restoreCandidate, setRestoreCandidate] = useState<AdminSubscription | null>(null);
+  const [isRestoringRefund, setIsRestoringRefund] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   // Dashboard Overview Transaction Ledger state
   const [dashboardTxFilter, setDashboardTxFilter] = useState<'all' | 'completed' | 'refunded' | 'trial'>('all');
@@ -571,6 +517,92 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
       throw error;
     }
     return data as T;
+  };
+
+  const handleConfirmRefund = async () => {
+    if (!refundCandidate || isProcessingRefund) return;
+    const tx = refundCandidate;
+    setIsProcessingRefund(true);
+    setRefundError(null);
+    try {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(String(tx.id || '').trim())) {
+        throw new Error('This transaction does not have a valid database ID and cannot be refunded.');
+      }
+
+      await runAdminRpc('admin_refund_subscription', {
+        target_transaction_id: tx.id,
+        target_user_id: tx.userId && uuidRegex.test(String(tx.userId)) ? tx.userId : null,
+      });
+
+      setSubscriptions(prev =>
+        prev.map(item => (item.id === tx.id ? { ...item, status: 'refunded' } : item))
+      );
+      setSelectedTransactionDetail(prev =>
+        prev && prev.id === tx.id ? { ...prev, status: 'refunded' } : prev
+      );
+      await recordLog(
+        'SUBSCRIPTION_REFUND',
+        `Refunded transaction ${String(tx.id).substring(0, 10)} for ${tx.userName} (${tx.userEmail})`
+      );
+      showToast('Transaction refunded and seat adjusted', 'success', 'Refund Processed', {
+        category: 'BILLING',
+        actionLabel: 'Undo',
+        onAction: () => {
+          setRestoreError(null);
+          setRestoreCandidate({ ...tx, status: 'refunded' });
+        },
+      });
+      setRefundCandidate(null);
+      fetchSubscriptions();
+      fetchUsers();
+    } catch (e: any) {
+      const msg = e?.message || 'Server error';
+      setRefundError(msg);
+      showToast(`Failed to process refund: ${msg}`, 'error', 'Refund Failed');
+    } finally {
+      setIsProcessingRefund(false);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!restoreCandidate || isRestoringRefund) return;
+    const tx = restoreCandidate;
+    setIsRestoringRefund(true);
+    setRestoreError(null);
+    try {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(String(tx.id || '').trim())) {
+        throw new Error('This transaction does not have a valid database ID and cannot be restored.');
+      }
+
+      const result = await runAdminRpc<{ plan?: string }>('admin_restore_refunded_subscription', {
+        target_transaction_id: tx.id,
+        target_user_id: tx.userId && uuidRegex.test(String(tx.userId)) ? tx.userId : null,
+      });
+
+      setSubscriptions(prev =>
+        prev.map(item => (item.id === tx.id ? { ...item, status: 'completed' } : item))
+      );
+      setSelectedTransactionDetail(prev =>
+        prev && prev.id === tx.id ? { ...prev, status: 'completed' } : prev
+      );
+      const restoredPlanLabel = String(result?.plan || tx.plan || 'pro').toUpperCase();
+      await recordLog(
+        'SUBSCRIPTION_RESTORED',
+        `Restored refunded transaction ${String(tx.id).substring(0, 10)} for ${tx.userName} (${tx.userEmail}) — plan ${restoredPlanLabel}`
+      );
+      showToast('Transaction restored and seat reinstated', 'success', 'Refund Undone');
+      setRestoreCandidate(null);
+      fetchSubscriptions();
+      fetchUsers();
+    } catch (e: any) {
+      const msg = e?.message || 'Server error';
+      setRestoreError(msg);
+      showToast(`Failed to restore transaction: ${msg}`, 'error', 'Restore Failed');
+    } finally {
+      setIsRestoringRefund(false);
+    }
   };
 
   const fetchUsers = async (): Promise<AdminUser[]> => {
@@ -835,28 +867,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
       setBoardSpeakers(boardToEdit.speakers || '');
       setBoardMeetingLink(boardToEdit.meetingLink || '');
       setBoardImageUrl(boardToEdit.imageUrl || '');
+      setBoardImageUploadError(null);
       setBoardStatus(boardToEdit.status);
       setBoardIsActiveStage(!!boardToEdit.isActiveStage);
     } else {
       setEditingBoardId(null);
       setBoardTitle('');
-      setBoardEpisodeTag(`Weekly Salon · Episode ${townhallBoards.length + 1}`);
+      setBoardEpisodeTag(`Weekly Session · Episode ${townhallBoards.length + 1}`);
       setBoardDescription('');
       setBoardDate('Thursday, Oct 15, 2026');
       setBoardTime('5:00 PM UTC (45 mins)');
       setBoardSpeakers('');
       setBoardMeetingLink('');
       setBoardImageUrl('');
+      setBoardImageUploadError(null);
       setBoardStatus('upcoming');
       setBoardIsActiveStage(townhallBoards.length === 0);
     }
     setShowCreateBoardModal(true);
   };
 
+  const handleBoardImageUpload = async (file?: File | null) => {
+    if (!file) return;
+    setBoardImageUploadError(null);
+
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/gif'];
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    const allowedExts = ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'gif'];
+    if (file.type === 'image/svg+xml' || ext === 'svg' || ext === 'svgz') {
+      setBoardImageUploadError('SVG files are not allowed. Please upload a PNG, JPG, WEBP, or GIF image.');
+      return;
+    }
+    if (!allowedTypes.includes(file.type) && !allowedExts.includes(ext)) {
+      setBoardImageUploadError('Unsupported format. Please upload a PNG, JPG, WEBP, or GIF image.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setBoardImageUploadError('Image must be 10MB or smaller.');
+      return;
+    }
+
+    setIsUploadingBoardImage(true);
+    try {
+      const uploadedUrl = await StorageService.uploadFile(file, 'images');
+      if (!uploadedUrl) {
+        throw new Error('Could not upload image. Please check your connection and try again.');
+      }
+      setBoardImageUrl(uploadedUrl);
+      showToast('Stage cover image uploaded', 'success', 'Image Uploaded');
+    } catch (err: any) {
+      const msg = err?.message || 'Image upload failed.';
+      setBoardImageUploadError(msg);
+      showToast(msg, 'error', 'Upload Failed');
+    } finally {
+      setIsUploadingBoardImage(false);
+      if (boardImageInputRef.current) {
+        boardImageInputRef.current.value = '';
+      }
+    }
+  };
+
   const handleSaveBoard = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isUploadingBoardImage) return;
     if (!boardTitle.trim() || !boardDescription.trim()) {
-      showToast("Please enter a title and description for the board", "error", "Validation Error");
+      showToast("Please enter a title and description for the session", "error", "Validation Error");
       return;
     }
 
@@ -866,7 +941,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
           return {
             ...b,
             title: boardTitle.trim(),
-            episodeTag: boardEpisodeTag.trim() || 'Town Hall Salon',
+            episodeTag: boardEpisodeTag.trim() || 'Town Hall Session',
             description: boardDescription.trim(),
             date: boardDate.trim(),
             time: boardTime.trim(),
@@ -882,13 +957,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
         }
         return b;
       }));
-      recordLog("Updated Town Hall Board", `Modified salon session: ${boardTitle}`);
-      showToast("Town Hall stage board updated", "success", "Board Saved");
+      recordLog("Updated Town Hall Board", `Modified session: ${boardTitle}`);
+      showToast("Town Hall session updated", "success", "Session Saved");
     } else {
       const newBoard: TownHallBoard = {
         id: `thb-${Date.now()}`,
         title: boardTitle.trim(),
-        episodeTag: boardEpisodeTag.trim() || `Town Hall Salon · Episode ${townhallBoards.length + 1}`,
+        episodeTag: boardEpisodeTag.trim() || `Town Hall Session · Episode ${townhallBoards.length + 1}`,
         description: boardDescription.trim(),
         date: boardDate.trim() || 'TBD',
         time: boardTime.trim() || '5:00 PM UTC',
@@ -905,8 +980,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
         const others = boardIsActiveStage ? prev.map(b => ({ ...b, isActiveStage: false })) : prev;
         return [newBoard, ...others];
       });
-      recordLog("Created Town Hall Board", `Scheduled new live salon: ${boardTitle}`);
-      showToast("New Town Hall board published to community", "success", "Stage Board Created");
+      recordLog("Created Town Hall Board", `Scheduled new live session: ${boardTitle}`);
+      showToast("New Town Hall session published to community", "success", "Session Created");
     }
 
     setShowCreateBoardModal(false);
@@ -1943,7 +2018,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                     ? 'text-amber-500'
                     : activeToast.type === 'info'
                     ? 'text-sky-500'
-                    : 'text-emerald-500'
+                    : 'text-[#4A7298] dark:text-[#7FA4C8]'
                 }`}>
                   {activeToast.type === 'error' ? (
                     <AlertCircle size={16} />
@@ -2005,7 +2080,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   ? 'bg-amber-500/80'
                   : activeToast.type === 'info'
                   ? 'bg-sky-500/80'
-                  : 'bg-emerald-500/80'
+                  : 'bg-[#4A7298]'
               }`}
             />
           </motion.div>
@@ -2039,12 +2114,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 </div>
                 <nav className="space-y-0.5">
                   {([
-                    { id: 'dashboards' as AdminTabId, label: 'Overview', icon: LayoutGrid, count: null },
-                    { id: 'users' as AdminTabId, label: 'Users', icon: Users, count: users.length },
-                    { id: 'subscriptions' as AdminTabId, label: 'Transaction History', icon: Receipt, count: subscriptions.length },
-                    { id: 'reports' as AdminTabId, label: 'Reports', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
-                    { id: 'townhall' as AdminTabId, label: 'Town Hall Boards', icon: Radio, count: townhallBoards.length },
-                    { id: 'blogs' as AdminTabId, label: 'Blog & Editorial', icon: FileText, count: null }
+                    { id: 'dashboards' as AdminTabId, label: 'Overview', icon: LayoutDashboard, count: null },
+                    { id: 'users' as AdminTabId, label: 'Users', icon: UsersRound, count: users.length },
+                    { id: 'subscriptions' as AdminTabId, label: 'Transaction History', icon: ReceiptText, count: subscriptions.length },
+                    { id: 'reports' as AdminTabId, label: 'Reports', icon: Flag, count: reports.filter(r => r.status === 'pending').length },
+                    { id: 'townhall' as AdminTabId, label: 'Town Hall Boards', icon: MessagesSquare, count: townhallBoards.length },
+                    { id: 'blogs' as AdminTabId, label: 'Blog & Editorial', icon: BookOpenText, count: null }
                   ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
@@ -2054,12 +2129,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         onClick={() => setActiveTab(tab.id)}
                         className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                           isActive 
-                            ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
+                            ? 'bg-zinc-900/6 dark:bg-white/8 text-zinc-950 dark:text-white font-semibold' 
                             : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50 font-medium'
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'}`} strokeWidth={isActive ? 2.1 : 1.75} />
+                          <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400 dark:text-zinc-500'}`} strokeWidth={isActive ? 2 : 1.6} />
                           <span className="truncate">{tab.label}</span>
                         </div>
                         {tab.count !== null && tab.count > 0 && (
@@ -2084,9 +2159,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   </div>
                   <nav className="space-y-0.5">
                     {([
-                      { id: 'staff' as AdminTabId, label: 'Staff & Access', icon: KeyRound, count: isFullAdmin ? staffRecords.length : null },
-                      { id: 'logs' as AdminTabId, label: 'Audit Logs', icon: Clock, count: null },
-                      { id: 'settings' as AdminTabId, label: 'Settings', icon: Settings, count: null }
+                      { id: 'staff' as AdminTabId, label: 'Staff & Access', icon: UserCog, count: isFullAdmin ? staffRecords.length : null },
+                      { id: 'logs' as AdminTabId, label: 'Audit Logs', icon: History, count: null },
+                      { id: 'settings' as AdminTabId, label: 'Settings', icon: SlidersHorizontal, count: null }
                     ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
                       const Icon = tab.icon;
                       const isActive = activeTab === tab.id;
@@ -2096,12 +2171,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                           onClick={() => setActiveTab(tab.id)}
                           className={`relative w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                             isActive 
-                              ? 'bg-[#EAB308]/12 dark:bg-[#EAB308]/15 text-zinc-950 dark:text-white font-semibold' 
+                              ? 'bg-zinc-900/6 dark:bg-white/8 text-zinc-950 dark:text-white font-semibold' 
                               : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white hover:bg-zinc-100/80 dark:hover:bg-zinc-800/50 font-medium'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'}`} strokeWidth={isActive ? 2.1 : 1.75} />
+                            <Icon size={15} className={`shrink-0 ${isActive ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400 dark:text-zinc-500'}`} strokeWidth={isActive ? 2 : 1.6} />
                             <span className="truncate">{tab.label}</span>
                           </div>
                           {tab.count !== null && tab.count > 0 && (
@@ -2315,7 +2390,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                   n.category === 'security'
                                     ? 'text-rose-500'
                                     : n.category === 'billing'
-                                    ? 'text-emerald-500'
+                                    ? 'text-[#3B6288] dark:text-[#7FA4C8]'
                                     : 'text-amber-500'
                                 }`}>
                                   {n.category === 'security' ? <ShieldAlert size={14} /> : n.category === 'billing' ? <CreditCard size={14} /> : <Activity size={14} />}
@@ -2410,15 +2485,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
           {/* MOBILE TABS NAVIGATION BAR (md:hidden) */}
           <div className="md:hidden relative flex items-center gap-1 overflow-x-auto px-3 sm:px-4 bg-white dark:bg-[#0B0B0E] border-b border-zinc-200/80 dark:border-zinc-800/80 shrink-0 no-scrollbar select-none scroll-px-3">
             {([
-              { id: 'dashboards' as AdminTabId, label: 'Overview', icon: LayoutGrid, count: null },
-              { id: 'users' as AdminTabId, label: 'Users', icon: Users, count: users.length },
-              { id: 'subscriptions' as AdminTabId, label: 'Transactions', icon: Receipt, count: subscriptions.length },
-              { id: 'reports' as AdminTabId, label: 'Safety', icon: ShieldAlert, count: reports.filter(r => r.status === 'pending').length },
-              { id: 'townhall' as AdminTabId, label: 'Town Hall', icon: Radio, count: townhallBoards.length },
-              { id: 'blogs' as AdminTabId, label: 'Editorial', icon: FileText, count: null },
-              { id: 'staff' as AdminTabId, label: 'Staff', icon: KeyRound, count: isFullAdmin ? staffRecords.length : null },
-              { id: 'logs' as AdminTabId, label: 'Audit', icon: Clock, count: null },
-              { id: 'settings' as AdminTabId, label: 'Settings', icon: Settings, count: null },
+              { id: 'dashboards' as AdminTabId, label: 'Overview', icon: LayoutDashboard, count: null },
+              { id: 'users' as AdminTabId, label: 'Users', icon: UsersRound, count: users.length },
+              { id: 'subscriptions' as AdminTabId, label: 'Transactions', icon: ReceiptText, count: subscriptions.length },
+              { id: 'reports' as AdminTabId, label: 'Safety', icon: Flag, count: reports.filter(r => r.status === 'pending').length },
+              { id: 'townhall' as AdminTabId, label: 'Town Hall', icon: MessagesSquare, count: townhallBoards.length },
+              { id: 'blogs' as AdminTabId, label: 'Editorial', icon: BookOpenText, count: null },
+              { id: 'staff' as AdminTabId, label: 'Staff', icon: UserCog, count: isFullAdmin ? staffRecords.length : null },
+              { id: 'logs' as AdminTabId, label: 'Audit', icon: History, count: null },
+              { id: 'settings' as AdminTabId, label: 'Settings', icon: SlidersHorizontal, count: null },
             ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -2433,7 +2508,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 font-medium'
                   }`}
                 >
-                  <Icon size={13} className={isActive ? 'text-amber-600 dark:text-[#EAB308]' : ''} />
+                  <Icon size={13} strokeWidth={isActive ? 2 : 1.6} className={isActive ? 'text-amber-600 dark:text-[#EAB308]' : ''} />
                   <span>{tab.label}</span>
                   {tab.count !== null && tab.count > 0 && (
                     <span className="text-[10px] font-mono tabular-nums text-zinc-400">
@@ -2484,7 +2559,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         onClick={() => setActiveTab('staff')}
                         className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <KeyRound size={13} className="text-zinc-400" />
+                        <UserCog size={13} strokeWidth={1.65} className="text-zinc-400" />
                         <span>Manage Staff</span>
                       </button>
                     )}
@@ -2494,7 +2569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         onClick={() => setActiveTab('reports')}
                         className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <ShieldAlert size={13} className="text-zinc-400" />
+                        <Flag size={13} strokeWidth={1.65} className="text-zinc-400" />
                         <span>Safety Queue</span>
                       </button>
                     )}
@@ -2504,7 +2579,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         onClick={() => setActiveTab('subscriptions')}
                         className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <Receipt size={13} className="text-zinc-400" />
+                        <ReceiptText size={13} strokeWidth={1.65} className="text-zinc-400" />
                         <span>Ledger</span>
                       </button>
                     )}
@@ -2514,7 +2589,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         onClick={() => setActiveTab('blogs')}
                         className="h-8 px-3 rounded-lg border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-[#111114] hover:border-zinc-300 dark:hover:border-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        <FileText size={13} className="text-zinc-400" />
+                        <BookOpenText size={13} strokeWidth={1.65} className="text-zinc-400" />
                         <span>Editorial</span>
                       </button>
                     )}
@@ -2543,7 +2618,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       {users.length.toLocaleString()}
                     </div>
                     <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                      <span className="admin-num text-emerald-600 dark:text-emerald-400 font-medium">{activeUsersCount.toLocaleString()} active</span>
+                      <span className="admin-num text-zinc-700 dark:text-zinc-300 font-medium">{activeUsersCount.toLocaleString()} active</span>
                       <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                       <span className="admin-num">{newUsers30dCount.toLocaleString()} new (30d)</span>
                     </div>
@@ -2595,7 +2670,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         : reports.filter(r => r.status === 'pending').length.toLocaleString()}
                     </div>
                     <div className="mt-3 text-xs text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-                      <span className={reports.filter(r => r.status === 'pending').length === 0 ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-amber-600 dark:text-amber-400 font-medium'}>
+                      <span className={reports.filter(r => r.status === 'pending').length === 0 ? 'text-zinc-600 dark:text-zinc-300 font-medium' : 'text-amber-600 dark:text-amber-400 font-medium'}>
                         {reports.filter(r => r.status === 'pending').length === 0 ? 'All clear' : 'Needs review'}
                       </span>
                       <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
@@ -2697,7 +2772,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                             }`}
                           >
-                            <AreaChartModeGlyph active={chartType === 'area'} />
+                            <TrendingUp size={13} strokeWidth={1.75} className={chartType === 'area' ? 'text-amber-600 dark:text-[#EAB308]' : 'text-zinc-400'} />
                             <span>Area</span>
                           </button>
                           <button
@@ -2709,7 +2784,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
                             }`}
                           >
-                            <BarChartModeGlyph active={chartType === 'bar'} />
+                            <BarChart3 size={13} strokeWidth={1.75} className={chartType === 'bar' ? 'text-[#3B6288] dark:text-[#7FA4C8]' : 'text-zinc-400'} />
                             <span>Bar</span>
                           </button>
                         </div>
@@ -2735,7 +2810,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                           <span className="admin-num text-xl font-semibold text-zinc-950 dark:text-white leading-none">
                             {activitySummary.totalNewUsers.toLocaleString()}
                           </span>
-                          <span className="admin-num text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                          <span className="admin-num text-[11px] text-[#3B6288] dark:text-[#8FB0CF] font-medium">
                             {chartRange === 'months' ? '12 months' : `${activityStats.length} days`}
                           </span>
                         </div>
@@ -2763,8 +2838,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 <stop offset="100%" stopColor="#EAB308" stopOpacity={0.0} />
                               </linearGradient>
                               <linearGradient id="cuAreaGrowthGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#10B981" stopOpacity={0.18} />
-                                <stop offset="100%" stopColor="#10B981" stopOpacity={0.0} />
+                                <stop offset="0%" stopColor="#4A7298" stopOpacity={0.22} />
+                                <stop offset="100%" stopColor="#4A7298" stopOpacity={0.0} />
                               </linearGradient>
                             </defs>
                             <CartesianGrid strokeDasharray="3 4" vertical={false} stroke="currentColor" className="text-zinc-200/75 dark:text-zinc-800/75" />
@@ -2812,11 +2887,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 type="monotone"
                                 dataKey="growth"
                                 name="New Users"
-                                stroke="#10B981"
+                                stroke="#4A7298"
                                 strokeWidth={1.75}
                                 fillOpacity={1}
                                 fill="url(#cuAreaGrowthGrad)"
-                                activeDot={{ r: 4, fill: '#10B981', stroke: isDarkTheme ? '#101013' : '#ffffff', strokeWidth: 2 }}
+                                activeDot={{ r: 4, fill: '#4A7298', stroke: isDarkTheme ? '#101013' : '#ffffff', strokeWidth: 2 }}
                               />
                             )}
                           </AreaChart>
@@ -2870,7 +2945,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               <Bar
                                 dataKey="growth"
                                 name="New Users"
-                                fill="#10B981"
+                                fill="#4A7298"
                                 radius={[5, 5, 0, 0]}
                                 maxBarSize={24}
                                 onMouseEnter={(_, index) => setHoveredBarIndex(index)}
@@ -2878,7 +2953,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 {activityStats.map((_, idx) => (
                                   <Cell
                                     key={`gro-cell-${idx}`}
-                                    fill="#10B981"
+                                    fill="#4A7298"
                                     fillOpacity={hoveredBarIndex === null || hoveredBarIndex === idx ? 0.9 : 0.35}
                                   />
                                 ))}
@@ -2920,7 +2995,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             visibleSeries.growth ? 'opacity-100' : 'opacity-40 hover:opacity-75'
                           }`}
                         >
-                          <span className="w-2.5 h-0.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span className="w-2.5 h-0.5 rounded-full bg-[#4A7298] shrink-0" />
                           <span className="text-zinc-600 dark:text-zinc-300 font-medium">New Users</span>
                           <span className="admin-num font-semibold text-zinc-950 dark:text-white">
                             {activitySummary.totalNewUsers.toLocaleString()}
@@ -2956,7 +3031,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 <div className="bg-amber-400 transition-all" style={{ width: `${(foundersCount / total) * 100}%` }} />
                               )}
                               {investorsCount > 0 && (
-                                <div className="bg-emerald-500 transition-all" style={{ width: `${(investorsCount / total) * 100}%` }} />
+                                <div className="bg-[#4A7298] transition-all" style={{ width: `${(investorsCount / total) * 100}%` }} />
                               )}
                               {adminsCount > 0 && (
                                 <div className="bg-zinc-900 dark:bg-zinc-300 transition-all" style={{ width: `${(adminsCount / total) * 100}%` }} />
@@ -2976,7 +3051,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               </div>
                               <div className="flex items-center justify-between">
                                 <span className="flex items-center gap-2 text-zinc-700 dark:text-zinc-300 font-medium">
-                                  <span className="w-2 h-2 rounded-xs bg-emerald-500 shrink-0" />
+                                  <span className="w-2 h-2 rounded-xs bg-[#4A7298] shrink-0" />
                                   <span>Investors &amp; VCs</span>
                                 </span>
                                 <span className="admin-num flex items-center gap-2">
@@ -3084,12 +3159,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               <div className="admin-num font-semibold text-[13px] text-zinc-950 dark:text-white leading-tight">
                                 {formatCurrency(s.amount, s.currency)}
                               </div>
-                              <div className={`text-[11px] capitalize mt-0.5 font-medium ${
-                                s.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
-                                s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
-                                'text-zinc-400'
-                              }`}>
-                                {s.status || 'completed'}
+                              <div className="flex items-center justify-end gap-2 mt-0.5">
+                                <span className={`text-[11px] capitalize font-medium ${
+                                  s.status === 'completed' ? 'text-zinc-700 dark:text-zinc-300' :
+                                  s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
+                                  'text-zinc-400'
+                                }`}>
+                                  {s.status || 'completed'}
+                                </span>
+                                {String(s.status || '').toLowerCase() === 'refunded' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setRestoreError(null);
+                                      setRestoreCandidate(s);
+                                    }}
+                                    className="px-1.5 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded border border-zinc-300 dark:border-zinc-700 transition-colors cursor-pointer inline-flex items-center gap-0.5"
+                                  >
+                                    <RotateCcw size={10} />
+                                    <span>Undo</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -3133,7 +3224,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 log.action.includes('DELETE') || log.action.includes('REMOVE')
                                   ? 'text-rose-600 dark:text-rose-400'
                                   : log.action.includes('SUBSCRIPTION')
-                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  ? 'text-[#3B6288] dark:text-[#8FB0CF]'
                                   : log.action.includes('STAFF')
                                   ? 'text-amber-600 dark:text-amber-400'
                                   : 'text-zinc-800 dark:text-zinc-200'
@@ -3165,7 +3256,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 <div className="bg-white dark:bg-[#101013] border border-zinc-200/80 dark:border-zinc-800/80 rounded-2xl overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-zinc-200/75 dark:divide-zinc-800/75">
                   {[
                     { label: 'Total Accounts', value: users.length, accent: 'text-zinc-950 dark:text-white' },
-                    { label: 'Active', value: activeUsersCount, accent: 'text-emerald-600 dark:text-emerald-400' },
+                    { label: 'Active', value: activeUsersCount, accent: 'text-[#3B6288] dark:text-[#8FB0CF]' },
                     { label: 'Deactivated', value: deactivatedUsersCount, accent: deactivatedUsersCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500 dark:text-zinc-400' },
                     { label: 'Pro Members', value: proSubscribersCount, accent: 'text-zinc-950 dark:text-white' },
                   ].map((stat, idx) => (
@@ -3312,7 +3403,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             className={`p-2 rounded-lg transition-colors cursor-pointer ${
                               u.isActive
                                 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                : 'bg-zinc-900/8 dark:bg-white/10 text-zinc-800 dark:text-zinc-200'
                             }`}
                           >
                             {u.isActive ? <PauseCircle size={15} /> : <PlayCircle size={15} />}
@@ -3339,7 +3430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                        <span className={`font-mono font-semibold ${u.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                        <span className={`font-mono font-semibold ${u.isActive ? 'text-zinc-700 dark:text-zinc-300' : 'text-amber-600 dark:text-amber-400'}`}>
                           {u.isActive ? 'Active' : 'Deactivated'}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -3410,8 +3501,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             </td>
 
                             <td className="py-2.5 px-3.5" title={!u.isActive && u.deactivationReason ? `Reason: ${u.deactivationReason}` : undefined}>
-                              <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${u.isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                                <span className={`w-1.5 h-1.5 rounded-full ${u.isActive ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                              <span className={`text-[11px] font-medium ${u.isActive ? 'text-zinc-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-400'}`}>
                                 {u.isActive ? 'Active' : 'Deactivated'}
                               </span>
                             </td>
@@ -3419,8 +3509,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             <td className="py-2.5 px-3.5">
                               <span className={`text-[11px] font-mono ${
                                 u.role === 'FOUNDER' ? 'text-amber-700 dark:text-amber-400' :
-                                u.role === 'INVESTOR' ? 'text-emerald-700 dark:text-emerald-400' :
-                                'text-purple-700 dark:text-purple-400'
+                                u.role === 'INVESTOR' ? 'text-[#3B6288] dark:text-[#8FB0CF]' :
+                                'text-zinc-600 dark:text-zinc-400'
                               }`}>
                                 {u.role}
                               </span>
@@ -3469,7 +3559,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                   className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                                     u.isActive
                                       ? 'text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-500/10'
-                                      : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10'
+                                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                                   }`}
                                 >
                                   {u.isActive ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
@@ -3557,7 +3647,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   </div>
                   <div className="px-5 py-4">
                     <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block truncate">Monthly Recurring</span>
-                    <span className="admin-num text-xl sm:text-2xl font-semibold text-emerald-600 dark:text-emerald-400 truncate block mt-1 leading-none">{formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)}</span>
+                    <span className="admin-num text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white truncate block mt-1 leading-none">{formatCurrency(subMetrics.mrr, subMetrics.primaryCurrency)}</span>
                   </div>
                   <div className="px-5 py-4 border-r lg:border-r-0 border-zinc-200/75 dark:border-zinc-800/75">
                     <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 block truncate">Transactions</span>
@@ -3651,15 +3741,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             <div className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white">
                               {formatCurrency(s.amount, s.currency)} <span className="text-[10px] font-normal text-zinc-400 font-sans">{s.currency || 'USD'}</span>
                             </div>
-                            <span className={`inline-flex items-center gap-1 text-[10px] font-semibold capitalize ${
-                              s.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
+                            <span className={`text-[10px] font-semibold capitalize ${
+                              s.status === 'completed' ? 'text-zinc-700 dark:text-zinc-300' :
                               s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
                               'text-zinc-500'
                             }`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${
-                                s.status === 'completed' ? 'bg-emerald-500' :
-                                s.status === 'refunded' ? 'bg-amber-500' : 'bg-zinc-400'
-                              }`} />
                               {s.status || 'completed'}
                             </span>
                           </div>
@@ -3682,7 +3768,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             className="inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
                           >
                             <span>ID: {s.id.length > 14 ? `${s.id.substring(0, 12)}...` : s.id}</span>
-                            {copiedTxId === s.id ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+                            {copiedTxId === s.id ? <Check size={11} className="text-[#3B6288] dark:text-[#8FB0CF]" /> : <Copy size={11} />}
                           </button>
 
                           <div className="flex items-center gap-1.5">
@@ -3693,27 +3779,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               <Receipt size={12} />
                               <span>Receipt</span>
                             </button>
-                            {s.status === 'completed' && (
+                            {String(s.status || '').toLowerCase() === 'completed' && (
                               <button
-                                onClick={async () => {
-                                  if (!confirm("Confirm refund for this transaction?")) return;
-                                  try {
-                                    await runAdminRpc('admin_refund_subscription', {
-                                      target_transaction_id: s.id,
-                                      target_user_id: s.userId || null
-                                    });
-                                    setSubscriptions(prev => prev.map(item => item.id === s.id ? { ...item, status: 'refunded' } : item));
-                                    await recordLog('SUBSCRIPTION_REFUND', `Refunded transaction ${s.id.substring(0, 10)} for ${s.userName} (${s.userEmail})`);
-                                    showToast("Transaction refunded and seat adjusted");
-                                    fetchSubscriptions();
-                                    fetchUsers();
-                                  } catch (e: any) {
-                                    showToast(`Failed to process refund: ${e.message || 'Server error'}`);
-                                  }
+                                onClick={() => {
+                                  setRefundError(null);
+                                  setRefundCandidate(s);
                                 }}
                                 className="px-2.5 py-1.5 text-[11px] font-semibold text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded-lg border border-amber-500/30 transition-colors cursor-pointer"
                               >
                                 Refund
+                              </button>
+                            )}
+                            {String(s.status || '').toLowerCase() === 'refunded' && (
+                              <button
+                                onClick={() => {
+                                  setRestoreError(null);
+                                  setRestoreCandidate(s);
+                                }}
+                                className="px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg border border-zinc-300 dark:border-zinc-700 transition-colors cursor-pointer flex items-center gap-1"
+                              >
+                                <RotateCcw size={11} />
+                                <span>Undo Refund</span>
                               </button>
                             )}
                           </div>
@@ -3760,7 +3846,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                     title="Copy Transaction ID"
                                     className="p-1 hover:text-zinc-950 dark:hover:text-white transition-colors cursor-pointer"
                                   >
-                                    {copiedTxId === s.id ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+                                    {copiedTxId === s.id ? <Check size={11} className="text-[#3B6288] dark:text-[#8FB0CF]" /> : <Copy size={11} />}
                                   </button>
                                 </div>
                               </td>
@@ -3813,7 +3899,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                               </td>
                               <td className="py-2.5 px-3.5">
                                 <span className={`capitalize font-medium text-xs ${
-                                  s.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
+                                  s.status === 'completed' ? 'text-zinc-700 dark:text-zinc-300' :
                                   s.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
                                   'text-zinc-500'
                                 }`}>
@@ -3832,27 +3918,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                   >
                                     <Receipt size={14} />
                                   </button>
-                                  {s.status === 'completed' && (
+                                  {String(s.status || '').toLowerCase() === 'completed' && (
                                     <button
-                                      onClick={async () => {
-                                        if (!confirm("Confirm refund for this transaction?")) return;
-                                        try {
-                                          await runAdminRpc('admin_refund_subscription', {
-                                            target_transaction_id: s.id,
-                                            target_user_id: s.userId || null
-                                          });
-                                          setSubscriptions(prev => prev.map(item => item.id === s.id ? { ...item, status: 'refunded' } : item));
-                                          await recordLog('SUBSCRIPTION_REFUND', `Refunded transaction ${s.id.substring(0, 10)} for ${s.userName} (${s.userEmail})`);
-                                          showToast("Transaction refunded and seat adjusted");
-                                          fetchSubscriptions();
-                                          fetchUsers();
-                                        } catch (e: any) {
-                                          showToast(`Failed to process refund: ${e.message || 'Server error'}`);
-                                        }
+                                      onClick={() => {
+                                        setRefundError(null);
+                                        setRefundCandidate(s);
                                       }}
                                       className="px-2 py-1 text-[11px] font-medium text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/30 rounded border border-amber-500/30 transition-colors cursor-pointer"
                                     >
                                       Refund
+                                    </button>
+                                  )}
+                                  {String(s.status || '').toLowerCase() === 'refunded' && (
+                                    <button
+                                      onClick={() => {
+                                        setRestoreError(null);
+                                        setRestoreCandidate(s);
+                                      }}
+                                      className="px-2 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded border border-zinc-300 dark:border-zinc-700 transition-colors cursor-pointer flex items-center gap-1"
+                                    >
+                                      <RotateCcw size={11} />
+                                      <span>Undo Refund</span>
                                     </button>
                                   )}
                                 </div>
@@ -3954,7 +4040,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                 showToast(e?.message || "Failed to resolve report", "error", "Action Failed");
                               }
                             }}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs font-semibold transition-colors cursor-pointer"
                           >
                             Resolve
                           </button>
@@ -3980,7 +4066,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 {/* Header & Controls */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
-                    <h2 className="text-lg font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">Town Hall Stage &amp; Salon Boards</h2>
+                    <h2 className="text-lg font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">Town Hall Stage &amp; Session Boards</h2>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                       Schedule live sessions, activate community stage broadcasts, and moderate Town Hall question queues.
                     </p>
@@ -4068,7 +4154,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                                   ? 'text-rose-600 dark:text-rose-400 font-semibold'
                                   : board.status === 'completed'
                                     ? 'text-zinc-400'
-                                    : 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-[#3B6288] dark:text-[#8FB0CF]'
                               }`}>
                                 {board.status === 'live' ? 'Broadcasting live' : board.status}
                               </span>
@@ -4162,7 +4248,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       <Radio className="w-10 h-10 text-zinc-400 mx-auto" />
                       <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">No Town Hall Boards Configured</h4>
                       <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto">
-                        Schedule your first salon or keynote breakdown. As administrator, only you can add boards that display on the community Town Hall stage.
+                        Schedule your first session or keynote breakdown. As administrator, only you can add sessions that display on the community Town Hall stage.
                       </p>
                       <button
                         onClick={() => openCreateBoardModal()}
@@ -4333,6 +4419,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       <option value="USER_DELETION">USER_DELETION</option>
                       <option value="SUBSCRIPTION_GRANT">SUBSCRIPTION_GRANT</option>
                       <option value="SUBSCRIPTION_REFUND">SUBSCRIPTION_REFUND</option>
+                      <option value="SUBSCRIPTION_RESTORED">SUBSCRIPTION_RESTORED</option>
                       <option value="POLICY_ENFORCE">POLICY_ENFORCE</option>
                       <option value="AUTH_VERIFY">AUTH_VERIFY</option>
                     </select>
@@ -4352,7 +4439,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                           <span className={`text-[11px] font-semibold shrink-0 whitespace-nowrap ${
                             log.action.includes('DELETE') || log.action.includes('REMOVE') ? 'text-rose-600 dark:text-rose-400' :
                             log.action.includes('STAFF') ? 'text-amber-600 dark:text-amber-400' :
-                            log.action.includes('SUBSCRIPTION') ? 'text-emerald-600 dark:text-emerald-400' :
+                            log.action.includes('SUBSCRIPTION') ? 'text-[#3B6288] dark:text-[#8FB0CF]' :
                             log.action.includes('POLICY') ? 'text-amber-600 dark:text-amber-400' :
                             'text-zinc-700 dark:text-zinc-300'
                           }`}>
@@ -4906,8 +4993,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       <h3 className="text-base sm:text-lg font-bold text-zinc-950 dark:text-white tracking-tight truncate">
                         {selectedUserProfile.name}
                       </h3>
-                      <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${selectedUserProfile.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${selectedUserProfile.isActive ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                      <span className={`text-[11px] font-medium ${selectedUserProfile.isActive ? 'text-zinc-700 dark:text-zinc-300' : 'text-amber-600 dark:text-amber-400'}`}>
                         {selectedUserProfile.isActive ? 'Active' : 'Deactivated'}
                       </span>
                       <span className="text-zinc-300 dark:text-zinc-700" aria-hidden="true">·</span>
@@ -4923,7 +5009,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         title="Copy email"
                       >
                         <span className="truncate">{selectedUserProfile.email}</span>
-                        {copiedUserField === 'email' ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+                        {copiedUserField === 'email' ? <Check size={11} className="text-[#3B6288] dark:text-[#8FB0CF]" /> : <Copy size={11} />}
                       </button>
                       <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">·</span>
                       <button
@@ -4933,7 +5019,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                         title="Copy user ID"
                       >
                         <span>ID {selectedUserProfile.id.slice(0, 8)}</span>
-                        {copiedUserField === 'id' ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+                        {copiedUserField === 'id' ? <Check size={11} className="text-[#3B6288] dark:text-[#8FB0CF]" /> : <Copy size={11} />}
                       </button>
                     </div>
                   </div>
@@ -4951,7 +5037,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       selectedUserProfile.isActive
                         ? 'bg-amber-500/12 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/25'
-                        : 'bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25'
+                        : 'bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700'
                     }`}
                   >
                     {selectedUserProfile.isActive ? <PauseCircle size={14} /> : <PlayCircle size={14} />}
@@ -5209,7 +5295,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                             <div className="font-semibold text-zinc-900 dark:text-white truncate">{p.name}</div>
                             <div className="text-[11px] text-zinc-500 truncate">{p.industry || 'General'} · {p.funding_stage || 'Early'}</div>
                           </div>
-                          <span className={`text-[10px] font-mono shrink-0 ${p.is_active === false ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          <span className={`text-[10px] font-mono shrink-0 ${p.is_active === false ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-600 dark:text-zinc-300'}`}>
                             {p.is_active === false ? 'Paused' : 'Live'}
                           </span>
                         </div>
@@ -5248,7 +5334,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
               <div className="p-4 bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 rounded-xl space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <div className="text-[11px] font-medium text-zinc-400 flex items-center gap-1.5">
-                    <DollarSign size={13} className="text-emerald-500" />
+                    <DollarSign size={13} className="text-[#4A7298]" />
                     <span>Billing History &amp; Transactions</span>
                   </div>
                   <span className="text-[11px] font-mono text-zinc-400">
@@ -5277,7 +5363,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                           </div>
                         </div>
                         <span className={`text-[11px] font-mono capitalize font-semibold ${
-                          tx.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' :
+                          tx.status === 'completed' ? 'text-zinc-700 dark:text-zinc-300' :
                           tx.status === 'refunded' ? 'text-amber-600 dark:text-amber-400' :
                           'text-zinc-500'
                         }`}>
@@ -5328,7 +5414,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                     statusActionMode === 'deactivate'
                       ? 'bg-amber-500/12 text-amber-600 dark:text-amber-400'
-                      : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200'
                   }`}>
                     {statusActionMode === 'deactivate' ? <PauseCircle size={20} /> : <PlayCircle size={20} />}
                   </div>
@@ -5407,7 +5493,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                   className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
                     statusActionMode === 'deactivate'
                       ? 'bg-zinc-950 hover:bg-zinc-800 dark:bg-[#EAB308] dark:hover:bg-amber-400 text-white dark:text-zinc-950'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950'
                   }`}
                 >
                   {isUpdatingUserStatus ? (
@@ -5479,7 +5565,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                       showToast(e?.message || "Failed to resolve case", "error", "Action Failed");
                     }
                   }}
-                  className="flex-1 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer text-xs"
+                  className="flex-1 h-9 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 font-semibold cursor-pointer text-xs"
                 >
                   Resolve Infraction
                 </button>
@@ -5531,17 +5617,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                     <span className="text-xs font-normal text-zinc-400 ml-1.5 font-sans">{selectedTransactionDetail.currency || 'USD'}</span>
                   </div>
                 </div>
-                <span className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize flex items-center gap-1.5 ${
+                <span className={`text-xs font-semibold capitalize ${
                   selectedTransactionDetail.status === 'completed'
-                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
+                    ? 'text-zinc-700 dark:text-zinc-300'
                     : selectedTransactionDetail.status === 'refunded'
-                    ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                    : 'bg-zinc-100 text-zinc-500'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : 'text-zinc-500'
                 }`}>
-                  <span className={`w-1.5 h-1.5 rounded-full ${
-                    selectedTransactionDetail.status === 'completed' ? 'bg-emerald-500' :
-                    selectedTransactionDetail.status === 'refunded' ? 'bg-amber-500' : 'bg-zinc-400'
-                  }`} />
                   {selectedTransactionDetail.status || 'completed'}
                 </span>
               </div>
@@ -5574,6 +5656,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
 
               {/* Actions */}
               <div className="pt-2 flex gap-2">
+                {String(selectedTransactionDetail.status || '').toLowerCase() === 'completed' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefundError(null);
+                      setRefundCandidate(selectedTransactionDetail);
+                    }}
+                    className="flex-1 h-9 rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 font-semibold cursor-pointer text-xs flex items-center justify-center gap-1.5 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
+                  >
+                    <span>Refund</span>
+                  </button>
+                )}
+                {String(selectedTransactionDetail.status || '').toLowerCase() === 'refunded' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRestoreError(null);
+                      setRestoreCandidate(selectedTransactionDetail);
+                    }}
+                    className="flex-1 h-9 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 font-semibold cursor-pointer text-xs flex items-center justify-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                  >
+                    <RotateCcw size={13} />
+                    <span>Undo Refund</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleCopyText(selectedTransactionDetail.id, 'Transaction ID')}
@@ -5595,6 +5702,174 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
         )}
       </AnimatePresence>
 
+      {/* MODAL 4B: CONFIRM REFUND */}
+      <AnimatePresence>
+        {refundCandidate && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+              onClick={() => !isProcessingRefund && setRefundCandidate(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 shadow-xl z-10 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-zinc-950 dark:text-white">Confirm Refund</h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                    Mark this transaction as refunded and downgrade <span className="font-semibold text-zinc-800 dark:text-zinc-200">{refundCandidate.userName}</span> to the Free plan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isProcessingRefund}
+                  onClick={() => setRefundCandidate(null)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 disabled:opacity-50"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 text-xs space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Amount</span>
+                  <span className="font-mono font-semibold text-zinc-900 dark:text-white">
+                    ${Number(refundCandidate.amount || 0).toFixed(2)} {refundCandidate.currency || 'USD'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Email</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate">{refundCandidate.userEmail || '—'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Transaction ID</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate">{refundCandidate.id}</span>
+                </div>
+              </div>
+
+              {refundError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+                  {refundError}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isProcessingRefund}
+                  onClick={() => setRefundCandidate(null)}
+                  className="flex-1 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold text-xs hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessingRefund}
+                  onClick={handleConfirmRefund}
+                  className="flex-1 h-9 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  {isProcessingRefund ? (
+                    <>
+                      <RefreshCw size={13} className="animate-spin" />
+                      <span>Refunding...</span>
+                    </>
+                  ) : (
+                    <span>Confirm Refund</span>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL 4C: CONFIRM RESTORE (UNDO REFUND) */}
+      <AnimatePresence>
+        {restoreCandidate && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4">
+            <div
+              className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+              onClick={() => !isRestoringRefund && setRestoreCandidate(null)}
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="relative w-full max-w-md bg-white dark:bg-[#111114] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 shadow-xl z-10 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-zinc-950 dark:text-white">Undo Refund</h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                    Mark this refunded transaction as completed again and reinstate <span className="font-semibold text-zinc-800 dark:text-zinc-200">{restoreCandidate.userName}</span>&apos;s subscription seat.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isRestoringRefund}
+                  onClick={() => setRestoreCandidate(null)}
+                  className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 disabled:opacity-50"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 text-xs space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Amount</span>
+                  <span className="font-mono font-semibold text-zinc-900 dark:text-white">
+                    ${Number(restoreCandidate.amount || 0).toFixed(2)} {restoreCandidate.currency || 'USD'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Email</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate">{restoreCandidate.userEmail || '—'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-zinc-500">Transaction ID</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300 truncate">{restoreCandidate.id}</span>
+                </div>
+              </div>
+
+              {restoreError && (
+                <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+                  {restoreError}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isRestoringRefund}
+                  onClick={() => setRestoreCandidate(null)}
+                  className="flex-1 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold text-xs hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isRestoringRefund}
+                  onClick={handleConfirmRestore}
+                  className="flex-1 h-9 rounded-xl bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-60 flex items-center justify-center gap-1.5"
+                >
+                  {isRestoringRefund ? (
+                    <>
+                      <RefreshCw size={13} className="animate-spin" />
+                      <span>Undoing...</span>
+                    </>
+                  ) : (
+                    <span>Undo Refund</span>
+                  )}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* MODAL 5: CREATE / EDIT TOWN HALL BOARD */}
       <AnimatePresence>
         {showCreateBoardModal && (
@@ -5609,10 +5884,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
               <div className="flex items-center justify-between pb-3 border-b border-zinc-150 dark:border-zinc-800">
                 <div>
                   <h3 className="text-base font-bold text-zinc-950 dark:text-white">
-                    {editingBoardId ? 'Edit Town Hall Board' : 'Schedule New Town Hall Board'}
+                    {editingBoardId ? 'Edit Town Hall Session' : 'Schedule New Town Hall Session'}
                   </h3>
                   <p className="text-xs text-zinc-400">
-                    This salon board will display on the community Town Hall stage.
+                    This session will display on the community Town Hall stage.
                   </p>
                 </div>
                 <button 
@@ -5626,7 +5901,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
               <form onSubmit={handleSaveBoard} className="space-y-4 text-xs">
                 <div>
                   <label className="block text-zinc-700 dark:text-zinc-300 font-bold mb-1">
-                    Salon / Session Title *
+                    Session Title *
                   </label>
                   <input
                     type="text"
@@ -5739,15 +6014,82 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
 
                 <div>
                   <label className="block text-zinc-700 dark:text-zinc-300 font-bold mb-1">
-                    Stage Cover Image URL (Optional)
+                    Stage Cover Image (Optional)
                   </label>
                   <input
-                    type="text"
-                    value={boardImageUrl}
-                    onChange={(e) => setBoardImageUrl(e.target.value)}
-                    placeholder="Leave empty to use default high-resolution salon summit stage"
-                    className="w-full p-2.5 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:outline-none focus:border-amber-400 font-medium text-zinc-950 dark:text-white"
+                    ref={boardImageInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={(e) => handleBoardImageUpload(e.target.files?.[0])}
+                    className="hidden"
                   />
+
+                  {boardImageUrl ? (
+                    <div className="relative rounded-xl overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900">
+                      <img
+                        src={boardImageUrl}
+                        alt="Session cover preview"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-36 object-cover"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/75 via-black/40 to-transparent flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isUploadingBoardImage}
+                          onClick={() => boardImageInputRef.current?.click()}
+                          className="h-7 px-2.5 rounded-lg bg-white/95 hover:bg-white text-zinc-900 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                        >
+                          <Upload size={11} />
+                          <span>Replace</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUploadingBoardImage}
+                          onClick={() => {
+                            setBoardImageUrl('');
+                            setBoardImageUploadError(null);
+                          }}
+                          className="h-7 px-2.5 rounded-lg bg-zinc-900/85 hover:bg-rose-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-60"
+                        >
+                          <Trash2 size={11} />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isUploadingBoardImage}
+                      onClick={() => boardImageInputRef.current?.click()}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (!isUploadingBoardImage) {
+                          handleBoardImageUpload(e.dataTransfer.files?.[0]);
+                        }
+                      }}
+                      className="w-full py-5 px-4 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/60 hover:border-amber-400 hover:bg-zinc-100/80 dark:hover:bg-zinc-900 transition-colors flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer disabled:opacity-60"
+                    >
+                      {isUploadingBoardImage ? (
+                        <>
+                          <RefreshCw size={18} className="text-zinc-500 animate-spin" />
+                          <span className="font-semibold text-zinc-700 dark:text-zinc-300">Uploading cover image...</span>
+                        </>
+                      ) : (
+                        <>
+                          <ImagePlus size={18} className="text-zinc-400" />
+                          <span className="font-semibold text-zinc-800 dark:text-zinc-200">Click to upload or drag and drop</span>
+                          <span className="text-[11px] text-zinc-400">PNG, JPG, WEBP, or GIF up to 10MB</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {boardImageUploadError && (
+                    <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                      {boardImageUploadError}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 p-3 bg-zinc-50 dark:bg-zinc-900/60 rounded-xl border border-zinc-200 dark:border-zinc-800">
@@ -5766,16 +6108,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 <div className="pt-3 flex gap-2">
                   <button
                     type="button"
+                    disabled={isUploadingBoardImage}
                     onClick={() => setShowCreateBoardModal(false)}
-                    className="flex-1 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold cursor-pointer text-xs"
+                    className="flex-1 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-semibold cursor-pointer text-xs disabled:opacity-60"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 h-9 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-bold cursor-pointer text-xs shadow-xs"
+                    disabled={isUploadingBoardImage}
+                    className="flex-1 h-9 rounded-xl bg-[#EAB308] hover:bg-amber-400 text-zinc-950 font-bold cursor-pointer text-xs shadow-xs disabled:opacity-60"
                   >
-                    {editingBoardId ? 'Save Changes' : 'Publish Board'}
+                    {isUploadingBoardImage ? 'Uploading Image...' : editingBoardId ? 'Save Changes' : 'Publish Session'}
                   </button>
                 </div>
               </form>

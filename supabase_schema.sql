@@ -1274,6 +1274,88 @@ REVOKE ALL ON FUNCTION public.admin_refund_subscription(UUID, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_refund_subscription(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_refund_subscription(UUID, UUID) TO service_role;
 
+CREATE OR REPLACE FUNCTION public.admin_restore_refunded_subscription(
+    target_transaction_id UUID,
+    target_user_id UUID DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    tx_user_id UUID;
+    tx_status TEXT;
+    tx_tier TEXT;
+    tx_cycle TEXT;
+    restored_plan TEXT;
+    restored_end TIMESTAMP WITH TIME ZONE;
+    now_ts TIMESTAMP WITH TIME ZONE := timezone('utc'::text, now());
+BEGIN
+    IF auth.role() <> 'service_role' THEN
+        IF auth.uid() IS NULL THEN
+            RAISE EXCEPTION 'Unauthorized: authentication required';
+        END IF;
+
+        IF NOT public.is_caller_admin() THEN
+            RAISE EXCEPTION 'Forbidden: administrator privileges required';
+        END IF;
+    END IF;
+
+    SELECT user_id, LOWER(COALESCE(status, '')), LOWER(COALESCE(tier, 'pro')), LOWER(COALESCE(billing_cycle, 'monthly'))
+    INTO tx_user_id, tx_status, tx_tier, tx_cycle
+    FROM public.subscription_transactions
+    WHERE id = target_transaction_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Transaction not found';
+    END IF;
+
+    IF tx_status <> 'refunded' THEN
+        RAISE EXCEPTION 'Only refunded transactions can be restored';
+    END IF;
+
+    UPDATE public.subscription_transactions
+    SET status = 'completed'
+    WHERE id = target_transaction_id;
+
+    tx_user_id := COALESCE(tx_user_id, target_user_id);
+    restored_plan := CASE WHEN tx_tier IN ('free', 'starter') THEN tx_tier ELSE 'pro' END;
+    restored_end := CASE
+        WHEN tx_cycle = 'yearly' THEN now_ts + interval '1 year'
+        WHEN tx_cycle = 'trial' THEN now_ts + interval '7 days'
+        ELSE now_ts + interval '1 month'
+    END;
+
+    IF tx_user_id IS NOT NULL THEN
+        PERFORM set_config('app.allow_admin_plan_rpc', 'true', true);
+        UPDATE public.profiles
+        SET
+            plan = restored_plan,
+            subscription_tier = restored_plan,
+            subscription_status = 'active',
+            billing_cycle = tx_cycle,
+            subscription_end_date = restored_end,
+            updated_at = now_ts
+        WHERE id = tx_user_id;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'transaction_id', target_transaction_id,
+        'user_id', tx_user_id,
+        'status', 'completed',
+        'plan', restored_plan,
+        'billing_cycle', tx_cycle,
+        'subscription_end_date', restored_end
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_restore_refunded_subscription(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_restore_refunded_subscription(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_restore_refunded_subscription(UUID, UUID) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.admin_resolve_report(
     target_report_id UUID
 )

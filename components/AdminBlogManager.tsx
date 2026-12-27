@@ -452,17 +452,17 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
             <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400">Total Posts</span>
             <div className="text-lg font-black text-zinc-900 dark:text-zinc-100 tabular-nums">{stats.total}</div>
           </div>
-          <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/60 dark:border-emerald-900/40">
-            <span className="text-[10px] uppercase font-mono tracking-wider text-emerald-700 dark:text-emerald-300">Published (Public)</span>
-            <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 tabular-nums">{stats.published}</div>
+          <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/60 dark:border-zinc-800">
+            <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-500 dark:text-zinc-400">Published (Public)</span>
+            <div className="text-lg font-black text-zinc-950 dark:text-white tabular-nums">{stats.published}</div>
           </div>
-          <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40">
-            <span className="text-[10px] uppercase font-mono tracking-wider text-amber-700 dark:text-amber-300">Drafts (Hidden)</span>
+          <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/60 dark:border-zinc-800">
+            <span className="text-[10px] uppercase font-mono tracking-wider text-amber-700 dark:text-amber-400">Drafts (Hidden)</span>
             <div className="text-lg font-black text-amber-700 dark:text-amber-400 tabular-nums">{stats.drafts}</div>
           </div>
-          <div className="p-3 rounded-xl bg-purple-50/60 dark:bg-purple-950/20 border border-purple-200/60 dark:border-purple-900/40">
-            <span className="text-[10px] uppercase font-mono tracking-wider text-purple-700 dark:text-purple-300">Hero Featured</span>
-            <div className="text-lg font-black text-purple-700 dark:text-purple-400 tabular-nums">{stats.featured}</div>
+          <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/60 dark:border-zinc-800">
+            <span className="text-[10px] uppercase font-mono tracking-wider text-[#3B6288] dark:text-[#8FB0CF]">Hero Featured</span>
+            <div className="text-lg font-black text-[#3B6288] dark:text-[#8FB0CF] tabular-nums">{stats.featured}</div>
           </div>
         </div>
       </div>
@@ -577,12 +577,12 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                         {post.category}
                       </span>
                       {/* Published / Draft Pill */}
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 ${
+                      <span className={`text-[10px] font-semibold flex items-center gap-1 ${
                         isPublished 
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800' 
-                          : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800'
+                          ? 'text-[#3B6288] dark:text-[#8FB0CF]' 
+                          : 'text-amber-700 dark:text-amber-400'
                       }`}>
-                        {isPublished ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+                        {isPublished ? <CheckCircle2 size={11} /> : <Clock size={11} />}
                         {isPublished ? 'Published' : 'Draft'}
                       </span>
                     </div>
@@ -636,7 +636,7 @@ export const AdminBlogManager: React.FC<AdminBlogManagerProps> = ({
                     title={isPublished ? "Unpublish (Make Draft)" : "Publish (Make Public)"}
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer border ${
                       isPublished 
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300' 
+                        ? 'border-zinc-900 bg-zinc-950 text-white hover:bg-zinc-800 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white' 
                         : 'border-zinc-300 bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
                     }`}
                   >

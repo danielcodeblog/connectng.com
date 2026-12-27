@@ -472,7 +472,7 @@ export const AdminStaffManager: React.FC<AdminStaffManagerProps> = ({
                       </td>
 
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <span className={`text-xs font-medium ${row.isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'}`}>
+                        <span className={`text-xs font-medium ${row.isActive ? 'text-zinc-800 dark:text-zinc-200' : 'text-zinc-500 dark:text-zinc-400'}`}>
                           {row.isActive ? 'Active' : 'Suspended'}
                         </span>
                       </td>
@@ -518,7 +518,7 @@ export const AdminStaffManager: React.FC<AdminStaffManagerProps> = ({
                                   title={row.isActive ? 'Suspend staff access' : 'Restore staff access'}
                                   className="p-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer disabled:opacity-50"
                                 >
-                                  {row.isActive ? <PauseCircle size={13} /> : <PlayCircle size={13} className="text-emerald-600 dark:text-emerald-400" />}
+                                  {row.isActive ? <PauseCircle size={13} /> : <PlayCircle size={13} className="text-[#3B6288] dark:text-[#8FB0CF]" />}
                                 </button>
                                 <button
                                   type="button"
@@ -737,16 +737,11 @@ export const AdminStaffManager: React.FC<AdminStaffManagerProps> = ({
                       onClick={() => setStaffActive((v) => !v)}
                       className={`w-full h-9 px-3 rounded-lg border text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
                         staffActive
-                          ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400'
+                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950'
                           : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400'
                       }`}
                     >
                       <span>{staffActive ? 'Active' : 'Suspended'}</span>
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          staffActive ? 'bg-emerald-500' : 'bg-zinc-400'
-                        }`}
-                      />
                     </button>
                   </div>
                 </div>

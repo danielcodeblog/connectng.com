@@ -4,8 +4,7 @@
  * (Node/tsx) and client React components can import it safely.
  */
 
-export const DEFAULT_SITE_URL =
-  'https://ais-pre-2ir3lgtktfm6d4u2uorwcb-38153692429.europe-west1.run.app';
+export const DEFAULT_SITE_URL = 'https://connectupp.com';
 
 export const SITE_META = {
   name: 'Connect Up',
@@ -18,6 +17,55 @@ export const SITE_META = {
     'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&h=630&q=80',
   language: 'en-US',
 } as const;
+
+export interface SiteNavLink {
+  name: string;
+  path: string;
+  description: string;
+}
+
+export const SITE_NAV_LINKS: SiteNavLink[] = [
+  {
+    name: 'Home',
+    path: '/',
+    description: 'Founder and early-stage investor matching platform.',
+  },
+  {
+    name: 'About',
+    path: '/about',
+    description: 'Our mission to remove warm-intro bottlenecks in startup fundraising.',
+  },
+  {
+    name: 'Blog',
+    path: '/blog',
+    description: 'Founder playbooks, investor insights, and seed fundraising guides.',
+  },
+  {
+    name: 'For Founders',
+    path: '/founders',
+    description: 'Create a startup pitch and connect directly with aligned backers.',
+  },
+  {
+    name: 'For Investors',
+    path: '/investor',
+    description: 'Discover vetted early-stage startups filtered by stage and sector.',
+  },
+  {
+    name: 'Pricing',
+    path: '/#pricing',
+    description: 'Free Access, 7-day Pro Trial, and Pro Connect membership plans.',
+  },
+  {
+    name: 'Contact',
+    path: '/contact',
+    description: 'Support, founder onboarding, and ecosystem partnerships.',
+  },
+  {
+    name: 'Sign In',
+    path: '/auth',
+    description: 'Sign in or create a free founder or investor Connect Up account.',
+  },
+];
 
 export interface SitemapPageEntry {
   path: string;
@@ -62,11 +110,48 @@ export function slugifyBlogTitle(input: string): string {
 
 export function escapeXml(value: string): string {
   return String(value || '')
+    // Strip characters disallowed in XML 1.0
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
+
+export function sanitizeSitemapHttpUrl(raw?: string | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\s\u0000-\u001F<>]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeIsoDate(raw?: string | null, fallback = '2026-10-22'): string {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const safeFallback = /^\d{4}-\d{2}-\d{2}$/.test(fallback) && fallback <= todayIso ? fallback : todayIso;
+  if (!raw || typeof raw !== 'string') return safeFallback;
+  const trimmed = raw.trim();
+  let candidate: string | null = null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const parsed = new Date(`${trimmed}T00:00:00Z`);
+    if (!Number.isNaN(parsed.getTime())) {
+      candidate = trimmed;
+    }
+  } else {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      candidate = parsed.toISOString().slice(0, 10);
+    }
+  }
+  if (!candidate) return safeFallback;
+  return candidate > todayIso ? todayIso : candidate;
 }
 
 export function normalizeBaseUrl(raw?: string | null): string {
@@ -139,6 +224,24 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
       'Create a free founder or investor account to pitch startups, match with aligned backers, and start direct diligence conversations.',
   },
   {
+    path: '/founders',
+    changefreq: 'weekly',
+    priority: '0.8',
+    lastmod: '2026-12-24',
+    title: 'For Founders | Connect Up',
+    description:
+      'Showcase your startup pitch, track investor readiness, model runway, and connect directly with angel investors on Connect Up.',
+  },
+  {
+    path: '/investor',
+    changefreq: 'weekly',
+    priority: '0.8',
+    lastmod: '2026-12-24',
+    title: 'For Investors | Connect Up',
+    description:
+      'Discover early-stage startups filtered by stage, sector, and traction through mutual opt-in matching on Connect Up.',
+  },
+  {
     path: '/privacy',
     changefreq: 'yearly',
     priority: '0.4',
@@ -157,6 +260,62 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
       'Review the terms governing use of Connect Up by founders, investors, and partners.',
   },
 ];
+
+export interface RouteSeoMeta {
+  title: string;
+  description: string;
+  canonicalUrl: string;
+  ogType: 'website' | 'article';
+}
+
+export function getRouteSeoMeta(
+  pathname: string,
+  baseUrl: string = DEFAULT_SITE_URL,
+  posts: SitemapBlogEntry[] = CORE_BLOG_ENTRIES
+): RouteSeoMeta {
+  const origin = normalizeBaseUrl(baseUrl);
+  const cleanPath = (pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+
+  if (cleanPath.startsWith('/blog/')) {
+    const slug = decodeURIComponent(cleanPath.slice('/blog/'.length));
+    const matched = posts.find((p) => slugifyBlogTitle(p.slug || p.title) === slugifyBlogTitle(slug));
+    if (matched) {
+      return {
+        title: `${matched.title} | ${SITE_META.name}`,
+        description: matched.excerpt,
+        canonicalUrl: `${origin}/blog/${encodeURIComponent(matched.slug)}`,
+        ogType: 'article',
+      };
+    }
+  }
+
+  if (cleanPath === '/home' || cleanPath === '/') {
+    const rootPage = STATIC_PUBLIC_PAGES[0];
+    return {
+      title: rootPage.title,
+      description: SITE_META.description,
+      canonicalUrl: `${origin}/`,
+      ogType: 'website',
+    };
+  }
+
+  const pageMatch = STATIC_PUBLIC_PAGES.find((p) => p.path === cleanPath);
+  if (pageMatch) {
+    return {
+      title: pageMatch.title,
+      description: pageMatch.description,
+      canonicalUrl: `${origin}${pageMatch.path}`,
+      ogType: 'website',
+    };
+  }
+
+  return {
+    title: STATIC_PUBLIC_PAGES[0].title,
+    description: SITE_META.description,
+    canonicalUrl: `${origin}/`,
+    ogType: 'website',
+  };
+}
 
 export const CORE_BLOG_ENTRIES: SitemapBlogEntry[] = [
   {
@@ -296,66 +455,109 @@ export const AEO_FAQS: FaqEntry[] = [
   },
 ];
 
-export function buildPrimarySitemapXml(baseUrl: string, posts: SitemapBlogEntry[] = CORE_BLOG_ENTRIES): string {
-  const origin = normalizeBaseUrl(baseUrl);
-  const pageUrls = STATIC_PUBLIC_PAGES.map((page) => {
-    const loc = `${origin}${page.path === '/' ? '/' : page.path}`;
-    const imageBlock = page.image
-      ? `\n    <image:image>\n      <image:loc>${escapeXml(page.image.loc)}</image:loc>\n      <image:title>${escapeXml(page.image.title)}</image:title>${
-          page.image.caption
-            ? `\n      <image:caption>${escapeXml(page.image.caption)}</image:caption>`
-            : ''
-        }\n    </image:image>`
+interface NormalizedUrlItem {
+  loc: string;
+  lastmod: string;
+  changefreq: SitemapPageEntry['changefreq'];
+  priority: string;
+  imageLoc?: string;
+}
+
+function renderUrlsetXml(items: NormalizedUrlItem[]): string {
+  const seen = new Set<string>();
+  const uniqueItems: NormalizedUrlItem[] = [];
+  for (const item of items) {
+    if (!item.loc || seen.has(item.loc)) continue;
+    seen.add(item.loc);
+    uniqueItems.push(item);
+  }
+  const hasImages = uniqueItems.some((item) => Boolean(item.imageLoc));
+  const urlBlocks = uniqueItems.map((item) => {
+    const imageBlock = item.imageLoc
+      ? `\n    <image:image>\n      <image:loc>${escapeXml(item.imageLoc)}</image:loc>\n    </image:image>`
       : '';
-    return `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${escapeXml(page.lastmod)}</lastmod>\n    <changefreq>${page.changefreq}</changefreq>\n    <priority>${page.priority}</priority>${imageBlock}\n  </url>`;
+    return `  <url>\n    <loc>${escapeXml(item.loc)}</loc>\n    <lastmod>${escapeXml(item.lastmod)}</lastmod>\n    <changefreq>${item.changefreq}</changefreq>\n    <priority>${item.priority}</priority>${imageBlock}\n  </url>`;
   });
 
-  const blogUrls = posts.map((post) => {
-    const loc = `${origin}/blog/${encodeURIComponent(post.slug)}`;
-    const imageBlock = post.imageUrl
-      ? `\n    <image:image>\n      <image:loc>${escapeXml(post.imageUrl)}</image:loc>\n      <image:title>${escapeXml(post.title)}</image:title>\n    </image:image>`
-      : '';
-    return `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${escapeXml(post.datePublished || '2026-10-22')}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.8</priority>${imageBlock}\n  </url>`;
-  });
+  const nsAttrs = hasImages
+    ? `xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"`
+    : `xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${[...pageUrls, ...blogUrls].join('\n')}
+<urlset ${nsAttrs}>
+${urlBlocks.join('\n')}
 </urlset>
 `;
+}
+
+function mapStaticPagesToItems(origin: string): NormalizedUrlItem[] {
+  return STATIC_PUBLIC_PAGES.filter((page) => page.path !== '/auth').map((page) => ({
+    loc: `${origin}${page.path === '/' ? '/' : page.path}`,
+    lastmod: normalizeIsoDate(page.lastmod, '2026-12-24'),
+    changefreq: page.changefreq,
+    priority: page.priority,
+    imageLoc: sanitizeSitemapHttpUrl(page.image?.loc) || undefined,
+  }));
+}
+
+function mapBlogPostsToItems(origin: string, posts: SitemapBlogEntry[]): NormalizedUrlItem[] {
+  const effectivePosts = posts.length > 0 ? posts : CORE_BLOG_ENTRIES;
+  return effectivePosts
+    .map((post): NormalizedUrlItem | null => {
+      const cleanSlug = slugifyBlogTitle(post.slug || post.title);
+      if (!cleanSlug) return null;
+      return {
+        loc: `${origin}/blog/${encodeURIComponent(cleanSlug)}`,
+        lastmod: normalizeIsoDate(post.datePublished, '2026-10-22'),
+        changefreq: 'monthly',
+        priority: '0.8',
+        imageLoc: sanitizeSitemapHttpUrl(post.imageUrl) || undefined,
+      };
+    })
+    .filter((entry): entry is NormalizedUrlItem => Boolean(entry));
+}
+
+export function getLatestPageLastmod(): string {
+  return STATIC_PUBLIC_PAGES.filter((page) => page.path !== '/auth').reduce(
+    (max, page) => {
+      const d = normalizeIsoDate(page.lastmod, '2026-12-24');
+      return d > max ? d : max;
+    },
+    '2026-10-22'
+  );
+}
+
+export function buildPagesSitemapXml(baseUrl: string): string {
+  const origin = normalizeBaseUrl(baseUrl);
+  return renderUrlsetXml(mapStaticPagesToItems(origin));
+}
+
+export function buildPrimarySitemapXml(baseUrl: string, posts: SitemapBlogEntry[] = CORE_BLOG_ENTRIES): string {
+  const origin = normalizeBaseUrl(baseUrl);
+  return renderUrlsetXml([
+    ...mapStaticPagesToItems(origin),
+    ...mapBlogPostsToItems(origin, posts),
+  ]);
 }
 
 export function buildBlogSitemapXml(baseUrl: string, posts: SitemapBlogEntry[] = CORE_BLOG_ENTRIES): string {
   const origin = normalizeBaseUrl(baseUrl);
-  const urls = posts.map((post) => {
-    const loc = `${origin}/blog/${encodeURIComponent(post.slug)}`;
-    const imageBlock = post.imageUrl
-      ? `\n    <image:image>\n      <image:loc>${escapeXml(post.imageUrl)}</image:loc>\n      <image:title>${escapeXml(post.title)}</image:title>\n      <image:caption>${escapeXml(post.excerpt)}</image:caption>\n    </image:image>`
-      : '';
-    return `  <url>\n    <loc>${escapeXml(loc)}</loc>\n    <lastmod>${escapeXml(post.datePublished || '2026-10-22')}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.8</priority>${imageBlock}\n  </url>`;
-  });
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-${urls.join('\n')}
-</urlset>
-`;
+  return renderUrlsetXml(mapBlogPostsToItems(origin, posts));
 }
 
 export function buildSitemapIndexXml(baseUrl: string, latestBlogDate = '2026-10-22'): string {
   const origin = normalizeBaseUrl(baseUrl);
+  const pagesLastmod = getLatestPageLastmod();
+  const blogLastmod = normalizeIsoDate(latestBlogDate, '2026-10-22');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <sitemap>
-    <loc>${escapeXml(`${origin}/sitemap.xml`)}</loc>
-    <lastmod>2026-12-24</lastmod>
+    <loc>${escapeXml(`${origin}/sitemap-pages.xml`)}</loc>
+    <lastmod>${escapeXml(pagesLastmod)}</lastmod>
   </sitemap>
   <sitemap>
     <loc>${escapeXml(`${origin}/sitemap-blog.xml`)}</loc>
-    <lastmod>${escapeXml(latestBlogDate)}</lastmod>
+    <lastmod>${escapeXml(blogLastmod)}</lastmod>
   </sitemap>
 </sitemapindex>
 `;
@@ -413,7 +615,6 @@ ${aiCrawlers}
 # Sitemaps
 Sitemap: ${origin}/sitemap_index.xml
 Sitemap: ${origin}/sitemap.xml
-Sitemap: ${origin}/sitemap-blog.xml
 `;
 }
 

@@ -8,6 +8,16 @@ export interface NavItemDef {
   label: string;
 }
 
+const NAV_HREF_MAP: Record<string, string> = {
+  home: "/",
+  about: "/about",
+  why: "/#why",
+  founders: "/founders",
+  pricing: "/#pricing",
+  blog: "/blog",
+  contact: "/contact",
+};
+
 export function NavHeader({
   pages,
   currentPage,
@@ -54,6 +64,7 @@ export function NavHeader({
       {normalizedPages.map((item) => (
         <Tab 
           key={item.id} 
+          href={NAV_HREF_MAP[item.id] || `/${item.id}`}
           setPosition={setPosition} 
           isActive={activeId === item.id}
           onClick={() => onNavigate(item.id)}
@@ -70,12 +81,14 @@ export function NavHeader({
 
 const Tab = ({
   children,
+  href,
   setPosition,
   isActive,
   onClick,
   lightMode,
 }: {
   children: React.ReactNode;
+  href: string;
   setPosition: any;
   isActive: boolean;
   onClick: () => void;
@@ -95,14 +108,22 @@ const Tab = ({
           left: ref.current.offsetLeft,
         });
       }}
-      onClick={onClick}
-      className={`relative z-10 block cursor-pointer px-3 py-1.5 text-xs uppercase tracking-wider transition-colors md:px-4 md:py-2 md:text-xs font-bold ${
-        lightMode
-          ? isActive ? "text-zinc-950 font-extrabold" : "text-zinc-700 hover:text-zinc-950"
-          : isActive ? "text-[#FFBF00] font-extrabold" : "text-white hover:text-white/80"
-      }`}
+      className="relative z-10 block"
     >
-      {children}
+      <a
+        href={href}
+        onClick={(e) => {
+          e.preventDefault();
+          onClick();
+        }}
+        className={`block cursor-pointer px-3 py-1.5 text-xs uppercase tracking-wider transition-colors md:px-4 md:py-2 md:text-xs font-bold ${
+          lightMode
+            ? isActive ? "text-zinc-950 font-extrabold" : "text-zinc-700 hover:text-zinc-950"
+            : isActive ? "text-[#FFBF00] font-extrabold" : "text-white hover:text-white/80"
+        }`}
+      >
+        {children}
+      </a>
     </li>
   );
 };

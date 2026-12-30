@@ -117,7 +117,13 @@ test('Database RLS schemas and Vercel routing exclude bypasses', () => {
 
   assert.match(msgSql, /ELSIF auth\.role\(\) = 'authenticated' AND auth\.uid\(\) = OLD\.sender_id THEN[\s\S]*NEW\.content := OLD\.content;/);
 
-  assert.equal(vercelJson.rewrites[0].source, '/((?!api/).*)');
+  assert.ok(
+    vercelJson.rewrites.some(
+      (r: { source?: string; destination?: string }) =>
+        r.source === '/((?!api/).*)' && r.destination === '/index.html'
+    )
+  );
+  assert.equal(vercelJson.rewrites.some((r: { source?: string }) => r.source === '/(.*)'), false);
 
   const apiOtpLib = readRepoFile('api/_lib/authOtp.ts');
   const apiRequestCode = readRepoFile('api/auth/request-code.ts');
@@ -233,3 +239,66 @@ test('Forgot password uses 6-digit OTP codes (no URL links) with replay protecti
 
   assert.match(appCode, /\}, \[newPassword, confirmPassword\]\);/);
 });
+
+test('XML sitemaps emit valid host-matched URLs without deprecated image tags or duplicate entries', async () => {
+  const {
+    buildPrimarySitemapXml,
+    buildPagesSitemapXml,
+    buildBlogSitemapXml,
+    buildSitemapIndexXml,
+    buildRobotsTxt,
+  } = await import('../lib/seoConfig');
+
+  const origin = 'https://connectupp.com';
+  const primary = buildPrimarySitemapXml(origin);
+  const pages = buildPagesSitemapXml(origin);
+  const blog = buildBlogSitemapXml(origin);
+  const index = buildSitemapIndexXml(origin, '2026-10-22');
+  const robots = buildRobotsTxt(origin);
+
+  for (const xml of [primary, pages, blog, index]) {
+    assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+    assert.equal(/<image:(title|caption|geo_location|license)>/i.test(xml), false);
+    assert.equal(/xmlns:xhtml=/i.test(xml), false);
+    assert.equal(/ais-pre-|ais-dev-/i.test(xml), false);
+  }
+
+  assert.equal(/xmlns:image=/.test(blog), false, 'Blog sitemap with no post images must omit unused xmlns:image');
+  assert.ok(primary.includes('<loc>https://connectupp.com/</loc>'));
+  assert.equal(primary.includes('/auth</loc>'), false);
+  assert.ok(index.includes('<loc>https://connectupp.com/sitemap-pages.xml</loc>'));
+  assert.ok(index.includes('<loc>https://connectupp.com/sitemap-blog.xml</loc>'));
+  assert.ok(robots.includes('Sitemap: https://connectupp.com/sitemap_index.xml'));
+  assert.ok(robots.includes('Sitemap: https://connectupp.com/sitemap.xml'));
+});
+
+test('Homepage sitelinks JSON-LD, canonicals, and per-route SEO metadata resolve to connectupp.com', async () => {
+  const { DEFAULT_SITE_URL, SITE_NAV_LINKS, getRouteSeoMeta } = await import('../lib/seoConfig');
+  const indexHtml = readRepoFile('index.html');
+
+  assert.equal(DEFAULT_SITE_URL, 'https://connectupp.com');
+  assert.ok(SITE_NAV_LINKS.length >= 6);
+  assert.match(indexHtml, /<link rel="canonical" href="https:\/\/connectupp\.com\/" \/>/);
+  assert.match(indexHtml, /"@type":\s*"SiteNavigationElement"/);
+  assert.equal(/ais-pre-|ais-dev-/i.test(indexHtml), false);
+
+  const expectedRoutes: Array<[string, string]> = [
+    ['/', 'https://connectupp.com/'],
+    ['/home', 'https://connectupp.com/'],
+    ['/about', 'https://connectupp.com/about'],
+    ['/blog', 'https://connectupp.com/blog'],
+    ['/founders', 'https://connectupp.com/founders'],
+    ['/investor', 'https://connectupp.com/investor'],
+    ['/contact', 'https://connectupp.com/contact'],
+    ['/privacy', 'https://connectupp.com/privacy'],
+    ['/terms', 'https://connectupp.com/terms'],
+  ];
+
+  for (const [routePath, expectedCanonical] of expectedRoutes) {
+    const meta = getRouteSeoMeta(routePath, 'https://connectupp.com');
+    assert.equal(meta.canonicalUrl, expectedCanonical);
+    assert.ok(meta.title.length >= 20, `Expected non-empty title for ${routePath}`);
+    assert.ok(meta.description.length >= 40, `Expected descriptive meta description for ${routePath}`);
+  }
+});
+

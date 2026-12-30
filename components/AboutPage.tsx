@@ -586,6 +586,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       <FooterSection5
         onLegalView={onLegalView || (() => {})}
         onNavigate={handleNavigate}
+        onLoginClick={onLoginClick}
       />
     </div>
   );

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { UserRole, AppState, Startup } from './types';
 import { AdminAccessState, EMPTY_ADMIN_ACCESS, FULL_ADMIN_ACCESS } from './lib/adminPermissions';
+import { DEFAULT_SITE_URL, getRouteSeoMeta } from './lib/seoConfig';
 import { motion, AnimatePresence } from 'motion/react';
 import { SplashScreen } from './components/SplashScreen';
 import { Button } from './components/Button';
@@ -264,7 +265,13 @@ const App = () => {
   });
   const [activeStartupIdForChat, setActiveStartupIdForChat] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const [globalLegalView, setGlobalLegalView] = useState<'privacy' | 'terms' | null>(null);
+  const [globalLegalView, setGlobalLegalView] = useState<'privacy' | 'terms' | null>(() => {
+    const pathname = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    if (pathname === '/privacy' || hash === '#privacy') return 'privacy';
+    if (pathname === '/terms' || hash === '#terms') return 'terms';
+    return null;
+  });
   const [isEditingDeck, setIsEditingDeck] = useState(false);
   const [isCreatingPost, setIsCreatingPost] = useState(false);
   const [postToQuote, setPostToQuote] = useState<any>(null);
@@ -388,7 +395,7 @@ const App = () => {
 
   // Helper to resolve canonical URL path for state, view & role
   const getCanonicalPath = useCallback((state: AppState | string, view: string, userRole: UserRole) => {
-    if (state === 'LANDING') return '/home';
+    if (state === 'LANDING') return '/';
     if (state === 'ABOUT') return '/about';
     if (state === 'BLOG') return '/blog';
     if (state === 'CONTACT') return '/contact';
@@ -405,11 +412,69 @@ const App = () => {
       if (view === 'home') {
         if (userRole === UserRole.FOUNDER) return '/founders';
         if (userRole === UserRole.INVESTOR) return '/investor';
-        return '/home';
+        return '/';
       }
     }
-    return '/home';
+    return '/';
   }, []);
+
+  const handleCloseLegalView = useCallback(() => {
+    setGlobalLegalView(null);
+    const currentPath = window.location.pathname.toLowerCase();
+    if (currentPath === '/privacy' || currentPath === '/terms') {
+      try {
+        window.history.pushState({}, '', getCanonicalPath(appState, currentView, role));
+      } catch {}
+    }
+  }, [appState, currentView, role, getCanonicalPath]);
+
+  // Sync document title, meta description, canonical link, and OpenGraph/Twitter tags per route
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    // BlogPage owns metadata & Article JSON-LD when rendering /blog and /blog/:slug
+    if (appState === 'BLOG') return;
+
+    const currentPath = window.location.pathname.toLowerCase();
+    let seoPath = '/';
+    if (globalLegalView === 'privacy') {
+      seoPath = '/privacy';
+    } else if (globalLegalView === 'terms') {
+      seoPath = '/terms';
+    } else if (appState === 'ABOUT') {
+      seoPath = '/about';
+    } else if (appState === 'CONTACT' || (appState === 'MAIN_APP' && currentView === 'contact')) {
+      seoPath = '/contact';
+    } else if (appState === 'AUTH') {
+      seoPath = '/auth';
+    } else if (currentPath === '/founders' || currentPath === '/founder') {
+      seoPath = '/founders';
+    } else if (currentPath === '/investor' || currentPath === '/investors') {
+      seoPath = '/investor';
+    }
+
+    const origin =
+      window.location.hostname === 'connectupp.com' || window.location.hostname.endsWith('.connectupp.com')
+        ? window.location.origin
+        : DEFAULT_SITE_URL;
+    const meta = getRouteSeoMeta(seoPath, origin);
+
+    document.title = meta.title;
+    const setMetaContent = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.content = content;
+    };
+    setMetaContent('meta[name="description"]', meta.description);
+    setMetaContent('meta[property="og:title"]', meta.title);
+    setMetaContent('meta[property="og:description"]', meta.description);
+    setMetaContent('meta[property="og:url"]', meta.canonicalUrl);
+    setMetaContent('meta[property="og:type"]', meta.ogType);
+    setMetaContent('meta[name="twitter:title"]', meta.title);
+    setMetaContent('meta[name="twitter:description"]', meta.description);
+    setMetaContent('meta[name="twitter:url"]', meta.canonicalUrl);
+
+    const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonicalEl) canonicalEl.href = meta.canonicalUrl;
+  }, [appState, currentView, globalLegalView, role]);
 
   // Sync browser URL location state with appState, currentView, and user role
   useEffect(() => {
@@ -427,14 +492,23 @@ const App = () => {
       return;
     }
 
-    if (currentPath !== targetPath && currentPath !== targetPath + '/') {
+    // Preserve role landing paths (/founders, /investor) and /privacy, /terms while viewing
+    if (
+      (appState === 'LANDING' && (currentPath === '/founders' || currentPath === '/investor')) ||
+      (globalLegalView && (currentPath === '/privacy' || currentPath === '/terms'))
+    ) {
+      return;
+    }
+
+    const normalizedCurrent = currentPath === '' ? '/' : currentPath;
+    if (normalizedCurrent !== targetPath && normalizedCurrent !== `${targetPath === '/' ? '' : targetPath}/`) {
       try {
         window.history.pushState({ appState, currentView, role }, '', targetPath);
       } catch (e) {
         console.warn('History pushState error:', e);
       }
     }
-  }, [appState, currentView, role, getCanonicalPath, isPasswordRecoveryOpen]);
+  }, [appState, currentView, role, getCanonicalPath, isPasswordRecoveryOpen, globalLegalView]);
 
   // Listen for browser navigation events (Back/Forward & hash changes)
   useEffect(() => {
@@ -2117,7 +2191,7 @@ const App = () => {
     }
 
     try {
-      window.history.pushState({}, '', page === 'home' ? '/home' : `/home#${page}`);
+      window.history.pushState({}, '', page === 'home' ? '/' : `/#${page}`);
     } catch {
       window.location.hash = `#${page}`;
     }
@@ -2196,7 +2270,7 @@ const App = () => {
               }}
             />
             {globalLegalView && (
-              <LegalView type={globalLegalView} onBack={() => setGlobalLegalView(null)} />
+              <LegalView type={globalLegalView} onBack={handleCloseLegalView} />
             )}
           </>
         ) : appState === 'BLOG' ? (
@@ -2209,7 +2283,7 @@ const App = () => {
               onLegalView={setGlobalLegalView}
             />
             {globalLegalView && (
-              <LegalView type={globalLegalView} onBack={() => setGlobalLegalView(null)} />
+              <LegalView type={globalLegalView} onBack={handleCloseLegalView} />
             )}
           </>
         ) : appState === 'ABOUT' ? (
@@ -2223,7 +2297,7 @@ const App = () => {
               onLegalView={setGlobalLegalView}
             />
             {globalLegalView && (
-              <LegalView type={globalLegalView} onBack={() => setGlobalLegalView(null)} />
+              <LegalView type={globalLegalView} onBack={handleCloseLegalView} />
             )}
           </>
         ) : appState === 'CONTACT' ? (
@@ -2236,7 +2310,7 @@ const App = () => {
               onLegalView={setGlobalLegalView}
             />
             {globalLegalView && (
-              <LegalView type={globalLegalView} onBack={() => setGlobalLegalView(null)} />
+              <LegalView type={globalLegalView} onBack={handleCloseLegalView} />
             )}
           </>
         ) : appState === 'SPLASH' ? (
@@ -2265,7 +2339,7 @@ const App = () => {
               onBackHome={() => setAppState('LANDING')} 
             />
             {globalLegalView && (
-              <LegalView type={globalLegalView} onBack={() => setGlobalLegalView(null)} />
+              <LegalView type={globalLegalView} onBack={handleCloseLegalView} />
             )}
           </>
         ) : (

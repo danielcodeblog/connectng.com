@@ -1,5 +1,12 @@
 {
   "rewrites": [
+    { "source": "/sitemap.xml", "destination": "/api/seo?file=sitemap.xml" },
+    { "source": "/sitemap-pages.xml", "destination": "/api/seo?file=sitemap-pages.xml" },
+    { "source": "/sitemap-blog.xml", "destination": "/api/seo?file=sitemap-blog.xml" },
+    { "source": "/sitemap_index.xml", "destination": "/api/seo?file=sitemap_index.xml" },
+    { "source": "/robots.txt", "destination": "/api/seo?file=robots.txt" },
+    { "source": "/llms.txt", "destination": "/api/seo?file=llms.txt" },
+    { "source": "/llms-full.txt", "destination": "/api/seo?file=llms-full.txt" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [

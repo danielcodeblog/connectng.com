@@ -364,7 +364,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
       </main>
 
       {/* Shared Landing Footer */}
-      <FooterSection5 onNavigate={handleNavigate} onLegalView={onLegalView} />
+      <FooterSection5 onNavigate={handleNavigate} onLegalView={onLegalView} onLoginClick={onLoginClick} />
     </div>
   );
 };

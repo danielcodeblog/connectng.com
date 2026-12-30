@@ -14,7 +14,7 @@ import {
 import { LandingNavbar } from './LandingNavbar';
 import FooterSection5 from './ui/footer-section-5';
 import { StorageService } from '../services/storageService';
-import { SITE_META, slugifyBlogTitle } from '../lib/seoConfig';
+import { DEFAULT_SITE_URL, SITE_META, slugifyBlogTitle } from '../lib/seoConfig';
 
 import blogHeroFounders from '@/src/assets/images/blog_hero_founders_1794780560973.jpg';
 import blogSeedFundraising from '@/src/assets/images/blog_seed_fundraising_1794780560365.jpg';
@@ -359,9 +359,14 @@ export const BlogPage: React.FC<BlogPageProps> = ({
     const ldId = 'connectup-article-jsonld';
     document.getElementById(ldId)?.remove();
 
+    const canonicalOrigin =
+      window.location.hostname === 'connectupp.com' || window.location.hostname.endsWith('.connectupp.com')
+        ? window.location.origin
+        : DEFAULT_SITE_URL;
+
     if (selectedPost) {
       const slug = selectedPost.slug || slugifyBlogTitle(selectedPost.title);
-      const url = `${window.location.origin}/blog/${encodeURIComponent(slug)}`;
+      const url = `${canonicalOrigin}/blog/${encodeURIComponent(slug)}`;
       const title = `${selectedPost.title} | ${SITE_META.name}`;
       document.title = title;
       if (descEl) descEl.content = selectedPost.excerpt;
@@ -393,7 +398,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
         publisher: {
           '@type': 'Organization',
           name: SITE_META.name,
-          url: `${window.location.origin}/`,
+          url: `${canonicalOrigin}/`,
         },
         mainEntityOfPage: {
           '@type': 'WebPage',
@@ -402,7 +407,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
       });
       document.head.appendChild(script);
     } else {
-      const url = `${window.location.origin}/blog`;
+      const url = `${canonicalOrigin}/blog`;
       const title = `Founder & Investor Playbooks | ${SITE_META.name} Blog`;
       const desc =
         'Practical guides on seed fundraising, pitching angels, investor diligence, traction metrics, and cross-border startup networking.';
@@ -849,7 +854,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
         </AnimatePresence>
       </main>
 
-      <FooterSection5 onNavigate={handleNav} onLegalView={onLegalView} />
+      <FooterSection5 onNavigate={handleNav} onLegalView={onLegalView} onLoginClick={onLoginClick} />
     </div>
   );
 };

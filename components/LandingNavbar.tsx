@@ -107,13 +107,13 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
     onNavigate(page);
   };
 
-  const navItems: { id: NavPage; label: string; desc: string; index: string }[] = [
-    { id: 'home', label: 'Home', desc: 'Overview & micro-pitches', index: '01' },
-    { id: 'about', label: 'About', desc: 'Our mission & deal syndication', index: '02' },
-    { id: 'why', label: 'Why Us', desc: 'Precision algorithmic matching', index: '03' },
-    { id: 'pricing', label: 'Pricing', desc: 'Founder & investor membership', index: '04' },
-    { id: 'blog', label: 'Blog', desc: 'Venture insights & playbooks', index: '05' },
-    { id: 'contact', label: 'Contact', desc: 'Partnerships & ecosystem', index: '06' },
+  const navItems: { id: NavPage; href: string; label: string; desc: string; index: string }[] = [
+    { id: 'home', href: '/', label: 'Home', desc: 'Overview & micro-pitches', index: '01' },
+    { id: 'about', href: '/about', label: 'About', desc: 'Our mission & deal syndication', index: '02' },
+    { id: 'why', href: '/#why', label: 'Why Us', desc: 'Precision algorithmic matching', index: '03' },
+    { id: 'pricing', href: '/#pricing', label: 'Pricing', desc: 'Founder & investor membership', index: '04' },
+    { id: 'blog', href: '/blog', label: 'Blog', desc: 'Venture insights & playbooks', index: '05' },
+    { id: 'contact', href: '/contact', label: 'Contact', desc: 'Partnerships & ecosystem', index: '06' },
   ];
 
   return (
@@ -134,14 +134,19 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           >
             {/* Mobile Header Bar */}
             <div className="flex items-center justify-between pb-4 border-b border-white/10 dark:border-white/10 shrink-0">
-              <div 
+              <a
+                href="/"
+                aria-label="Connect Up Home"
                 className="flex items-center gap-2.5 cursor-pointer select-none group"
-                onClick={() => handlePageSelect('home')}
+                onClick={(e) => {
+                  e.preventDefault();
+                  handlePageSelect('home');
+                }}
               >
                 <div className="p-1 rounded-xl bg-white/5 border border-white/10 group-hover:border-[#FFBF00]/40 transition-colors">
                   <ConnectUpIcon className="w-7 h-7" />
                 </div>
-              </div>
+              </a>
               <AnimatedHamburger 
                 isOpen={isMobileMenuOpen} 
                 toggle={() => setIsMobileMenuOpen(false)} 
@@ -150,13 +155,17 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
             </div>
 
             {/* Navigation Links */}
-            <nav className="my-auto py-6 flex flex-col gap-2">
+            <nav aria-label="Mobile Navigation" className="my-auto py-6 flex flex-col gap-2">
               {navItems.map((item) => {
                 const isActive = currentPage === item.id;
                 return (
-                  <button
+                  <a
                     key={item.id}
-                    onClick={() => handlePageSelect(item.id)}
+                    href={item.href}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handlePageSelect(item.id);
+                    }}
                     className={`group flex items-center justify-between p-3.5 rounded-2xl transition-all duration-200 text-left w-full cursor-pointer ${
                       isActive 
                         ? isLight
@@ -190,7 +199,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
                           : 'text-zinc-500 group-hover:translate-x-1 group-hover:text-white'
                       }`} />
                     </div>
-                  </button>
+                  </a>
                 );
               })}
             </nav>
@@ -241,10 +250,14 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           }`}
         >
           {/* Brand Logo */}
-          <div 
+          <a
+            href="/"
             className="flex items-center gap-2 cursor-pointer relative z-10 select-none group py-1"
-            onClick={() => handlePageSelect('home')}
-            title="connectup - Discover & Fund High-Growth Ventures"
+            onClick={(e) => {
+              e.preventDefault();
+              handlePageSelect('home');
+            }}
+            title="Connect Up - Discover & Fund High-Growth Ventures"
           >
             <div className="flex items-center gap-2">
               <ConnectUpIcon className="w-7 h-7 transition-transform duration-200 group-hover:scale-105" />
@@ -257,22 +270,26 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
                 </span>
               </span>
             </div>
-          </div>
+          </a>
 
           {/* Desktop Navigation Links */}
-          <div className="flex items-center justify-center">
+          <nav aria-label="Primary Navigation" className="flex items-center justify-center">
             <NavHeader 
               pages={navItems.map(item => ({ id: item.id, label: item.label }))}
               currentPage={currentPage === 'founders' ? 'about' : currentPage}
               onNavigate={(page) => handlePageSelect(page as NavPage)}
               lightMode={isLight}
             />
-          </div>
+          </nav>
 
           {/* Desktop Right Actions */}
           <div className="flex items-center gap-3">
-            <button 
-              onClick={onLoginClick}
+            <a
+              href="/auth"
+              onClick={(e) => {
+                e.preventDefault();
+                onLoginClick();
+              }}
               className={`px-4 py-2 text-xs font-bold uppercase tracking-wider transition-colors rounded-full cursor-pointer ${
                 isLight
                   ? 'text-zinc-700 hover:text-zinc-950 hover:bg-zinc-100'
@@ -280,10 +297,14 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
               }`}
             >
               Sign In
-            </button>
+            </a>
 
-            <button
-              onClick={onSignUpClick || onLoginClick}
+            <a
+              href="/auth"
+              onClick={(e) => {
+                e.preventDefault();
+                (onSignUpClick || onLoginClick)();
+              }}
               className="group relative inline-flex items-center gap-2 px-5 py-2 rounded-full font-black text-xs uppercase tracking-wider text-black bg-gradient-to-r from-[#FFBF00] via-[#FFD000] to-[#E5AC00] shadow-[0_4px_20px_rgba(255,191,0,0.35)] hover:shadow-[0_6px_25px_rgba(255,191,0,0.5)] hover:scale-[1.03] active:scale-[0.97] transition-all duration-200 cursor-pointer overflow-hidden"
             >
               <span className="relative z-10 flex items-center gap-1.5">
@@ -292,7 +313,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
               </span>
               {/* Subtle hover shimmer */}
               <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700" />
-            </button>
+            </a>
           </div>
         </div>
 
@@ -308,9 +329,13 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           }`}
         >
           {/* Logo */}
-          <div 
+          <a
+            href="/"
             className="flex items-center gap-2 cursor-pointer select-none group"
-            onClick={() => handlePageSelect('home')}
+            onClick={(e) => {
+              e.preventDefault();
+              handlePageSelect('home');
+            }}
           >
             <div className="p-1 rounded-lg bg-white/5 border border-white/10">
               <ConnectUpIcon className="w-5 h-5" />
@@ -319,17 +344,21 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
               <span className={isLight ? "text-zinc-950 inline" : "text-white inline"}>connect</span>
               <span className="text-[#FFBF00]">up</span>
             </span>
-          </div>
+          </a>
 
           {/* Quick CTA + Hamburger */}
           <div className="flex items-center gap-2">
-            <button
-              onClick={onSignUpClick || onLoginClick}
+            <a
+              href="/auth"
+              onClick={(e) => {
+                e.preventDefault();
+                (onSignUpClick || onLoginClick)();
+              }}
               className="px-3.5 py-1.5 rounded-full bg-[#FFBF00] text-black font-extrabold text-[11px] uppercase tracking-wider shadow-sm active:scale-95 transition-all cursor-pointer flex items-center gap-1"
             >
               <span>Join</span>
               <ArrowRight className="w-3 h-3 stroke-[2.5]" />
-            </button>
+            </a>
             <AnimatedHamburger 
               isOpen={isMobileMenuOpen} 
               toggle={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 

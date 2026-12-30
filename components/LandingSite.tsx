@@ -90,6 +90,22 @@ export default function LandingSite({
     }, []);
 
     useEffect(() => {
+      const hashId = window.location.hash.replace(/^#/, '').toLowerCase();
+      if (hashId === 'about' || hashId === 'why' || hashId === 'founders' || hashId === 'pricing') {
+        setCurrentPage(hashId);
+        const scrollTimer = window.setTimeout(() => {
+          const element = document.getElementById(hashId);
+          if (element) {
+            const offset = 80;
+            const offsetPosition = element.getBoundingClientRect().top + window.pageYOffset - offset;
+            window.scrollTo({ top: offsetPosition, behavior: 'smooth' });
+          }
+        }, 120);
+        return () => window.clearTimeout(scrollTimer);
+      }
+    }, []);
+
+    useEffect(() => {
       return runResponsiveLandingMotion(contentRef.current);
     }, []);
   
@@ -263,7 +279,7 @@ export default function LandingSite({
       </main>
 
       {/* Footer */}
-      <FooterSection5 onNavigate={navigateTo} onLegalView={onLegalView} />
+      <FooterSection5 onNavigate={navigateTo} onLegalView={onLegalView} onLoginClick={onLoginClick} />
 
       <style dangerouslySetInnerHTML={{__html: `
         @keyframes scaleX {

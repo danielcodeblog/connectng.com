@@ -1,6 +1,7 @@
 import express from 'express';
 import http from 'http';
 import type { ViteDevServer } from 'vite';
+import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import dns from 'dns';
@@ -8,13 +9,18 @@ import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import {
   CORE_BLOG_ENTRIES,
+  DEFAULT_SITE_URL,
   buildBlogSitemapXml,
   buildLlmsFullTxt,
   buildLlmsTxt,
+  buildPagesSitemapXml,
   buildPrimarySitemapXml,
   buildRobotsTxt,
   buildSitemapIndexXml,
+  getRouteSeoMeta,
   normalizeBaseUrl,
+  normalizeIsoDate,
+  sanitizeSitemapHttpUrl,
   slugifyBlogTitle,
   type SitemapBlogEntry,
 } from './lib/seoConfig';
@@ -3393,14 +3399,21 @@ async function startServer() {
   // --- SEO & AEO Dynamic Discovery Endpoints ---
   let cachedSitemapPosts: { expiresAt: number; posts: SitemapBlogEntry[] } | null = null;
   const resolveSeoOrigin = (req: express.Request): string => {
-    if (process.env.APP_URL) return normalizeBaseUrl(process.env.APP_URL);
-    if (process.env.VITE_APP_URL) return normalizeBaseUrl(process.env.VITE_APP_URL);
-    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-    const proto = protoHeader === 'http' ? 'http' : 'https';
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const proto = forwardedProto === 'http' ? 'http' : 'https';
     const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-    if (hostHeader && /^[a-z0-9.-]+(:\d+)?$/i.test(hostHeader) && !hostHeader.startsWith('localhost')) {
+    const hostnameOnly = hostHeader.split(':')[0].toLowerCase();
+    const isLocalHost =
+      !hostnameOnly ||
+      hostnameOnly === 'localhost' ||
+      hostnameOnly === '127.0.0.1' ||
+      hostnameOnly === '0.0.0.0' ||
+      hostnameOnly === '[::1]';
+    if (!isLocalHost && /^[a-z0-9.-]+(:\d+)?$/i.test(hostHeader)) {
       return normalizeBaseUrl(`${proto}://${hostHeader}`);
     }
+    if (process.env.APP_URL) return normalizeBaseUrl(process.env.APP_URL);
+    if (process.env.VITE_APP_URL) return normalizeBaseUrl(process.env.VITE_APP_URL);
     return normalizeBaseUrl();
   };
 
@@ -3427,14 +3440,11 @@ async function startServer() {
             const slug = slugifyBlogTitle(row?.slug || title);
             if (!slug || !title) continue;
             const rawDate = row?.updated_at || row?.created_at || row?.date;
-            const parsed = rawDate ? new Date(rawDate) : null;
-            const datePublished =
-              parsed && !Number.isNaN(parsed.getTime())
-                ? parsed.toISOString().slice(0, 10)
-                : '2026-10-22';
-            const img = typeof row?.image_url === 'string' && /^https?:\/\//i.test(row.image_url)
-              ? row.image_url
-              : undefined;
+            const datePublished = normalizeIsoDate(
+              typeof rawDate === 'string' ? rawDate : rawDate ? String(rawDate) : null,
+              '2026-10-22'
+            );
+            const img = sanitizeSitemapHttpUrl(row?.image_url) || undefined;
             merged.set(slug, {
               slug,
               title,
@@ -3468,6 +3478,17 @@ async function startServer() {
       .status(200)
       .set('Content-Type', 'application/xml; charset=utf-8')
       .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
+      .send(xml);
+  });
+
+  app.get('/sitemap-pages.xml', (req, res) => {
+    const xml = buildPagesSitemapXml(resolveSeoOrigin(req));
+    res
+      .status(200)
+      .set('Content-Type', 'application/xml; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
       .send(xml);
   });
 
@@ -3478,6 +3499,7 @@ async function startServer() {
       .status(200)
       .set('Content-Type', 'application/xml; charset=utf-8')
       .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
       .send(xml);
   });
 
@@ -3492,6 +3514,7 @@ async function startServer() {
       .status(200)
       .set('Content-Type', 'application/xml; charset=utf-8')
       .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
       .send(xml);
   });
 
@@ -3501,6 +3524,7 @@ async function startServer() {
       .status(200)
       .set('Content-Type', 'text/plain; charset=utf-8')
       .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
       .send(txt);
   });
 
@@ -3511,6 +3535,7 @@ async function startServer() {
       .status(200)
       .set('Content-Type', 'text/plain; charset=utf-8')
       .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
       .send(txt);
   });
 
@@ -3521,6 +3546,7 @@ async function startServer() {
       .status(200)
       .set('Content-Type', 'text/plain; charset=utf-8')
       .set('Cache-Control', 'public, max-age=3600')
+      .set('Vary', 'Host, X-Forwarded-Host')
       .send(txt);
   });
 
@@ -3560,15 +3586,79 @@ async function startServer() {
     });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    let cachedProdHtml: string | null = null;
+    const injectRouteSeoHead = (html: string, reqPath: string, origin: string, posts: SitemapBlogEntry[]): string => {
+      const seoOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(origin)
+        ? DEFAULT_SITE_URL
+        : origin;
+      const meta = getRouteSeoMeta(reqPath, seoOrigin, posts);
+      const safeTitle = escapeHtml(meta.title);
+      const safeDesc = escapeHtml(meta.description);
+      const safeCanonical = escapeHtml(meta.canonicalUrl);
+      const safeType = escapeHtml(meta.ogType);
+
+      return html
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+        .replace(
+          /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="description" content="${safeDesc}" />`
+        )
+        .replace(
+          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+          `<link rel="canonical" href="${safeCanonical}" />`
+        )
+        .replace(
+          /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:type" content="${safeType}" />`
+        )
+        .replace(
+          /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:title" content="${safeTitle}" />`
+        )
+        .replace(
+          /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:description" content="${safeDesc}" />`
+        )
+        .replace(
+          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:url" content="${safeCanonical}" />`
+        )
+        .replace(
+          /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="twitter:url" content="${safeCanonical}" />`
+        )
+        .replace(
+          /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="twitter:title" content="${safeTitle}" />`
+        )
+        .replace(
+          /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="twitter:description" content="${safeDesc}" />`
+        );
+    };
+
     app.use(express.static(distPath, {
       maxAge: '1h',
-      index: 'index.html'
+      index: false
     }));
-    app.get('*all', (req, res) => {
+    app.get('*all', async (req, res) => {
       if (req.path.startsWith('/api/')) {
         return res.status(404).json({ error: 'Endpoint not found' });
       }
-      res.sendFile(path.join(distPath, 'index.html'));
+      try {
+        if (!cachedProdHtml) {
+          cachedProdHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8');
+        }
+        const posts = req.path.toLowerCase().startsWith('/blog/') ? await getSitemapBlogPosts() : CORE_BLOG_ENTRIES;
+        const html = injectRouteSeoHead(cachedProdHtml, req.path, resolveSeoOrigin(req), posts);
+        return res
+          .status(200)
+          .set('Content-Type', 'text/html; charset=utf-8')
+          .set('Vary', 'Host, X-Forwarded-Host')
+          .send(html);
+      } catch {
+        return res.sendFile(path.join(distPath, 'index.html'));
+      }
     });
   }
 

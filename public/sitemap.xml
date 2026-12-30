@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://connectupp.com/</loc>
-    <lastmod>2026-12-24</lastmod>
+    <lastmod>2026-12-30</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
     <image:image>
+      <image:loc>https://connectupp.com/icon-512.png</image:loc>
+    </image:image>
+    <image:image>
       <image:loc>https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&amp;fit=crop&amp;w=1200&amp;h=630&amp;q=80</image:loc>
-      <image:title>Connect Up Founder &amp; Investor Ecosystem</image:title>
-      <image:caption>Founders and early-stage investors collaborating on Connect Up.</image:caption>
     </image:image>
   </url>
   <url>
@@ -38,10 +39,16 @@
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://connectupp.com/auth</loc>
+    <loc>https://connectupp.com/founders</loc>
     <lastmod>2026-12-24</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://connectupp.com/investor</loc>
+    <lastmod>2026-12-24</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://connectupp.com/privacy</loc>
@@ -56,25 +63,25 @@
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://connectupp.com//blog/how-first-time-founders-close-seed-rounds-without-warm-intros</loc>
+    <loc>https://connectupp.com/blog/how-first-time-founders-close-seed-rounds-without-warm-intros</loc>
     <lastmod>2026-10-22</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://connectupp.com//blog/what-active-angel-investors-look-for-in-a-3-minute-product-pitch</loc>
+    <loc>https://connectupp.com/blog/what-active-angel-investors-look-for-in-a-3-minute-product-pitch</loc>
     <lastmod>2026-10-14</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://connectupp.com//blog/from-first-swipe-to-signed-term-sheet-building-trust-between-founders-and-backers</loc>
+    <loc>https://connectupp.com/blog/from-first-swipe-to-signed-term-sheet-building-trust-between-founders-and-backers</loc>
     <lastmod>2026-09-29</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://connectupp.com//blog/why-clarity-in-storytelling-beats-overstuffed-30-slide-pitch-decks</loc>
+    <loc>https://connectupp.com/blog/why-clarity-in-storytelling-beats-overstuffed-30-slide-pitch-decks</loc>
     <lastmod>2026-09-18</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
@@ -86,7 +93,7 @@
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://connectupp.com//blog/connecting-local-founders-with-global-investors-beyond-traditional-tech-hubs</loc>
+    <loc>https://connectupp.com/blog/connecting-local-founders-with-global-investors-beyond-traditional-tech-hubs</loc>
     <lastmod>2026-08-26</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>

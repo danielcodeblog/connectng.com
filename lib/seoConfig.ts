@@ -15,6 +15,8 @@ export const SITE_META = {
   contactEmail: 'support@connectupp.com',
   ogImage:
     'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&h=630&q=80',
+  faviconSvg: '/favicon.svg',
+  faviconPng: '/icon-512.png',
   language: 'en-US',
 } as const;
 
@@ -79,6 +81,9 @@ export interface SitemapPageEntry {
     title: string;
     caption?: string;
   };
+  images?: Array<{
+    loc: string;
+  }>;
 }
 
 export interface SitemapBlogEntry {
@@ -168,7 +173,7 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
     path: '/',
     changefreq: 'daily',
     priority: '1.0',
-    lastmod: '2026-12-24',
+    lastmod: '2026-12-30',
     title: 'Connect Up | Founder & Investor Matching Platform',
     description:
       'Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up.',
@@ -177,6 +182,10 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
       title: 'Connect Up Founder & Investor Ecosystem',
       caption: 'Founders and early-stage investors collaborating on Connect Up.',
     },
+    images: [
+      { loc: '/icon-512.png' },
+      { loc: SITE_META.ogImage },
+    ],
   },
   {
     path: '/home',
@@ -460,7 +469,7 @@ interface NormalizedUrlItem {
   lastmod: string;
   changefreq: SitemapPageEntry['changefreq'];
   priority: string;
-  imageLoc?: string;
+  imageLocs?: string[];
 }
 
 function renderUrlsetXml(items: NormalizedUrlItem[]): string {
@@ -471,11 +480,14 @@ function renderUrlsetXml(items: NormalizedUrlItem[]): string {
     seen.add(item.loc);
     uniqueItems.push(item);
   }
-  const hasImages = uniqueItems.some((item) => Boolean(item.imageLoc));
+  const hasImages = uniqueItems.some((item) => Boolean(item.imageLocs && item.imageLocs.length > 0));
   const urlBlocks = uniqueItems.map((item) => {
-    const imageBlock = item.imageLoc
-      ? `\n    <image:image>\n      <image:loc>${escapeXml(item.imageLoc)}</image:loc>\n    </image:image>`
-      : '';
+    const imageBlock =
+      item.imageLocs && item.imageLocs.length > 0
+        ? item.imageLocs
+            .map((loc) => `\n    <image:image>\n      <image:loc>${escapeXml(loc)}</image:loc>\n    </image:image>`)
+            .join('')
+        : '';
     return `  <url>\n    <loc>${escapeXml(item.loc)}</loc>\n    <lastmod>${escapeXml(item.lastmod)}</lastmod>\n    <changefreq>${item.changefreq}</changefreq>\n    <priority>${item.priority}</priority>${imageBlock}\n  </url>`;
   });
 
@@ -484,6 +496,7 @@ function renderUrlsetXml(items: NormalizedUrlItem[]): string {
     : `xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>
 <urlset ${nsAttrs}>
 ${urlBlocks.join('\n')}
 </urlset>
@@ -491,13 +504,24 @@ ${urlBlocks.join('\n')}
 }
 
 function mapStaticPagesToItems(origin: string): NormalizedUrlItem[] {
-  return STATIC_PUBLIC_PAGES.filter((page) => page.path !== '/auth').map((page) => ({
-    loc: `${origin}${page.path === '/' ? '/' : page.path}`,
-    lastmod: normalizeIsoDate(page.lastmod, '2026-12-24'),
-    changefreq: page.changefreq,
-    priority: page.priority,
-    imageLoc: sanitizeSitemapHttpUrl(page.image?.loc) || undefined,
-  }));
+  return STATIC_PUBLIC_PAGES.filter((page) => page.path !== '/auth').map((page) => {
+    const rawImageLocs =
+      page.images && page.images.length > 0
+        ? page.images.map((img) => img.loc)
+        : page.image?.loc
+          ? [page.image.loc]
+          : [];
+    const imageLocs = rawImageLocs
+      .map((raw) => sanitizeSitemapHttpUrl(raw.startsWith('/') ? `${origin}${raw}` : raw))
+      .filter((u): u is string => Boolean(u));
+    return {
+      loc: `${origin}${page.path === '/' ? '/' : page.path}`,
+      lastmod: normalizeIsoDate(page.lastmod, '2026-12-24'),
+      changefreq: page.changefreq,
+      priority: page.priority,
+      imageLocs: imageLocs.length > 0 ? imageLocs : undefined,
+    };
+  });
 }
 
 function mapBlogPostsToItems(origin: string, posts: SitemapBlogEntry[]): NormalizedUrlItem[] {
@@ -506,12 +530,13 @@ function mapBlogPostsToItems(origin: string, posts: SitemapBlogEntry[]): Normali
     .map((post): NormalizedUrlItem | null => {
       const cleanSlug = slugifyBlogTitle(post.slug || post.title);
       if (!cleanSlug) return null;
+      const cleanImg = sanitizeSitemapHttpUrl(post.imageUrl);
       return {
         loc: `${origin}/blog/${encodeURIComponent(cleanSlug)}`,
         lastmod: normalizeIsoDate(post.datePublished, '2026-10-22'),
         changefreq: 'monthly',
         priority: '0.8',
-        imageLoc: sanitizeSitemapHttpUrl(post.imageUrl) || undefined,
+        imageLocs: cleanImg ? [cleanImg] : undefined,
       };
     })
     .filter((entry): entry is NormalizedUrlItem => Boolean(entry));
@@ -550,6 +575,7 @@ export function buildSitemapIndexXml(baseUrl: string, latestBlogDate = '2026-10-
   const pagesLastmod = getLatestPageLastmod();
   const blogLastmod = normalizeIsoDate(latestBlogDate, '2026-10-22');
   return `<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>
 <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <sitemap>
     <loc>${escapeXml(`${origin}/sitemap-pages.xml`)}</loc>
@@ -583,10 +609,21 @@ export function buildRobotsTxt(baseUrl: string): string {
     'Allow: /about',
     'Allow: /blog',
     'Allow: /blog/',
+    'Allow: /founders',
+    'Allow: /investor',
     'Allow: /contact',
     'Allow: /privacy',
     'Allow: /terms',
     'Allow: /auth',
+    'Allow: /favicon.ico',
+    'Allow: /favicon.svg',
+    'Allow: /favicon-48x48.png',
+    'Allow: /favicon-96x96.png',
+    'Allow: /icon-192.png',
+    'Allow: /icon-512.png',
+    'Allow: /apple-touch-icon.png',
+    'Allow: /site.webmanifest',
+    'Allow: /sitemap.xsl',
     'Allow: /llms.txt',
     'Allow: /llms-full.txt',
   ].join('\n');

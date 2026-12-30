@@ -265,6 +265,8 @@ test('XML sitemaps emit valid host-matched URLs without deprecated image tags or
 
   assert.equal(/xmlns:image=/.test(blog), false, 'Blog sitemap with no post images must omit unused xmlns:image');
   assert.ok(primary.includes('<loc>https://connectupp.com/</loc>'));
+  assert.ok(primary.includes('<image:loc>https://connectupp.com/icon-512.png</image:loc>'));
+  assert.ok(primary.includes('<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>'));
   assert.equal(primary.includes('/auth</loc>'), false);
   assert.ok(index.includes('<loc>https://connectupp.com/sitemap-pages.xml</loc>'));
   assert.ok(index.includes('<loc>https://connectupp.com/sitemap-blog.xml</loc>'));
@@ -272,15 +274,38 @@ test('XML sitemaps emit valid host-matched URLs without deprecated image tags or
   assert.ok(robots.includes('Sitemap: https://connectupp.com/sitemap.xml'));
 });
 
-test('Homepage sitelinks JSON-LD, canonicals, and per-route SEO metadata resolve to connectupp.com', async () => {
+test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO metadata resolve to connectupp.com', async () => {
   const { DEFAULT_SITE_URL, SITE_NAV_LINKS, getRouteSeoMeta } = await import('../lib/seoConfig');
   const indexHtml = readRepoFile('index.html');
+  const publicSitemap = readRepoFile('public/sitemap.xml');
 
   assert.equal(DEFAULT_SITE_URL, 'https://connectupp.com');
   assert.ok(SITE_NAV_LINKS.length >= 6);
   assert.match(indexHtml, /<link rel="canonical" href="https:\/\/connectupp\.com\/" \/>/);
+  assert.match(indexHtml, /<link rel="icon" href="\/favicon\.ico" sizes="48x48" \/>/);
+  assert.match(indexHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg" \/>/);
+  assert.match(indexHtml, /<link rel="icon" type="image\/png" sizes="96x96" href="\/favicon-96x96\.png" \/>/);
+  assert.equal(/rel="icon"[^>]*href="data:/i.test(indexHtml), false);
+  assert.match(indexHtml, /"url":\s*"https:\/\/connectupp\.com\/icon-512\.png"/);
   assert.match(indexHtml, /"@type":\s*"SiteNavigationElement"/);
   assert.equal(/ais-pre-|ais-dev-/i.test(indexHtml), false);
+  assert.ok(publicSitemap.includes('<image:loc>https://connectupp.com/icon-512.png</image:loc>'));
+  assert.ok(publicSitemap.includes('href="/sitemap.xsl"'));
+  assert.equal(publicSitemap.includes('//blog/'), false);
+
+  for (const asset of [
+    'public/favicon.svg',
+    'public/favicon.ico',
+    'public/favicon-48x48.png',
+    'public/favicon-96x96.png',
+    'public/icon-192.png',
+    'public/icon-512.png',
+    'public/apple-touch-icon.png',
+    'public/site.webmanifest',
+    'public/sitemap.xsl',
+  ]) {
+    assert.ok(fs.existsSync(path.join(ROOT, asset)), `Missing favicon/sitemap asset ${asset}`);
+  }
 
   const expectedRoutes: Array<[string, string]> = [
     ['/', 'https://connectupp.com/'],

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none">
+  <title>Connect Up</title>
+  <defs>
+    <radialGradient id="culogo-bg" cx="50%" cy="25%" r="85%">
+      <stop offset="0%" stop-color="#1A1A20" />
+      <stop offset="100%" stop-color="#09090B" />
+    </radialGradient>
+    <radialGradient id="culogo-left-node" cx="32%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#E4E4E7" />
+      <stop offset="100%" stop-color="#A1A1AA" />
+    </radialGradient>
+    <radialGradient id="culogo-right-node" cx="32%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FEF08A" />
+      <stop offset="55%" stop-color="#EAB308" />
+      <stop offset="100%" stop-color="#854D0E" />
+    </radialGradient>
+    <linearGradient id="culogo-connector" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E4E4E7" />
+      <stop offset="25%" stop-color="#FFFFFF" />
+      <stop offset="70%" stop-color="#FDE047" />
+      <stop offset="100%" stop-color="#EAB308" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="192" height="192" rx="44" fill="url(#culogo-bg)" stroke="#27272A" stroke-width="4" />
+  <path d="M 60 136 Q 100 64 140 64" fill="none" stroke="url(#culogo-connector)" stroke-width="18" stroke-linecap="round" />
+  <circle cx="60" cy="136" r="32" fill="url(#culogo-left-node)" />
+  <circle cx="140" cy="64" r="32" fill="url(#culogo-right-node)" />
+</svg>

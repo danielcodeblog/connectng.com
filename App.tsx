@@ -446,6 +446,8 @@ const App = () => {
       seoPath = '/contact';
     } else if (appState === 'AUTH') {
       seoPath = '/auth';
+    } else if (currentPath === '/faq') {
+      seoPath = '/faq';
     } else if (currentPath === '/founders' || currentPath === '/founder') {
       seoPath = '/founders';
     } else if (currentPath === '/investor' || currentPath === '/investors') {
@@ -464,13 +466,16 @@ const App = () => {
       if (el) el.content = content;
     };
     setMetaContent('meta[name="description"]', meta.description);
+    setMetaContent('meta[name="robots"]', meta.robots);
     setMetaContent('meta[property="og:title"]', meta.title);
     setMetaContent('meta[property="og:description"]', meta.description);
     setMetaContent('meta[property="og:url"]', meta.canonicalUrl);
     setMetaContent('meta[property="og:type"]', meta.ogType);
+    setMetaContent('meta[property="og:image"]', meta.imageUrl);
     setMetaContent('meta[name="twitter:title"]', meta.title);
     setMetaContent('meta[name="twitter:description"]', meta.description);
     setMetaContent('meta[name="twitter:url"]', meta.canonicalUrl);
+    setMetaContent('meta[name="twitter:image"]', meta.imageUrl);
 
     const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.href = meta.canonicalUrl;
@@ -492,9 +497,9 @@ const App = () => {
       return;
     }
 
-    // Preserve role landing paths (/founders, /investor) and /privacy, /terms while viewing
+    // Preserve role/FAQ landing paths (/founders, /investor, /faq) and /privacy, /terms while viewing
     if (
-      (appState === 'LANDING' && (currentPath === '/founders' || currentPath === '/investor')) ||
+      (appState === 'LANDING' && (currentPath === '/founders' || currentPath === '/investor' || currentPath === '/faq')) ||
       (globalLegalView && (currentPath === '/privacy' || currentPath === '/terms'))
     ) {
       return;
@@ -602,6 +607,18 @@ const App = () => {
 
       if (pathname === '/blog' || pathname.startsWith('/blog/') || hash === '#blog') {
         setAppState('BLOG');
+        return;
+      }
+
+      if (pathname === '/faq' || hash === '#faq') {
+        setAppState('LANDING');
+        setTimeout(() => {
+          const el = document.getElementById('faq');
+          if (el) {
+            const offsetPosition = el.getBoundingClientRect().top + window.pageYOffset - 80;
+            window.scrollTo({ top: offsetPosition, behavior: 'smooth' });
+          }
+        }, 120);
         return;
       }
 
@@ -2158,7 +2175,7 @@ const App = () => {
   ]);
 
 
-  const handleNavigateFromStandalone = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'blog' | 'contact') => {
+  const handleNavigateFromStandalone = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
     if (page === 'about') {
       try {
         window.history.pushState({}, '', '/about');
@@ -2191,7 +2208,7 @@ const App = () => {
     }
 
     try {
-      window.history.pushState({}, '', page === 'home' ? '/' : `/#${page}`);
+      window.history.pushState({}, '', page === 'home' ? '/' : page === 'faq' ? '/faq' : `/#${page}`);
     } catch {
       window.location.hash = `#${page}`;
     }

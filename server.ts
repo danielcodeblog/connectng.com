@@ -17,7 +17,7 @@ import {
   buildPrimarySitemapXml,
   buildRobotsTxt,
   buildSitemapIndexXml,
-  getRouteSeoMeta,
+  injectSeoHtml,
   normalizeBaseUrl,
   normalizeIsoDate,
   sanitizeSitemapHttpUrl,
@@ -3587,55 +3587,6 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     let cachedProdHtml: string | null = null;
-    const injectRouteSeoHead = (html: string, reqPath: string, origin: string, posts: SitemapBlogEntry[]): string => {
-      const seoOrigin = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(origin)
-        ? DEFAULT_SITE_URL
-        : origin;
-      const meta = getRouteSeoMeta(reqPath, seoOrigin, posts);
-      const safeTitle = escapeHtml(meta.title);
-      const safeDesc = escapeHtml(meta.description);
-      const safeCanonical = escapeHtml(meta.canonicalUrl);
-      const safeType = escapeHtml(meta.ogType);
-
-      return html
-        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
-        .replace(
-          /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-          `<meta name="description" content="${safeDesc}" />`
-        )
-        .replace(
-          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
-          `<link rel="canonical" href="${safeCanonical}" />`
-        )
-        .replace(
-          /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:type" content="${safeType}" />`
-        )
-        .replace(
-          /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:title" content="${safeTitle}" />`
-        )
-        .replace(
-          /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:description" content="${safeDesc}" />`
-        )
-        .replace(
-          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
-          `<meta property="og:url" content="${safeCanonical}" />`
-        )
-        .replace(
-          /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i,
-          `<meta name="twitter:url" content="${safeCanonical}" />`
-        )
-        .replace(
-          /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
-          `<meta name="twitter:title" content="${safeTitle}" />`
-        )
-        .replace(
-          /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
-          `<meta name="twitter:description" content="${safeDesc}" />`
-        );
-    };
 
     app.use(express.static(distPath, {
       maxAge: '1h',
@@ -3649,8 +3600,12 @@ async function startServer() {
         if (!cachedProdHtml) {
           cachedProdHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8');
         }
-        const posts = req.path.toLowerCase().startsWith('/blog/') ? await getSitemapBlogPosts() : CORE_BLOG_ENTRIES;
-        const html = injectRouteSeoHead(cachedProdHtml, req.path, resolveSeoOrigin(req), posts);
+        const lowerPath = req.path.toLowerCase();
+        const posts =
+          lowerPath === '/blog' || lowerPath.startsWith('/blog/')
+            ? await getSitemapBlogPosts()
+            : CORE_BLOG_ENTRIES;
+        const html = injectSeoHtml(cachedProdHtml, req.path, resolveSeoOrigin(req), posts);
         return res
           .status(200)
           .set('Content-Type', 'text/html; charset=utf-8')

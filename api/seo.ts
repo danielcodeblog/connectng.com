@@ -8,6 +8,7 @@ import {
   buildRobotsTxt,
   buildSitemapIndexXml,
   CORE_BLOG_ENTRIES,
+  injectSeoHtml,
   normalizeBaseUrl,
   normalizeIsoDate,
   sanitizeSitemapHttpUrl,
@@ -84,14 +85,45 @@ async function getBlogPosts(): Promise<SitemapBlogEntry[]> {
   return Array.from(merged.values());
 }
 
+let cachedBaseHtml: string | null = null;
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  const origin = resolveOrigin(req);
+  const rawRoute = Array.isArray(req.query?.route) ? req.query.route[0] : req.query?.route;
+  if (typeof rawRoute === 'string' && rawRoute.trim()) {
+    const cleanRoute = rawRoute.startsWith('/') ? rawRoute : `/${rawRoute}`;
+    try {
+      if (!cachedBaseHtml) {
+        const htmlResp = await fetch(`${origin}/index.html`, {
+          headers: { 'User-Agent': 'ConnectUp-SEO-Renderer' },
+        });
+        if (htmlResp.ok) {
+          cachedBaseHtml = await htmlResp.text();
+        }
+      }
+      if (cachedBaseHtml) {
+        const lowerRoute = cleanRoute.toLowerCase();
+        const posts =
+          lowerRoute === '/blog' || lowerRoute.startsWith('/blog/')
+            ? await getBlogPosts()
+            : CORE_BLOG_ENTRIES;
+        const rendered = injectSeoHtml(cachedBaseHtml, cleanRoute, origin, posts);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600');
+        res.setHeader('Vary', 'Host, X-Forwarded-Host');
+        return res.status(200).send(rendered);
+      }
+    } catch {
+      // Fall through cleanly if base HTML fetch fails
+    }
+  }
+
   const rawFile = Array.isArray(req.query?.file) ? req.query.file[0] : req.query?.file;
   const file = String(rawFile || 'sitemap.xml').toLowerCase();
-  const origin = resolveOrigin(req);
 
   res.setHeader('Cache-Control', 'public, max-age=3600');
   res.setHeader('Vary', 'Host, X-Forwarded-Host');

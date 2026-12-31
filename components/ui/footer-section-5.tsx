@@ -23,7 +23,7 @@ const footerLinks = [
       { name: "Home", href: "/" },
       { name: "For Founders", href: "/founders" },
       { name: "For Investors", href: "/investor" },
-      { name: "Why Us", href: "/#why" },
+      { name: "FAQ", href: "/faq" },
       { name: "Pricing", href: "/#pricing" },
     ],
   },
@@ -49,7 +49,7 @@ const footerLinks = [
 ];
 
 interface FooterSection5Props {
-  onNavigate?: (page: 'home' | 'about' | 'why' | 'blog' | 'founders' | 'pricing' | 'contact') => void;
+  onNavigate?: (page: 'home' | 'about' | 'why' | 'blog' | 'founders' | 'pricing' | 'faq' | 'contact') => void;
   onLegalView?: (view: 'privacy' | 'terms') => void;
   onLoginClick?: () => void;
 }
@@ -68,6 +68,8 @@ export default function FooterSection5({ onNavigate, onLegalView, onLoginClick }
       onNavigate?.('why');
     } else if (href === "/#pricing") {
       onNavigate?.('pricing');
+    } else if (href === "/faq") {
+      onNavigate?.('faq');
     } else if (href === "/blog") {
       onNavigate?.('blog');
     } else if (href === "/contact") {

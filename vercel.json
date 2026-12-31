@@ -7,6 +7,16 @@
     { "source": "/robots.txt", "destination": "/api/seo?file=robots.txt" },
     { "source": "/llms.txt", "destination": "/api/seo?file=llms.txt" },
     { "source": "/llms-full.txt", "destination": "/api/seo?file=llms-full.txt" },
+    { "source": "/about", "destination": "/api/seo?route=/about" },
+    { "source": "/faq", "destination": "/api/seo?route=/faq" },
+    { "source": "/blog", "destination": "/api/seo?route=/blog" },
+    { "source": "/blog/:slug", "destination": "/api/seo?route=/blog/:slug" },
+    { "source": "/founders", "destination": "/api/seo?route=/founders" },
+    { "source": "/investor", "destination": "/api/seo?route=/investor" },
+    { "source": "/contact", "destination": "/api/seo?route=/contact" },
+    { "source": "/privacy", "destination": "/api/seo?route=/privacy" },
+    { "source": "/terms", "destination": "/api/seo?route=/terms" },
+    { "source": "/auth", "destination": "/api/seo?route=/auth" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "headers": [

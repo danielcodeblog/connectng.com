@@ -16,6 +16,8 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <title>Connect Up | Founder & Investor Matching Platform</title>
+    <meta name="application-name" content="Connect Up" />
+    <meta name="apple-mobile-web-app-title" content="Connect Up" />
     <meta name="description" content="Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers." />
     <meta name="keywords" content="startup ecosystem, investor database, founder networking, raise capital, venture capital, pitch deck, startup funding, connect investors, connect founders, seed round, angel investors, pitch simulator" />
     <meta name="author" content="Connect Up" />
@@ -31,17 +33,20 @@
     <meta property="og:description" content="Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers." />
     <meta property="og:url" content="https://connectupp.com/" />
     <meta property="og:site_name" content="Connect Up" />
-    <meta property="og:image" content="https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&h=630&q=80" />
+    <meta property="og:image" content="https://connectupp.com/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Founders and investors collaborating on Connect Up" />
+    <meta property="og:image:alt" content="Connect Up — Where Founders & Early-Stage Investors Match" />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@connectupp" />
     <meta name="twitter:url" content="https://connectupp.com/" />
     <meta name="twitter:title" content="Connect Up | Founder & Investor Matching Platform" />
     <meta name="twitter:description" content="Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers." />
-    <meta name="twitter:image" content="https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&h=630&q=80" />
+    <meta name="twitter:image" content="https://connectupp.com/og-image.png" />
+    <meta name="twitter:image:alt" content="Connect Up — Where Founders & Early-Stage Investors Match" />
 
     <!-- Structured Data (JSON-LD Graph for SEO, Sitelinks & AEO) -->
     <script type="application/ld+json">
@@ -80,7 +85,7 @@
             "@id": "https://connectupp.com/#website",
             "url": "https://connectupp.com/",
             "name": "Connect Up",
-            "alternateName": "ConnectUp",
+            "alternateName": ["ConnectUp", "connectupp.com"],
             "inLanguage": "en-US",
             "publisher": {
               "@id": "https://connectupp.com/#organization"
@@ -103,7 +108,7 @@
             "about": {
               "@id": "https://connectupp.com/#organization"
             },
-            "primaryImageOfPage": "https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&h=630&q=80",
+            "primaryImageOfPage": "https://connectupp.com/og-image.png",
             "inLanguage": "en-US"
           },
           {
@@ -114,37 +119,37 @@
               {
                 "@type": "SiteNavigationElement",
                 "position": 1,
-                "name": "About Connect Up",
-                "description": "Our mission to replace warm-intro gatekeeping with transparent founder and investor matching.",
-                "url": "https://connectupp.com/about"
-              },
-              {
-                "@type": "SiteNavigationElement",
-                "position": 2,
-                "name": "Founder & Investor Blog",
-                "description": "Practical playbooks on seed fundraising, pitching angels, and startup traction.",
-                "url": "https://connectupp.com/blog"
-              },
-              {
-                "@type": "SiteNavigationElement",
-                "position": 3,
                 "name": "For Founders",
-                "description": "Create a structured startup pitch and connect directly with active investors.",
+                "description": "Create a structured startup pitch and connect directly with active angel investors and funds.",
                 "url": "https://connectupp.com/founders"
               },
               {
                 "@type": "SiteNavigationElement",
-                "position": 4,
+                "position": 2,
                 "name": "For Investors",
                 "description": "Discover vetted early-stage startups filtered by stage, sector, and check size.",
                 "url": "https://connectupp.com/investor"
               },
               {
                 "@type": "SiteNavigationElement",
+                "position": 3,
+                "name": "About Connect Up",
+                "description": "Our mission to replace warm-intro gatekeeping with transparent founder and investor matching.",
+                "url": "https://connectupp.com/about"
+              },
+              {
+                "@type": "SiteNavigationElement",
+                "position": 4,
+                "name": "FAQ",
+                "description": "Answers on startup onboarding, investor matching, fundraising stages, and pricing.",
+                "url": "https://connectupp.com/faq"
+              },
+              {
+                "@type": "SiteNavigationElement",
                 "position": 5,
-                "name": "Pricing",
-                "description": "Free Access, 7-day Pro Trial, and Pro Connect membership plans.",
-                "url": "https://connectupp.com/#pricing"
+                "name": "Blog & Playbooks",
+                "description": "Practical playbooks on seed fundraising, pitching angels, and startup traction.",
+                "url": "https://connectupp.com/blog"
               },
               {
                 "@type": "SiteNavigationElement",
@@ -152,13 +157,6 @@
                 "name": "Contact",
                 "description": "Reach Connect Up support, founder onboarding, and partnerships.",
                 "url": "https://connectupp.com/contact"
-              },
-              {
-                "@type": "SiteNavigationElement",
-                "position": 7,
-                "name": "Sign In",
-                "description": "Sign in or create a free founder or investor account on Connect Up.",
-                "url": "https://connectupp.com/auth"
               }
             ]
           },
@@ -326,7 +324,7 @@
     <link rel="stylesheet" href="/index.css">
 </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!--ssr-root-start--><div style="min-height:100vh;background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><header style="max-width:960px;margin:0 auto;padding:24px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #18181b;"><a href="/" style="display:inline-flex;align-items:center;gap:10px;color:#ffffff;font-weight:800;font-size:20px;text-decoration:none;"><img src="/favicon.svg" alt="Connect Up" width="28" height="28" style="border-radius:6px;" /><span>Connect Up</span></a><nav aria-label="Primary Navigation" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;"><a href="/founders" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">For Founders</a><a href="/investor" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">For Investors</a><a href="/about" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">About</a><a href="/faq" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">FAQ</a><a href="/blog" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">Blog</a><a href="/contact" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">Contact</a></nav></header><main style="max-width:960px;margin:0 auto;padding:48px 20px;"><h1 style="font-size:36px;line-height:1.15;font-weight:800;margin:0 0 16px;color:#ffffff;">Fundraise without the friction.</h1><p style="font-size:18px;line-height:1.6;color:#d4d4d8;margin:0 0 24px;">Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers.</p><div style="display:flex;flex-wrap:wrap;gap:12px;"><a href="/auth" style="display:inline-block;padding:12px 22px;background:#facc15;color:#09090b;font-weight:700;border-radius:9999px;text-decoration:none;">Get Started</a><a href="/founders" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Founders</a><a href="/investor" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Investors</a></div></main><footer style="max-width:960px;margin:0 auto;padding:24px 20px;border-top:1px solid #18181b;font-size:13px;color:#a1a1aa;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;"><span>&copy; 2026 Connect Up &middot; connectupp.com</span><span><a href="/about" style="color:#a1a1aa;text-decoration:none;">About</a> &middot; <a href="/faq" style="color:#a1a1aa;text-decoration:none;">FAQ</a> &middot; <a href="/blog" style="color:#a1a1aa;text-decoration:none;">Blog</a> &middot; <a href="/contact" style="color:#a1a1aa;text-decoration:none;">Contact</a> &middot; <a href="/privacy" style="color:#a1a1aa;text-decoration:none;">Privacy</a> &middot; <a href="/terms" style="color:#a1a1aa;text-decoration:none;">Terms</a></span></footer></div><!--ssr-root-end--></div>
   <script type="module" src="/index.tsx"></script>
 </body>
 </html>

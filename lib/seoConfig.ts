@@ -13,8 +13,7 @@ export const SITE_META = {
   description:
     'Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers.',
   contactEmail: 'support@connectupp.com',
-  ogImage:
-    'https://images.unsplash.com/photo-1557804506-669a67965ba0?auto=format&fit=crop&w=1200&h=630&q=80',
+  ogImage: 'https://connectupp.com/og-image.png',
   faviconSvg: '/favicon.svg',
   faviconPng: '/icon-512.png',
   language: 'en-US',
@@ -28,21 +27,6 @@ export interface SiteNavLink {
 
 export const SITE_NAV_LINKS: SiteNavLink[] = [
   {
-    name: 'Home',
-    path: '/',
-    description: 'Founder and early-stage investor matching platform.',
-  },
-  {
-    name: 'About',
-    path: '/about',
-    description: 'Our mission to remove warm-intro bottlenecks in startup fundraising.',
-  },
-  {
-    name: 'Blog',
-    path: '/blog',
-    description: 'Founder playbooks, investor insights, and seed fundraising guides.',
-  },
-  {
     name: 'For Founders',
     path: '/founders',
     description: 'Create a startup pitch and connect directly with aligned backers.',
@@ -53,19 +37,24 @@ export const SITE_NAV_LINKS: SiteNavLink[] = [
     description: 'Discover vetted early-stage startups filtered by stage and sector.',
   },
   {
-    name: 'Pricing',
-    path: '/#pricing',
-    description: 'Free Access, 7-day Pro Trial, and Pro Connect membership plans.',
+    name: 'About',
+    path: '/about',
+    description: 'Our mission to remove warm-intro bottlenecks in startup fundraising.',
+  },
+  {
+    name: 'FAQ',
+    path: '/faq',
+    description: 'Answers about startup onboarding, investor matching, and pricing.',
+  },
+  {
+    name: 'Blog',
+    path: '/blog',
+    description: 'Founder playbooks, investor insights, and seed fundraising guides.',
   },
   {
     name: 'Contact',
     path: '/contact',
     description: 'Support, founder onboarding, and ecosystem partnerships.',
-  },
-  {
-    name: 'Sign In',
-    path: '/auth',
-    description: 'Sign in or create a free founder or investor Connect Up account.',
   },
 ];
 
@@ -188,22 +177,22 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
     ],
   },
   {
-    path: '/home',
+    path: '/founders',
     changefreq: 'weekly',
     priority: '0.9',
-    lastmod: '2026-12-24',
-    title: 'Ecosystem Overview | Connect Up',
+    lastmod: '2026-12-30',
+    title: 'For Founders | Connect Up',
     description:
-      'Explore how Connect Up connects early-stage founders and active investors through structured matching, pitch tools, and direct messaging.',
+      'Showcase your startup pitch, track investor readiness, model runway, and connect directly with angel investors on Connect Up.',
   },
   {
-    path: '/blog',
+    path: '/investor',
     changefreq: 'weekly',
     priority: '0.9',
-    lastmod: '2026-10-22',
-    title: 'Founder & Investor Playbooks | Connect Up Blog',
+    lastmod: '2026-12-30',
+    title: 'For Investors | Connect Up',
     description:
-      'Practical guides on seed fundraising, pitching angels, investor diligence, traction metrics, and cross-border startup networking.',
+      'Discover early-stage startups filtered by stage, sector, and traction through mutual opt-in matching on Connect Up.',
   },
   {
     path: '/about',
@@ -215,6 +204,24 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
       'Learn why Connect Up was built to remove warm-intro bottlenecks and create direct, transparent capital matching worldwide.',
   },
   {
+    path: '/faq',
+    changefreq: 'weekly',
+    priority: '0.8',
+    lastmod: '2026-12-31',
+    title: 'Frequently Asked Questions | Connect Up',
+    description:
+      'Find answers on startup onboarding, investor matching, fundraising stages, pricing, and diligence on Connect Up.',
+  },
+  {
+    path: '/blog',
+    changefreq: 'weekly',
+    priority: '0.8',
+    lastmod: '2026-10-22',
+    title: 'Founder & Investor Playbooks | Connect Up Blog',
+    description:
+      'Practical guides on seed fundraising, pitching angels, investor diligence, traction metrics, and cross-border startup networking.',
+  },
+  {
     path: '/contact',
     changefreq: 'monthly',
     priority: '0.7',
@@ -222,33 +229,6 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
     title: 'Contact Connect Up | Support & Partnerships',
     description:
       'Reach the Connect Up team at support@connectupp.com for founder support, investor inquiries, and ecosystem partnerships.',
-  },
-  {
-    path: '/auth',
-    changefreq: 'monthly',
-    priority: '0.6',
-    lastmod: '2026-12-24',
-    title: 'Sign In or Join Connect Up',
-    description:
-      'Create a free founder or investor account to pitch startups, match with aligned backers, and start direct diligence conversations.',
-  },
-  {
-    path: '/founders',
-    changefreq: 'weekly',
-    priority: '0.8',
-    lastmod: '2026-12-24',
-    title: 'For Founders | Connect Up',
-    description:
-      'Showcase your startup pitch, track investor readiness, model runway, and connect directly with angel investors on Connect Up.',
-  },
-  {
-    path: '/investor',
-    changefreq: 'weekly',
-    priority: '0.8',
-    lastmod: '2026-12-24',
-    title: 'For Investors | Connect Up',
-    description:
-      'Discover early-stage startups filtered by stage, sector, and traction through mutual opt-in matching on Connect Up.',
   },
   {
     path: '/privacy',
@@ -275,7 +255,14 @@ export interface RouteSeoMeta {
   description: string;
   canonicalUrl: string;
   ogType: 'website' | 'article';
+  robots: string;
+  imageUrl: string;
+  matchedPost?: SitemapBlogEntry;
+  cleanPath: string;
 }
+
+const DEFAULT_INDEX_ROBOTS =
+  'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 
 export function getRouteSeoMeta(
   pathname: string,
@@ -284,6 +271,7 @@ export function getRouteSeoMeta(
 ): RouteSeoMeta {
   const origin = normalizeBaseUrl(baseUrl);
   const cleanPath = (pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  const defaultImage = `${origin}/og-image.png`;
 
   if (cleanPath.startsWith('/blog/')) {
     const slug = decodeURIComponent(cleanPath.slice('/blog/'.length));
@@ -294,6 +282,10 @@ export function getRouteSeoMeta(
         description: matched.excerpt,
         canonicalUrl: `${origin}/blog/${encodeURIComponent(matched.slug)}`,
         ogType: 'article',
+        robots: DEFAULT_INDEX_ROBOTS,
+        imageUrl: sanitizeSitemapHttpUrl(matched.imageUrl) || defaultImage,
+        matchedPost: matched,
+        cleanPath: `/blog/${encodeURIComponent(matched.slug)}`,
       };
     }
   }
@@ -305,6 +297,33 @@ export function getRouteSeoMeta(
       description: SITE_META.description,
       canonicalUrl: `${origin}/`,
       ogType: 'website',
+      robots: DEFAULT_INDEX_ROBOTS,
+      imageUrl: defaultImage,
+      cleanPath: '/',
+    };
+  }
+
+  if (
+    cleanPath === '/auth' ||
+    cleanPath.startsWith('/admin') ||
+    cleanPath === '/chat' ||
+    cleanPath === '/messages' ||
+    cleanPath === '/settings' ||
+    cleanPath === '/bookmarks' ||
+    cleanPath === '/profile' ||
+    cleanPath === '/community'
+  ) {
+    const authMatch = STATIC_PUBLIC_PAGES.find((p) => p.path === cleanPath);
+    return {
+      title: authMatch ? authMatch.title : 'Sign In | Connect Up',
+      description: authMatch
+        ? authMatch.description
+        : 'Sign in to access your Connect Up founder or investor workspace.',
+      canonicalUrl: `${origin}${cleanPath === '/auth' ? '/auth' : '/'}`,
+      ogType: 'website',
+      robots: 'noindex, follow',
+      imageUrl: defaultImage,
+      cleanPath,
     };
   }
 
@@ -315,6 +334,9 @@ export function getRouteSeoMeta(
       description: pageMatch.description,
       canonicalUrl: `${origin}${pageMatch.path}`,
       ogType: 'website',
+      robots: DEFAULT_INDEX_ROBOTS,
+      imageUrl: defaultImage,
+      cleanPath: pageMatch.path,
     };
   }
 
@@ -323,7 +345,273 @@ export function getRouteSeoMeta(
     description: SITE_META.description,
     canonicalUrl: `${origin}/`,
     ogType: 'website',
+    robots: DEFAULT_INDEX_ROBOTS,
+    imageUrl: defaultImage,
+    cleanPath: '/',
   };
+}
+
+function escapeHtmlAttr(value: string): string {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildRouteJsonLd(meta: RouteSeoMeta, origin: string): string | null {
+  if (meta.cleanPath === '/') return null;
+
+  const breadcrumbs: Array<{ name: string; item: string }> = [
+    { name: 'Connect Up', item: `${origin}/` },
+  ];
+
+  if (meta.matchedPost) {
+    breadcrumbs.push({ name: 'Blog', item: `${origin}/blog` });
+    breadcrumbs.push({ name: meta.matchedPost.title, item: meta.canonicalUrl });
+  } else {
+    const label = meta.title.split(' | ')[0] || meta.cleanPath;
+    breadcrumbs.push({ name: label, item: meta.canonicalUrl });
+  }
+
+  const graph: Array<Record<string, unknown>> = [
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: breadcrumbs.map((crumb, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        name: crumb.name,
+        item: crumb.item,
+      })),
+    },
+  ];
+
+  if (meta.matchedPost) {
+    graph.push({
+      '@type': 'Article',
+      headline: meta.matchedPost.title,
+      description: meta.matchedPost.excerpt,
+      articleSection: meta.matchedPost.category,
+      datePublished: meta.matchedPost.datePublished,
+      dateModified: meta.matchedPost.datePublished,
+      image: meta.imageUrl,
+      author: {
+        '@type': 'Person',
+        name: meta.matchedPost.author,
+        jobTitle: meta.matchedPost.authorRole,
+      },
+      publisher: {
+        '@type': 'Organization',
+        name: SITE_META.name,
+        url: `${origin}/`,
+        logo: {
+          '@type': 'ImageObject',
+          url: `${origin}/icon-512.png`,
+        },
+      },
+      mainEntityOfPage: {
+        '@type': 'WebPage',
+        '@id': meta.canonicalUrl,
+      },
+    });
+  }
+
+  if (meta.cleanPath === '/faq') {
+    graph.push({
+      '@type': 'FAQPage',
+      mainEntity: AEO_FAQS.map((faq) => ({
+        '@type': 'Question',
+        name: faq.question,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: faq.answer,
+        },
+      })),
+    });
+  }
+
+  return JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': graph,
+  }).replace(/</g, '\\u003c');
+}
+
+function buildPreRenderedFallbackHtml(
+  meta: RouteSeoMeta,
+  origin: string,
+  posts: SitemapBlogEntry[]
+): string {
+  const safeH1 = escapeHtmlAttr(
+    meta.matchedPost
+      ? meta.matchedPost.title
+      : meta.cleanPath === '/'
+        ? 'Fundraise without the friction.'
+        : meta.title.split(' | ')[0]
+  );
+  const safeDesc = escapeHtmlAttr(meta.description);
+  const navHtml = SITE_NAV_LINKS.map(
+    (link) =>
+      `<a href="${escapeHtmlAttr(link.path)}" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">${escapeHtmlAttr(link.name)}</a>`
+  ).join(' &middot; ');
+
+  const extraSection = meta.matchedPost
+    ? `<article style="margin-top:24px;color:#d4d4d8;line-height:1.7;">
+        <p style="color:#facc15;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;">${escapeHtmlAttr(meta.matchedPost.category)} &middot; ${escapeHtmlAttr(meta.matchedPost.readTime)}</p>
+        <p>${escapeHtmlAttr(meta.matchedPost.excerpt)}</p>
+        <p style="color:#a1a1aa;font-size:14px;">By ${escapeHtmlAttr(meta.matchedPost.author)} (${escapeHtmlAttr(meta.matchedPost.authorRole)})</p>
+        ${
+          meta.matchedPost.takeaways.length > 0
+            ? `<ul style="margin-top:16px;padding-left:20px;">${meta.matchedPost.takeaways
+                .map((t) => `<li style="margin-bottom:8px;">${escapeHtmlAttr(t)}</li>`)
+                .join('')}</ul>`
+            : ''
+        }
+      </article>`
+    : meta.cleanPath === '/faq'
+      ? `<section aria-label="Frequently Asked Questions" style="margin-top:28px;display:grid;gap:14px;">
+          ${AEO_FAQS.map(
+            (faq) =>
+              `<div style="border:1px solid #27272a;border-radius:12px;padding:18px;background:#111114;"><h2 style="margin:0 0 8px;font-size:17px;color:#ffffff;">${escapeHtmlAttr(faq.question)}</h2><p style="margin:0;color:#a1a1aa;font-size:14px;line-height:1.6;">${escapeHtmlAttr(faq.answer)}</p></div>`
+          ).join('')}
+        </section>`
+      : meta.cleanPath === '/blog'
+      ? `<section aria-label="Featured Playbooks" style="margin-top:28px;">
+          <h2 style="font-size:18px;color:#ffffff;margin-bottom:12px;">Latest Founder &amp; Investor Guides</h2>
+          <ul style="list-style:none;padding:0;margin:0;display:grid;gap:14px;">
+            ${posts
+              .slice(0, 6)
+              .map(
+                (p) =>
+                  `<li style="border:1px solid #27272a;border-radius:12px;padding:16px;background:#111114;"><a href="/blog/${encodeURIComponent(p.slug)}" style="color:#facc15;font-weight:600;text-decoration:none;">${escapeHtmlAttr(p.title)}</a><p style="margin:6px 0 0;color:#a1a1aa;font-size:14px;">${escapeHtmlAttr(p.excerpt)}</p></li>`
+              )
+              .join('')}
+          </ul>
+        </section>`
+      : `<section aria-label="Platform Overview" style="margin-top:28px;display:grid;gap:14px;">
+          <div style="border:1px solid #27272a;border-radius:12px;padding:18px;background:#111114;">
+            <h2 style="margin:0 0 6px;font-size:17px;color:#ffffff;">For Early-Stage Founders</h2>
+            <p style="margin:0;color:#a1a1aa;font-size:14px;">Showcase structured pitches with video intros, track readiness milestones, model runway and dilution, and connect directly with verified backers.</p>
+          </div>
+          <div style="border:1px solid #27272a;border-radius:12px;padding:18px;background:#111114;">
+            <h2 style="margin:0 0 6px;font-size:17px;color:#ffffff;">For Angel Investors &amp; Funds</h2>
+            <p style="margin:0;color:#a1a1aa;font-size:14px;">Discover vetted pre-seed and seed startups filtered by stage, sector, and check size through mutual opt-in matching.</p>
+          </div>
+        </section>`;
+
+  return `<div style="min-height:100vh;background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <header style="max-width:960px;margin:0 auto;padding:24px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #18181b;">
+    <a href="/" style="display:inline-flex;align-items:center;gap:10px;color:#ffffff;font-weight:800;font-size:20px;text-decoration:none;">
+      <img src="/favicon.svg" alt="Connect Up" width="28" height="28" style="border-radius:6px;" />
+      <span>Connect Up</span>
+    </a>
+    <nav aria-label="Primary Navigation" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">${navHtml}</nav>
+  </header>
+  <main style="max-width:960px;margin:0 auto;padding:48px 20px;">
+    <h1 style="font-size:36px;line-height:1.15;font-weight:800;margin:0 0 16px;color:#ffffff;">${safeH1}</h1>
+    <p style="font-size:18px;line-height:1.6;color:#d4d4d8;margin:0 0 24px;">${safeDesc}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;">
+      <a href="/auth" style="display:inline-block;padding:12px 22px;background:#facc15;color:#09090b;font-weight:700;border-radius:9999px;text-decoration:none;">Get Started</a>
+      <a href="/founders" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Founders</a>
+      <a href="/investor" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Investors</a>
+    </div>
+    ${extraSection}
+  </main>
+  <footer style="max-width:960px;margin:0 auto;padding:24px 20px;border-top:1px solid #18181b;font-size:13px;color:#a1a1aa;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;">
+    <span>&copy; 2026 Connect Up &middot; <a href="${escapeHtmlAttr(`${origin}/`)}" style="color:#facc15;text-decoration:none;">connectupp.com</a></span>
+    <span><a href="/about" style="color:#a1a1aa;text-decoration:none;">About</a> &middot; <a href="/blog" style="color:#a1a1aa;text-decoration:none;">Blog</a> &middot; <a href="/contact" style="color:#a1a1aa;text-decoration:none;">Contact</a> &middot; <a href="/privacy" style="color:#a1a1aa;text-decoration:none;">Privacy</a> &middot; <a href="/terms" style="color:#a1a1aa;text-decoration:none;">Terms</a></span>
+  </footer>
+</div>`;
+}
+
+export function injectSeoHtml(
+  html: string,
+  reqPath: string,
+  baseUrl: string = DEFAULT_SITE_URL,
+  posts: SitemapBlogEntry[] = CORE_BLOG_ENTRIES
+): string {
+  const origin = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(baseUrl)
+    ? DEFAULT_SITE_URL
+    : normalizeBaseUrl(baseUrl);
+  const meta = getRouteSeoMeta(reqPath, origin, posts);
+  const safeTitle = escapeHtmlAttr(meta.title);
+  const safeDesc = escapeHtmlAttr(meta.description);
+  const safeCanonical = escapeHtmlAttr(meta.canonicalUrl);
+  const safeType = escapeHtmlAttr(meta.ogType);
+  const safeRobots = escapeHtmlAttr(meta.robots);
+  const safeImage = escapeHtmlAttr(meta.imageUrl);
+
+  let updated = html
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+    .replace(
+      /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="robots" content="${safeRobots}" />`
+    )
+    .replace(
+      /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+      `<link rel="canonical" href="${safeCanonical}" />`
+    )
+    .replace(
+      /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:type" content="${safeType}" />`
+    )
+    .replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:title" content="${safeTitle}" />`
+    )
+    .replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:url" content="${safeCanonical}" />`
+    )
+    .replace(
+      /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+      `<meta property="og:image" content="${safeImage}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:url" content="${safeCanonical}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:title" content="${safeTitle}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:description" content="${safeDesc}" />`
+    )
+    .replace(
+      /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+      `<meta name="twitter:image" content="${safeImage}" />`
+    );
+
+  const routeJsonLd = buildRouteJsonLd(meta, origin);
+  if (routeJsonLd) {
+    const routeScript = `<script id="route-jsonld" type="application/ld+json">${routeJsonLd}</script>`;
+    updated = updated.replace('</head>', `  ${routeScript}\n  </head>`);
+  }
+
+  const ssrHtml = buildPreRenderedFallbackHtml(meta, origin, posts);
+  if (updated.includes('<!--ssr-root-start-->')) {
+    updated = updated.replace(
+      /<!--ssr-root-start-->[\s\S]*?<!--ssr-root-end-->/,
+      `<!--ssr-root-start-->${ssrHtml}<!--ssr-root-end-->`
+    );
+  } else {
+    updated = updated.replace(
+      /<div id="root"><\/div>/i,
+      `<div id="root"><!--ssr-root-start-->${ssrHtml}<!--ssr-root-end--></div>`
+    );
+  }
+
+  return updated;
 }
 
 export const CORE_BLOG_ENTRIES: SitemapBlogEntry[] = [
@@ -605,12 +893,12 @@ export function buildRobotsTxt(baseUrl: string): string {
 
   const publicAllows = [
     'Allow: /',
-    'Allow: /home',
-    'Allow: /about',
-    'Allow: /blog',
-    'Allow: /blog/',
     'Allow: /founders',
     'Allow: /investor',
+    'Allow: /about',
+    'Allow: /faq',
+    'Allow: /blog',
+    'Allow: /blog/',
     'Allow: /contact',
     'Allow: /privacy',
     'Allow: /terms',
@@ -622,6 +910,7 @@ export function buildRobotsTxt(baseUrl: string): string {
     'Allow: /icon-192.png',
     'Allow: /icon-512.png',
     'Allow: /apple-touch-icon.png',
+    'Allow: /og-image.png',
     'Allow: /site.webmanifest',
     'Allow: /sitemap.xsl',
     'Allow: /llms.txt',

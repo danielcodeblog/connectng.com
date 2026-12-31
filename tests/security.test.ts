@@ -265,6 +265,8 @@ test('XML sitemaps emit valid host-matched URLs without deprecated image tags or
 
   assert.equal(/xmlns:image=/.test(blog), false, 'Blog sitemap with no post images must omit unused xmlns:image');
   assert.ok(primary.includes('<loc>https://connectupp.com/</loc>'));
+  assert.ok(primary.includes('<loc>https://connectupp.com/faq</loc>'));
+  assert.equal(primary.includes('/home</loc>'), false);
   assert.ok(primary.includes('<image:loc>https://connectupp.com/icon-512.png</image:loc>'));
   assert.ok(primary.includes('<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>'));
   assert.equal(primary.includes('/auth</loc>'), false);
@@ -286,10 +288,16 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
   assert.match(indexHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg" \/>/);
   assert.match(indexHtml, /<link rel="icon" type="image\/png" sizes="96x96" href="\/favicon-96x96\.png" \/>/);
   assert.equal(/rel="icon"[^>]*href="data:/i.test(indexHtml), false);
+  assert.match(indexHtml, /<meta name="application-name" content="Connect Up" \/>/);
+  assert.match(indexHtml, /<meta property="og:image" content="https:\/\/connectupp\.com\/og-image\.png" \/>/);
   assert.match(indexHtml, /"url":\s*"https:\/\/connectupp\.com\/icon-512\.png"/);
   assert.match(indexHtml, /"@type":\s*"SiteNavigationElement"/);
+  assert.match(indexHtml, /<!--ssr-root-start-->[\s\S]*<h1[\s\S]*<!--ssr-root-end-->/);
   assert.equal(/ais-pre-|ais-dev-/i.test(indexHtml), false);
+  assert.ok(publicSitemap.includes('<loc>https://connectupp.com/faq</loc>'));
+  assert.equal(publicSitemap.includes('https://connectupp.com/home</loc>'), false);
   assert.ok(publicSitemap.includes('<image:loc>https://connectupp.com/icon-512.png</image:loc>'));
+  assert.ok(publicSitemap.includes('<image:loc>https://connectupp.com/og-image.png</image:loc>'));
   assert.ok(publicSitemap.includes('href="/sitemap.xsl"'));
   assert.equal(publicSitemap.includes('//blog/'), false);
 
@@ -301,16 +309,32 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
     'public/icon-192.png',
     'public/icon-512.png',
     'public/apple-touch-icon.png',
+    'public/og-image.png',
     'public/site.webmanifest',
     'public/sitemap.xsl',
   ]) {
     assert.ok(fs.existsSync(path.join(ROOT, asset)), `Missing favicon/sitemap asset ${asset}`);
   }
 
+  const { injectSeoHtml } = await import('../lib/seoConfig');
+  const injectedAbout = injectSeoHtml(indexHtml, '/about', 'https://connectupp.com');
+  assert.match(injectedAbout, /<title>About Connect Up \| Our Mission &amp; Protocol<\/title>/);
+  assert.match(injectedAbout, /<link rel="canonical" href="https:\/\/connectupp\.com\/about" \/>/);
+  assert.match(injectedAbout, /"@type":"BreadcrumbList"/);
+  const injectedFaq = injectSeoHtml(indexHtml, '/faq', 'https://connectupp.com');
+  assert.match(injectedFaq, /<link rel="canonical" href="https:\/\/connectupp\.com\/faq" \/>/);
+  assert.match(injectedFaq, /"@type":"FAQPage"/);
+  const injectedAuth = injectSeoHtml(indexHtml, '/auth', 'https://connectupp.com');
+  assert.match(injectedAuth, /<meta name="robots" content="noindex, follow" \/>/);
+
+  const heroComponent = readRepoFile('components/ui/component.tsx');
+  assert.match(heroComponent, /<h1 className=/);
+
   const expectedRoutes: Array<[string, string]> = [
     ['/', 'https://connectupp.com/'],
     ['/home', 'https://connectupp.com/'],
     ['/about', 'https://connectupp.com/about'],
+    ['/faq', 'https://connectupp.com/faq'],
     ['/blog', 'https://connectupp.com/blog'],
     ['/founders', 'https://connectupp.com/founders'],
     ['/investor', 'https://connectupp.com/investor'],

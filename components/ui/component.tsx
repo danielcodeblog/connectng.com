@@ -48,7 +48,7 @@ export function ParallaxComponent() {
 
     // Laptop / Desktop: rich layered depth + damped scrub for mousewheel & trackpad
     mm.add('(min-width: 1024px) and (prefers-reduced-motion: no-preference)', () => {
-      const headline = triggerElement.querySelector('[data-parallax-layer="3"] h2');
+      const headline = triggerElement.querySelector('[data-parallax-layer="3"] h1');
       if (headline) {
         gsap.fromTo(
           headline,
@@ -69,7 +69,7 @@ export function ParallaxComponent() {
 
     // Tablet: balanced mid-depth + light damping for smooth touch & keyboard scrolling
     mm.add('(min-width: 768px) and (max-width: 1023px) and (prefers-reduced-motion: no-preference)', () => {
-      const headline = triggerElement.querySelector('[data-parallax-layer="3"] h2');
+      const headline = triggerElement.querySelector('[data-parallax-layer="3"] h1');
       if (headline) {
         gsap.fromTo(
           headline,
@@ -130,14 +130,14 @@ export function ParallaxComponent() {
             />
             
             <div data-parallax-layer="3" className="absolute top-[40%] sm:top-[42%] left-1/2 -translate-x-1/2 -translate-y-1/2 z-40 flex flex-col items-center justify-center w-full px-4 text-center will-change-transform">
-              <h2 className="text-white text-[3.25rem] leading-[0.9] sm:text-7xl md:text-[8rem] lg:text-[10rem] font-black tracking-tighter drop-shadow-[0_20px_50px_rgba(0,0,0,0.9)] opacity-100 text-center">
+              <h1 className="text-white text-[3.25rem] leading-[0.9] sm:text-7xl md:text-[8rem] lg:text-[10rem] font-black tracking-tighter drop-shadow-[0_20px_50px_rgba(0,0,0,0.9)] opacity-100 text-center">
                 Fundraise. <br/>
                 <TypewriterSequence 
                   segments={[{ text: "without the", className: "font-display font-light text-[#FFBF00]" }]} 
                   speed={60} 
                   delay={300} 
                 /> <br/>friction.
-              </h2>
+              </h1>
             </div>
             
             <img 

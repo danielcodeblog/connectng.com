@@ -90,11 +90,15 @@ export default function LandingSite({
     }, []);
 
     useEffect(() => {
+      const pathId = window.location.pathname.toLowerCase().replace(/\/+$/, '');
       const hashId = window.location.hash.replace(/^#/, '').toLowerCase();
-      if (hashId === 'about' || hashId === 'why' || hashId === 'founders' || hashId === 'pricing') {
-        setCurrentPage(hashId);
+      const targetId = pathId === '/faq' ? 'faq' : hashId;
+      if (targetId === 'about' || targetId === 'why' || targetId === 'founders' || targetId === 'pricing' || targetId === 'faq') {
+        if (targetId !== 'faq') {
+          setCurrentPage(targetId);
+        }
         const scrollTimer = window.setTimeout(() => {
-          const element = document.getElementById(hashId);
+          const element = document.getElementById(targetId);
           if (element) {
             const offset = 80;
             const offsetPosition = element.getBoundingClientRect().top + window.pageYOffset - offset;
@@ -164,7 +168,7 @@ export default function LandingSite({
       };
     }, [isMobileMenuOpen]);
 
-    const navigateTo = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'blog' | 'contact') => {
+    const navigateTo = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
       if (page === 'blog') {
         setIsMobileMenuOpen(false);
         if (onNavigateToBlog) {
@@ -192,8 +196,17 @@ export default function LandingSite({
         return;
       }
 
-      setCurrentPage(page);
+      if (page !== 'faq') {
+        setCurrentPage(page);
+      }
       setIsMobileMenuOpen(false);
+      if (page === 'faq') {
+        try {
+          window.history.pushState({}, '', '/faq');
+        } catch {
+          window.location.hash = '#faq';
+        }
+      }
       const element = document.getElementById(page);
       if (element) {
         if (page === 'home') {

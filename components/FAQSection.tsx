@@ -5,18 +5,18 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 const faqs = [
   {
     id: 1,
-    question: 'What makes ConnectUp different from other matching solutions?',
-    answer: 'ConnectUp stands out by integrating cutting-edge matching algorithms with verified founder & investor data, ensuring every connection meets stage, thesis, and sector demands. Our expertise spans global tech hubs, delivering tailored solutions that enhance capital speed and relationship quality.'
+    question: 'What makes ConnectUp different from traditional fundraising?',
+    answer: 'ConnectUp replaces months of cold outreach and warm-intro gatekeeping with verified founder profiles, stage and sector alignment, and mutual opt-in matching so conversations start with genuine investor interest.'
   },
   {
     id: 2,
-    question: 'Does ConnectUp offer custom design solutions for unique architectural needs?',
-    answer: 'Yes, ConnectUp provides tailored venture matching solutions to meet specific structural, geographic, and stage requirements, ensuring both aesthetic and functional excellence.'
+    question: 'Do founders need warm introductions to raise on ConnectUp?',
+    answer: 'No. Early-stage founders anywhere in the world can showcase their pitch, traction metrics, and fundraising goals directly to active angel investors and venture funds.'
   },
   {
     id: 3,
-    question: 'How does ConnectUp ensure sustainability in its projects?',
-    answer: 'We prioritize data security, vetted diligence packages, and long-term founder alignment, minimizing friction and maximizing sustainable capital placement across all venture verticals.'
+    question: 'How does ConnectUp protect founder pitches and investor diligence?',
+    answer: 'We prioritize verified profiles, controlled mutual matching, and encrypted in-app messaging with document sharing so founders and investors build trust before opening full diligence rooms.'
   },
   {
     id: 4,
@@ -90,7 +90,7 @@ export const FAQSection = () => {
 
           <div className="flex flex-col items-start sm:items-end gap-5 sm:gap-6">
             <p className="text-zinc-600 text-sm sm:text-base max-w-xs sm:max-w-sm sm:text-right font-normal leading-relaxed">
-              Find answers to common questions about our platform engineering services, project process, and technical expertise.
+              Find clear answers on founder onboarding, investor discovery, round readiness, and getting started on ConnectUp.
             </p>
 
             {/* Navigation Controls */}

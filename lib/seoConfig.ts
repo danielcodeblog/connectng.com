@@ -37,11 +37,6 @@ export const SITE_NAV_LINKS: SiteNavLink[] = [
     description: 'Discover vetted early-stage startups filtered by stage and sector.',
   },
   {
-    name: 'About',
-    path: '/about',
-    description: 'Our mission to remove warm-intro bottlenecks in startup fundraising.',
-  },
-  {
     name: 'FAQ',
     path: '/faq',
     description: 'Answers about startup onboarding, investor matching, and pricing.',
@@ -193,15 +188,6 @@ export const STATIC_PUBLIC_PAGES: SitemapPageEntry[] = [
     title: 'For Investors | Connect Up',
     description:
       'Discover early-stage startups filtered by stage, sector, and traction through mutual opt-in matching on Connect Up.',
-  },
-  {
-    path: '/about',
-    changefreq: 'monthly',
-    priority: '0.8',
-    lastmod: '2026-12-24',
-    title: 'About Connect Up | Our Mission & Protocol',
-    description:
-      'Learn why Connect Up was built to remove warm-intro bottlenecks and create direct, transparent capital matching worldwide.',
   },
   {
     path: '/faq',
@@ -519,7 +505,7 @@ function buildPreRenderedFallbackHtml(
   </main>
   <footer style="max-width:960px;margin:0 auto;padding:24px 20px;border-top:1px solid #18181b;font-size:13px;color:#a1a1aa;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;">
     <span>&copy; 2026 Connect Up &middot; <a href="${escapeHtmlAttr(`${origin}/`)}" style="color:#facc15;text-decoration:none;">connectupp.com</a></span>
-    <span><a href="/about" style="color:#a1a1aa;text-decoration:none;">About</a> &middot; <a href="/blog" style="color:#a1a1aa;text-decoration:none;">Blog</a> &middot; <a href="/contact" style="color:#a1a1aa;text-decoration:none;">Contact</a> &middot; <a href="/privacy" style="color:#a1a1aa;text-decoration:none;">Privacy</a> &middot; <a href="/terms" style="color:#a1a1aa;text-decoration:none;">Terms</a></span>
+    <span><a href="/faq" style="color:#a1a1aa;text-decoration:none;">FAQ</a> &middot; <a href="/blog" style="color:#a1a1aa;text-decoration:none;">Blog</a> &middot; <a href="/contact" style="color:#a1a1aa;text-decoration:none;">Contact</a> &middot; <a href="/privacy" style="color:#a1a1aa;text-decoration:none;">Privacy</a> &middot; <a href="/terms" style="color:#a1a1aa;text-decoration:none;">Terms</a></span>
   </footer>
 </div>`;
 }
@@ -895,7 +881,6 @@ export function buildRobotsTxt(baseUrl: string): string {
     'Allow: /',
     'Allow: /founders',
     'Allow: /investor',
-    'Allow: /about',
     'Allow: /faq',
     'Allow: /blog',
     'Allow: /blog/',

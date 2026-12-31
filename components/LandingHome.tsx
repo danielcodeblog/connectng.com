@@ -6,7 +6,7 @@ import { ArrowRight, Play, Pause, ChevronRight, Sparkles } from 'lucide-react';
 import { ParallaxComponent } from './ui/component';
 
 interface HomeViewProps {
-  onNavigate: (page: 'home' | 'about' | 'blog' | 'founders' | 'contact') => void;
+  onNavigate: (page: 'home' | 'blog' | 'founders' | 'contact') => void;
   onLoginClick: () => void;
   showVideo: boolean;
 }

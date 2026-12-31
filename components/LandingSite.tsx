@@ -78,7 +78,7 @@ export default function LandingSite({
   onNavigateToBlog,
   onNavigateToContact 
 }: LandingSiteProps) {
-    const [currentPage, setCurrentPage] = useState<'home' | 'about' | 'why' | 'founders' | 'pricing'>('home');
+    const [currentPage, setCurrentPage] = useState<'home' | 'why' | 'founders' | 'pricing'>('home');
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     
     const contentRef = useRef<HTMLDivElement>(null);
@@ -93,7 +93,7 @@ export default function LandingSite({
       const pathId = window.location.pathname.toLowerCase().replace(/\/+$/, '');
       const hashId = window.location.hash.replace(/^#/, '').toLowerCase();
       const targetId = pathId === '/faq' ? 'faq' : hashId;
-      if (targetId === 'about' || targetId === 'why' || targetId === 'founders' || targetId === 'pricing' || targetId === 'faq') {
+      if (targetId === 'why' || targetId === 'founders' || targetId === 'pricing' || targetId === 'faq') {
         if (targetId !== 'faq') {
           setCurrentPage(targetId);
         }
@@ -145,7 +145,7 @@ export default function LandingSite({
         rootMargin: '-20% 0px -65% 0px'
       });
   
-      const sections = ['home', 'about', 'why', 'founders', 'pricing'];
+      const sections = ['home', 'why', 'founders', 'pricing'];
       sections.forEach(id => {
         const el = document.getElementById(id);
         if (el) observer.observe(el);
@@ -168,7 +168,7 @@ export default function LandingSite({
       };
     }, [isMobileMenuOpen]);
 
-    const navigateTo = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
+    const navigateTo = (page: 'home' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
       if (page === 'blog') {
         setIsMobileMenuOpen(false);
         if (onNavigateToBlog) {

@@ -5,7 +5,7 @@ export enum UserRole {
   ADMIN = 'ADMIN'
 }
 
-export type AppState = 'INITIALIZING' | 'LANDING' | 'SPLASH' | 'AUTH' | 'ADMIN_AUTH' | 'MAIN_APP' | 'BLOG' | 'CONTACT' | 'ABOUT';
+export type AppState = 'INITIALIZING' | 'LANDING' | 'SPLASH' | 'AUTH' | 'ADMIN_AUTH' | 'MAIN_APP' | 'BLOG' | 'CONTACT';
 
 // UI Types (Domain Entities)
 

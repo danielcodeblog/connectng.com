@@ -28,12 +28,6 @@
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://connectupp.com/about</loc>
-    <lastmod>2026-12-24</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
     <loc>https://connectupp.com/faq</loc>
     <lastmod>2026-12-31</lastmod>
     <changefreq>weekly</changefreq>

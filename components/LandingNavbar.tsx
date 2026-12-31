@@ -43,7 +43,7 @@ export const AnimatedHamburger = ({
   </button>
 );
 
-export type NavPage = 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'blog' | 'contact';
+export type NavPage = 'home' | 'why' | 'founders' | 'pricing' | 'blog' | 'contact';
 
 export interface LandingNavbarProps {
   currentPage?: NavPage | string;
@@ -109,11 +109,10 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
 
   const navItems: { id: NavPage; href: string; label: string; desc: string; index: string }[] = [
     { id: 'home', href: '/', label: 'Home', desc: 'Overview & micro-pitches', index: '01' },
-    { id: 'about', href: '/about', label: 'About', desc: 'Our mission & deal syndication', index: '02' },
-    { id: 'why', href: '/#why', label: 'Why Us', desc: 'Precision algorithmic matching', index: '03' },
-    { id: 'pricing', href: '/#pricing', label: 'Pricing', desc: 'Founder & investor membership', index: '04' },
-    { id: 'blog', href: '/blog', label: 'Blog', desc: 'Venture insights & playbooks', index: '05' },
-    { id: 'contact', href: '/contact', label: 'Contact', desc: 'Partnerships & ecosystem', index: '06' },
+    { id: 'why', href: '/#why', label: 'Why Us', desc: 'Precision algorithmic matching', index: '02' },
+    { id: 'pricing', href: '/#pricing', label: 'Pricing', desc: 'Founder & investor membership', index: '03' },
+    { id: 'blog', href: '/blog', label: 'Blog', desc: 'Venture insights & playbooks', index: '04' },
+    { id: 'contact', href: '/contact', label: 'Contact', desc: 'Partnerships & ecosystem', index: '05' },
   ];
 
   return (
@@ -276,7 +275,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           <nav aria-label="Primary Navigation" className="flex items-center justify-center">
             <NavHeader 
               pages={navItems.map(item => ({ id: item.id, label: item.label }))}
-              currentPage={currentPage === 'founders' ? 'about' : currentPage}
+              currentPage={currentPage === 'founders' ? 'why' : currentPage}
               onNavigate={(page) => handlePageSelect(page as NavPage)}
               lightMode={isLight}
             />

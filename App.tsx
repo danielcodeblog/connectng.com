@@ -29,7 +29,6 @@ import { SettingsView } from './components/SettingsView';
 import { ProCommunityGate } from './components/ProCommunityGate';
 import { ContactPage } from './components/ContactPage';
 import { BlogPage } from './components/BlogPage';
-import { AboutPage } from './components/AboutPage';
 import AdminDashboard from './components/AdminDashboard';
 // @ts-ignore
 import { PaystackButton } from 'react-paystack';
@@ -181,9 +180,6 @@ const App = () => {
     }
     if (pathname === '/blog' || pathname.startsWith('/blog/') || hash === '#blog') {
       return 'BLOG';
-    }
-    if (pathname === '/about' || hash === '#about') {
-      return 'ABOUT';
     }
     if (pathname === '/contact' || hash === '#contact') {
       if (!isLoggedIn) {
@@ -396,7 +392,6 @@ const App = () => {
   // Helper to resolve canonical URL path for state, view & role
   const getCanonicalPath = useCallback((state: AppState | string, view: string, userRole: UserRole) => {
     if (state === 'LANDING') return '/';
-    if (state === 'ABOUT') return '/about';
     if (state === 'BLOG') return '/blog';
     if (state === 'CONTACT') return '/contact';
     if (state === 'AUTH') return '/auth';
@@ -440,8 +435,6 @@ const App = () => {
       seoPath = '/privacy';
     } else if (globalLegalView === 'terms') {
       seoPath = '/terms';
-    } else if (appState === 'ABOUT') {
-      seoPath = '/about';
     } else if (appState === 'CONTACT' || (appState === 'MAIN_APP' && currentView === 'contact')) {
       seoPath = '/contact';
     } else if (appState === 'AUTH') {
@@ -619,11 +612,6 @@ const App = () => {
             window.scrollTo({ top: offsetPosition, behavior: 'smooth' });
           }
         }, 120);
-        return;
-      }
-
-      if (pathname === '/about' || hash === '#about') {
-        setAppState('ABOUT');
         return;
       }
 
@@ -2175,17 +2163,7 @@ const App = () => {
   ]);
 
 
-  const handleNavigateFromStandalone = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
-    if (page === 'about') {
-      try {
-        window.history.pushState({}, '', '/about');
-      } catch {
-        window.location.hash = '#about';
-      }
-      setAppState('ABOUT');
-      window.scrollTo({ top: 0, behavior: 'instant' });
-      return;
-    }
+  const handleNavigateFromStandalone = (page: 'home' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
     if (page === 'blog') {
       try {
         window.history.pushState({}, '', '/blog');
@@ -2237,7 +2215,7 @@ const App = () => {
       ((currentView === 'community' || currentView === 'bookmarks') && !isProCommunityMember));
 
   return (
-    <div className={`bg-white dark:bg-[#0D0D0F] flex selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 ${appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT' || appState === 'ABOUT' ? 'min-h-screen' : isLockedView ? 'h-[100dvh] w-full overflow-hidden overscroll-none' : 'min-h-screen w-full relative'} relative transition-colors duration-200 font-sans`}>
+    <div className={`bg-white dark:bg-[#0D0D0F] flex selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 ${appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT' ? 'min-h-screen' : isLockedView ? 'h-[100dvh] w-full overflow-hidden overscroll-none' : 'min-h-screen w-full relative'} relative transition-colors duration-200 font-sans`}>
       {appState === 'MAIN_APP' && currentView !== 'admin' && (
         <>
           <SideNav 
@@ -2251,7 +2229,7 @@ const App = () => {
         </>
       )}
       <div className={`w-full bg-transparent relative flex flex-col font-sans ${
-        appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT' || appState === 'ABOUT'
+        appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT'
           ? 'min-h-screen' 
           : isLockedView ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'
       }`}>
@@ -2295,20 +2273,6 @@ const App = () => {
             <BlogPage 
               onBackHome={() => handleNavigateFromStandalone('home')}
               onLoginClick={handleLoginClick}
-              onNavigateToContact={() => handleNavigateFromStandalone('contact')}
-              onNavigateToSection={handleNavigateFromStandalone}
-              onLegalView={setGlobalLegalView}
-            />
-            {globalLegalView && (
-              <LegalView type={globalLegalView} onBack={handleCloseLegalView} />
-            )}
-          </>
-        ) : appState === 'ABOUT' ? (
-          <>
-            <AboutPage 
-              onBackHome={() => handleNavigateFromStandalone('home')}
-              onLoginClick={handleLoginClick}
-              onNavigateToBlog={() => handleNavigateFromStandalone('blog')}
               onNavigateToContact={() => handleNavigateFromStandalone('contact')}
               onNavigateToSection={handleNavigateFromStandalone}
               onLegalView={setGlobalLegalView}

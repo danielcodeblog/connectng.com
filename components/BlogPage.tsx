@@ -272,7 +272,7 @@ interface BlogPageProps {
   onBackHome?: () => void;
   onLoginClick?: () => void;
   onNavigateToContact?: () => void;
-  onNavigateToSection?: (page: 'about' | 'founders' | 'home' | 'why' | 'pricing' | 'blog' | 'contact') => void;
+  onNavigateToSection?: (page: 'founders' | 'home' | 'why' | 'pricing' | 'blog' | 'contact') => void;
   onLegalView?: (view: 'privacy' | 'terms') => void;
 }
 

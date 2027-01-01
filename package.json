@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/server.cjs",
@@ -16,10 +19,8 @@
     "@paper-design/shaders-react": "^0.0.76",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
-    "@studio-freight/lenis": "^1.0.42",
     "@supabase/supabase-js": "^2.84.0",
     "@tailwindcss/vite": "^4.2.1",
-    "@types/dompurify": "^3.0.5",
     "browser-image-compression": "^2.0.2",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
@@ -44,6 +45,7 @@
   },
   "devDependencies": {
     "@types/canvas-confetti": "^1.9.0",
+    "@types/dompurify": "^3.0.5",
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.0",
     "@types/three": "^0.186.0",
@@ -53,7 +55,8 @@
   },
   "overrides": {
     "react": "$react",
-    "react-dom": "$react-dom"
+    "react-dom": "$react-dom",
+    "glob": "^11.0.0"
   },
   "allowScripts": {
     "protobufjs": true,

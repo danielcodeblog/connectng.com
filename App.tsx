@@ -11,7 +11,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { SplashScreen } from './components/SplashScreen';
 import { Button } from './components/Button';
 import { StorageService } from './services/storageService';
-import { supabase } from './services/supabaseClient';
+import { supabase, isSupabaseConfigured } from './services/supabaseClient';
 import { installAudioUnlockListeners, playChatNotificationSound, unlockNotificationAudio } from './services/soundService';
 import LandingSite from './components/LandingSite';
 import FounderDashboard, { clearFounderDashboardCache } from './components/founderdashboard';
@@ -164,12 +164,35 @@ const clearAuthCallbackParamsFromUrl = () => {
   } catch {}
 };
 
+const hasStoredSupabaseSession = (): boolean => {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        const token = parsed?.access_token || parsed?.currentSession?.access_token;
+        const refresh = parsed?.refresh_token || parsed?.currentSession?.refresh_token;
+        if (token || refresh) return true;
+      }
+    }
+  } catch {}
+  return false;
+};
+
 const App = () => {
+  const initialPathnameRef = useRef<string>(window.location.pathname.toLowerCase());
   const [appState, setAppState] = useState<AppState>(() => {
     const pathname = window.location.pathname.toLowerCase();
     const hash = window.location.hash.toLowerCase();
     const search = window.location.search.toLowerCase();
-    const isLoggedIn = localStorage.getItem('connectup_logged_in') === 'true';
+    const rawLoggedInFlag = localStorage.getItem('connectup_logged_in') === 'true';
+    const hasRealSession = isSupabaseConfigured ? hasStoredSupabaseSession() : rawLoggedInFlag;
+    if (rawLoggedInFlag && isSupabaseConfigured && !hasRealSession) {
+      localStorage.removeItem('connectup_logged_in');
+    }
+    const isLoggedIn = rawLoggedInFlag && hasRealSession;
     const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
     const isAuthRequested = pathname === '/auth' || hash === '#auth';
     if (isAdminRequested) {
@@ -479,6 +502,8 @@ const App = () => {
     if (appState === 'INITIALIZING' || appState === 'SPLASH') return;
     // Do not overwrite an explicit /admin URL before the DB role check completes
     if (pendingAdminRouteRef.current) return;
+    // Wait until session verification confirms currentUserId before pushing MAIN_APP routes
+    if (appState === 'MAIN_APP' && !currentUserId) return;
     // Preserve auth/password-recovery query or hash params so Supabase can finish parsing/exchanging them
     if (isPasswordRecoveryOpen || hasAuthCallbackParams()) return;
 
@@ -501,12 +526,16 @@ const App = () => {
     const normalizedCurrent = currentPath === '' ? '/' : currentPath;
     if (normalizedCurrent !== targetPath && normalizedCurrent !== `${targetPath === '/' ? '' : targetPath}/`) {
       try {
-        window.history.pushState({ appState, currentView, role }, '', targetPath);
+        if (normalizedCurrent === '/home' && targetPath === '/') {
+          window.history.replaceState({ appState, currentView, role }, '', targetPath);
+        } else {
+          window.history.pushState({ appState, currentView, role }, '', targetPath);
+        }
       } catch (e) {
         console.warn('History pushState error:', e);
       }
     }
-  }, [appState, currentView, role, getCanonicalPath, isPasswordRecoveryOpen, globalLegalView]);
+  }, [appState, currentView, role, currentUserId, getCanonicalPath, isPasswordRecoveryOpen, globalLegalView]);
 
   // Listen for browser navigation events (Back/Forward & hash changes)
   useEffect(() => {
@@ -832,7 +861,8 @@ const App = () => {
           if (!sessionData?.session) {
             pendingAdminRouteRef.current = false;
             console.warn("Session invalid during optimistic load background check. Logging out...");
-            handleLogout();
+            const isLandingEntry = initialPathnameRef.current === '/' || initialPathnameRef.current === '/home';
+            await clearSessionToState(isLandingEntry ? 'LANDING' : 'AUTH');
             return;
           }
           setCurrentUserId(sessionData.session.user.id);
@@ -974,15 +1004,16 @@ const App = () => {
              const { data, error } = await supabase.auth.getSession();
              if (error) {
                 if (error.message?.includes('Refresh Token Not Found')) {
-                    await supabase.auth.signOut().catch(() => {});
-                    handleLogout();
+                    const isLandingEntry = initialPathnameRef.current === '/' || initialPathnameRef.current === '/home';
+                    await clearSessionToState(isLandingEntry ? 'LANDING' : 'AUTH');
                     return;
                 }
                 throw error;
              }
              if (!data.session) {
                console.warn("Session expired or invalid during profile load");
-               handleLogout();
+               const isLandingEntry = initialPathnameRef.current === '/' || initialPathnameRef.current === '/home';
+               await clearSessionToState(isLandingEntry ? 'LANDING' : 'AUTH');
                return;
              }
              uid = data.session.user.id;
@@ -1290,7 +1321,7 @@ const App = () => {
     localStorage.setItem('connectup_current_view', targetView === 'admin' ? 'home' : targetView);
   }, []);
 
-  const handleLogout = useCallback(async () => {
+  const clearSessionToState = useCallback(async (targetState: AppState) => {
     try {
       if (!StorageService.isMockMode()) {
         await supabase.auth.signOut();
@@ -1319,13 +1350,17 @@ const App = () => {
       avatarUrl: '',
       bannerUrl: '',
     });
-    setAppState('AUTH');
+    setAppState(targetState);
     setSettingsPath('root');
     setActiveStartupIdForChat(null);
     setIsCreatingPost(false);
     setHasUnreadMessages(false);
     setNotification(null);
   }, []);
+
+  const handleLogout = useCallback(async () => {
+    await clearSessionToState('AUTH');
+  }, [clearSessionToState]);
 
   const handleDeleteAccount = useCallback(async () => {
       setIsDeletingAccount(true);
@@ -2215,7 +2250,7 @@ const App = () => {
       ((currentView === 'community' || currentView === 'bookmarks') && !isProCommunityMember));
 
   return (
-    <div className={`bg-white dark:bg-[#0D0D0F] flex selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 ${appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT' ? 'min-h-screen' : isLockedView ? 'h-[100dvh] w-full overflow-hidden overscroll-none' : 'min-h-screen w-full relative'} relative transition-colors duration-200 font-sans`}>
+    <div className={`bg-white dark:bg-[#0D0D0F] flex selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-900 ${appState === 'LANDING' || appState === 'INITIALIZING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT' ? 'min-h-screen' : isLockedView ? 'h-[100dvh] w-full overflow-hidden overscroll-none' : 'min-h-screen w-full relative'} relative transition-colors duration-200 font-sans`}>
       {appState === 'MAIN_APP' && currentView !== 'admin' && (
         <>
           <SideNav 
@@ -2229,7 +2264,7 @@ const App = () => {
         </>
       )}
       <div className={`w-full bg-transparent relative flex flex-col font-sans ${
-        appState === 'LANDING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT'
+        appState === 'LANDING' || appState === 'INITIALIZING' || appState === 'ADMIN_AUTH' || appState === 'BLOG' || appState === 'CONTACT'
           ? 'min-h-screen' 
           : isLockedView ? 'h-[100dvh] overflow-hidden' : 'min-h-screen'
       }`}>

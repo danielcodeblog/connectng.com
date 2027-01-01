@@ -485,7 +485,7 @@ function buildPreRenderedFallbackHtml(
           </div>
         </section>`;
 
-  return `<div style="min-height:100vh;background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  return `<div data-ssr-fallback style="min-height:100vh;background:#0A0A0C;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
   <header style="max-width:960px;margin:0 auto;padding:24px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #18181b;">
     <a href="/" style="display:inline-flex;align-items:center;gap:10px;color:#ffffff;font-weight:800;font-size:20px;text-decoration:none;">
       <img src="/favicon.svg" alt="Connect Up" width="28" height="28" style="border-radius:6px;" />

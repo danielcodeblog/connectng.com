@@ -3,6 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
+    <script>
+      document.documentElement.classList.add('js');
+      try {
+        var _path = (window.location.pathname || '/').toLowerCase();
+        var _hasSb = false;
+        for (var _i = 0; _i < localStorage.length; _i++) {
+          var _k = localStorage.key(_i);
+          if (_k && _k.indexOf('sb-') === 0 && _k.slice(-11) === '-auth-token') { _hasSb = true; break; }
+        }
+        if ((localStorage.getItem('connectup_logged_in') === 'true' && _hasSb && localStorage.getItem('connectup_theme') !== 'dark') || _path === '/contact' || _path.indexOf('/blog') === 0 || _path === '/auth') {
+          document.documentElement.classList.add('ssr-light');
+        }
+      } catch (e) {}
+    </script>
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PGWSX8G2"></script>
     <script>
       window.dataLayer = window.dataLayer || [];
@@ -260,11 +274,21 @@
         font-display: swap;
       }
       html {
-        background-color: #ffffff;
+        background-color: #0A0A0C;
         scroll-behavior: auto;
         text-rendering: optimizeLegibility;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+      }
+      html.js.ssr-light {
+        background-color: #ffffff;
+      }
+      html.js [data-ssr-fallback] > * {
+        opacity: 0;
+        pointer-events: none;
+      }
+      html.js.ssr-light [data-ssr-fallback] {
+        background: #ffffff !important;
       }
       body {
         font-family: 'Sora', 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -317,7 +341,7 @@
     <link rel="stylesheet" href="/index.css">
 </head>
   <body>
-    <div id="root"><!--ssr-root-start--><div style="min-height:100vh;background:#09090b;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><header style="max-width:960px;margin:0 auto;padding:24px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #18181b;"><a href="/" style="display:inline-flex;align-items:center;gap:10px;color:#ffffff;font-weight:800;font-size:20px;text-decoration:none;"><img src="/favicon.svg" alt="Connect Up" width="28" height="28" style="border-radius:6px;" /><span>Connect Up</span></a><nav aria-label="Primary Navigation" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;"><a href="/founders" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">For Founders</a><a href="/investor" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">For Investors</a><a href="/faq" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">FAQ</a><a href="/blog" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">Blog</a><a href="/contact" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">Contact</a></nav></header><main style="max-width:960px;margin:0 auto;padding:48px 20px;"><h1 style="font-size:36px;line-height:1.15;font-weight:800;margin:0 0 16px;color:#ffffff;">Fundraise without the friction.</h1><p style="font-size:18px;line-height:1.6;color:#d4d4d8;margin:0 0 24px;">Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers.</p><div style="display:flex;flex-wrap:wrap;gap:12px;"><a href="/auth" style="display:inline-block;padding:12px 22px;background:#facc15;color:#09090b;font-weight:700;border-radius:9999px;text-decoration:none;">Get Started</a><a href="/founders" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Founders</a><a href="/investor" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Investors</a></div></main><footer style="max-width:960px;margin:0 auto;padding:24px 20px;border-top:1px solid #18181b;font-size:13px;color:#a1a1aa;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;"><span>&copy; 2026 Connect Up &middot; connectupp.com</span><span><a href="/faq" style="color:#a1a1aa;text-decoration:none;">FAQ</a> &middot; <a href="/blog" style="color:#a1a1aa;text-decoration:none;">Blog</a> &middot; <a href="/contact" style="color:#a1a1aa;text-decoration:none;">Contact</a> &middot; <a href="/privacy" style="color:#a1a1aa;text-decoration:none;">Privacy</a> &middot; <a href="/terms" style="color:#a1a1aa;text-decoration:none;">Terms</a></span></footer></div><!--ssr-root-end--></div>
+    <div id="root"><!--ssr-root-start--><div data-ssr-fallback style="min-height:100vh;background:#0A0A0C;color:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"><header style="max-width:960px;margin:0 auto;padding:24px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #18181b;"><a href="/" style="display:inline-flex;align-items:center;gap:10px;color:#ffffff;font-weight:800;font-size:20px;text-decoration:none;"><img src="/favicon.svg" alt="Connect Up" width="28" height="28" style="border-radius:6px;" /><span>Connect Up</span></a><nav aria-label="Primary Navigation" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;"><a href="/founders" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">For Founders</a><a href="/investor" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">For Investors</a><a href="/faq" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">FAQ</a><a href="/blog" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">Blog</a><a href="/contact" style="color:#e4e4e7;text-decoration:none;font-size:14px;font-weight:500;">Contact</a></nav></header><main style="max-width:960px;margin:0 auto;padding:48px 20px;"><h1 style="font-size:36px;line-height:1.15;font-weight:800;margin:0 0 16px;color:#ffffff;">Fundraise without the friction.</h1><p style="font-size:18px;line-height:1.6;color:#d4d4d8;margin:0 0 24px;">Connect with verified investors, showcase your startup pitch, and raise capital faster with Connect Up—built for founders and early-stage backers.</p><div style="display:flex;flex-wrap:wrap;gap:12px;"><a href="/auth" style="display:inline-block;padding:12px 22px;background:#facc15;color:#09090b;font-weight:700;border-radius:9999px;text-decoration:none;">Get Started</a><a href="/founders" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Founders</a><a href="/investor" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Investors</a></div></main><footer style="max-width:960px;margin:0 auto;padding:24px 20px;border-top:1px solid #18181b;font-size:13px;color:#a1a1aa;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;"><span>&copy; 2026 Connect Up &middot; connectupp.com</span><span><a href="/faq" style="color:#a1a1aa;text-decoration:none;">FAQ</a> &middot; <a href="/blog" style="color:#a1a1aa;text-decoration:none;">Blog</a> &middot; <a href="/contact" style="color:#a1a1aa;text-decoration:none;">Contact</a> &middot; <a href="/privacy" style="color:#a1a1aa;text-decoration:none;">Privacy</a> &middot; <a href="/terms" style="color:#a1a1aa;text-decoration:none;">Terms</a></span></footer></div><!--ssr-root-end--></div>
   <script type="module" src="/index.tsx"></script>
 </body>
 </html>

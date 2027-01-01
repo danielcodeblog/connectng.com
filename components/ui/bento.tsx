@@ -3,6 +3,7 @@
 import React from "react";
 import { clsx } from "clsx";
 import { motion } from "framer-motion";
+import { ArrowUpRight } from "lucide-react";
 
 import matchingBoardroomImg from "@/src/assets/images/bento_matching_boardroom_1794679452133.jpg";
 import verifiedVaultImg from "@/src/assets/images/bento_verified_vault_1794679452190.jpg";
@@ -13,7 +14,7 @@ import globalSkylineImg from "@/src/assets/images/bento_global_skyline_179467945
 export interface BentoCardItem {
   eyebrow: React.ReactNode;
   title: React.ReactNode;
-  description: React.ReactNode;
+  description?: React.ReactNode;
   imageSrc: string;
   imageAlt: string;
   className?: string;
@@ -21,49 +22,34 @@ export interface BentoCardItem {
 
 const DEFAULT_CARDS: BentoCardItem[] = [
   {
-    eyebrow: "01 · Smart Matching",
-    title: "Matched by stage and sector",
-    description:
-      "Connect directly with active VCs, investors, and angels looking for what you build.",
+    eyebrow: "01 · Matching",
+    title: "Matched by stage & sector",
     imageSrc: matchingBoardroomImg,
     imageAlt: "Executive boardroom overlooking twilight city skyline",
-    className: "max-lg:rounded-t-4xl lg:col-span-3 lg:rounded-tl-4xl",
   },
   {
-    eyebrow: "02 · Verified Dealrooms",
-    title: "Share everything in one room",
-    description:
-      "Keep your pitch, metrics, and updates organized for investors and angels.",
+    eyebrow: "02 · Dealrooms",
+    title: "One room for your pitch",
     imageSrc: verifiedVaultImg,
     imageAlt: "Illuminated archival vault drawers for audited venture records",
-    className: "lg:col-span-3 lg:rounded-tr-4xl",
   },
   {
     eyebrow: "03 · Fast Intros",
-    title: "Go from intro to call fast",
-    description:
-      "Skip cold emails and book calls with venture partners and angel investors directly.",
+    title: "From intro to call fast",
     imageSrc: founderSprintImg,
     imageAlt: "Founders collaborating over pitch notes at golden hour",
-    className: "lg:col-span-2 lg:rounded-bl-4xl",
   },
   {
     eyebrow: "04 · Direct Access",
-    title: "Reach real decision makers",
-    description:
-      "Talk straight to venture partners and active angel investors backing new ideas.",
+    title: "Reach decision makers",
     imageSrc: partnerAtriumImg,
     imageAlt: "Venture partners meeting inside a modern stone and glass atrium",
-    className: "lg:col-span-2",
   },
   {
-    eyebrow: "05 · Global Reach",
-    title: "Backers around the world",
-    description:
-      "Meet investors and angel networks across San Francisco, London, Lagos, and Singapore.",
+    eyebrow: "05 · Global",
+    title: "Backers worldwide",
     imageSrc: globalSkylineImg,
     imageAlt: "Global financial skyline illuminated at twilight",
-    className: "max-lg:rounded-b-4xl lg:col-span-2 lg:rounded-br-4xl",
   },
 ];
 
@@ -74,62 +60,258 @@ export interface FUIBentoGridDarkProps {
   cards?: BentoCardItem[];
 }
 
+const GLASS_CARD_BASE = clsx(
+  "group relative rounded-[24px] overflow-hidden transform-gpu",
+  "bg-white/[0.06] backdrop-blur-2xl",
+  "border border-white/[0.16] hover:border-white/[0.3]",
+  "shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28),0_24px_48px_-20px_rgba(0,0,0,0.7)]",
+  "transition-[border-color,background-color,box-shadow] duration-200"
+);
+
+const GLASS_CAPTION = clsx(
+  "relative z-10 rounded-[16px] px-5 py-4",
+  "bg-white/[0.09] backdrop-blur-xl",
+  "border border-white/[0.18]",
+  "shadow-[inset_0_1px_0_0_rgba(255,255,255,0.26)]"
+);
+
 export default function FUIBentoGridDark({
-  eyebrow = "Why Choose ConnectUp",
-  heading = "Connect with venture firms, investors, and angels.",
-  subheading = "One simple place to share your idea and meet the right backers.",
+  eyebrow = "Why Connect Up",
+  heading = "Built for founders and active backers.",
   cards = DEFAULT_CARDS,
 }: FUIBentoGridDarkProps) {
+  const [heroCard, dealroomCard, introCard, accessCard, globalCard] = cards;
+
   return (
-    <div className="relative w-full py-20 sm:py-28 px-4 sm:px-8 lg:px-16 bg-[#09090B] border-y border-white/10 text-white overflow-hidden [contain:layout_paint]">
-      {/* Ambient refraction glows (radial gradients, zero blur filter cost) */}
+    <div className="relative w-full py-20 sm:py-28 px-4 sm:px-8 lg:px-16 bg-[#07080D] border-y border-white/[0.08] text-white overflow-hidden [contain:layout_paint]">
+      {/* Soft ambient light orbs behind glass surfaces for subtle refraction */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 left-1/4 w-[520px] h-[520px] rounded-full"
-        style={{ background: "radial-gradient(circle, rgba(251, 191, 36, 0.14) 0%, transparent 65%)" }}
+        className="pointer-events-none absolute -top-20 left-[12%] w-[520px] h-[520px] rounded-full"
+        style={{ background: "radial-gradient(circle, rgba(250, 204, 21, 0.16) 0%, transparent 65%)" }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 right-1/5 w-[560px] h-[560px] rounded-full"
-        style={{ background: "radial-gradient(circle, rgba(129, 140, 248, 0.12) 0%, transparent 65%)" }}
+        className="pointer-events-none absolute -bottom-24 right-[10%] w-[600px] h-[600px] rounded-full"
+        style={{ background: "radial-gradient(circle, rgba(56, 189, 248, 0.2) 0%, transparent 65%)" }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent"
       />
 
       <div className="relative z-10 max-w-7xl mx-auto flex flex-col">
-        <div data-gsap-reveal className="flex flex-col">
-          <span className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-[#FACC15] mb-3">
+        {/* Minimal editorial header */}
+        <div data-gsap-reveal className="flex flex-col max-w-2xl mb-10 sm:mb-12">
+          <span className="text-xs font-medium tracking-[0.04em] text-[#FACC15] mb-2.5">
             {eyebrow}
           </span>
-          <h2 className="font-sans tracking-tight text-3xl sm:text-4xl md:text-5xl font-bold text-white max-w-3xl leading-[1.12] [text-wrap:balance]">
+          <h2 className="font-sans tracking-[-0.03em] text-3xl sm:text-4xl md:text-[3rem] font-semibold text-white leading-[1.08] [text-wrap:balance]">
             {heading}
           </h2>
-          <p className="max-w-2xl text-base sm:text-lg leading-relaxed tracking-tight mt-4 text-zinc-300/90">
-            {subheading}
-          </p>
         </div>
 
-        <div data-gsap-stagger className="mt-12 grid grid-cols-1 gap-4 sm:mt-14 lg:grid-cols-6 lg:grid-rows-2">
-          {cards.map((card, index) => (
-            <BentoCard
-              key={index}
-              dark
-              eyebrow={card.eyebrow}
-              title={card.title}
-              description={card.description}
-              fade={["bottom"]}
-              graphic={
-                <div className="absolute inset-0 bg-gradient-to-br from-zinc-900/80 via-zinc-950/80 to-amber-950/30">
-                  <img
-                    src={card.imageSrc}
-                    alt={card.imageAlt}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover opacity-85 transition-transform duration-700 ease-out group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/85 via-zinc-950/35 to-white/[0.04]" />
-                </div>
-              }
-              className={card.className}
-            />
-          ))}
+        {/* Glassy asymmetric 12-column bento grid */}
+        <div
+          data-gsap-stagger
+          className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5"
+        >
+          {/* 01 · Hero full-bleed glass card (7 cols) */}
+          {heroCard && (
+            <motion.article
+              initial={{ y: 0 }}
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              data-gsap-card
+              className={clsx(
+                GLASS_CARD_BASE,
+                "lg:col-span-7 min-h-[360px] sm:min-h-[420px] flex flex-col justify-between p-3 sm:p-4"
+              )}
+            >
+              <div className="absolute inset-0 bg-zinc-900">
+                <img
+                  src={heroCard.imageSrc}
+                  alt={heroCard.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-white/[0.05]" />
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.14] via-transparent to-transparent"
+              />
+
+              <div className="relative z-10 flex justify-end p-1">
+                <span
+                  aria-hidden="true"
+                  className="w-9 h-9 rounded-full bg-white/[0.14] backdrop-blur-xl border border-white/25 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.35)] flex items-center justify-center text-white group-hover:bg-white group-hover:text-zinc-950 transition-colors duration-200"
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                </span>
+              </div>
+
+              <div className={clsx(GLASS_CAPTION, "max-w-md")}>
+                <span className="text-[11px] font-mono tabular-nums font-medium text-[#FDE047]">
+                  {heroCard.eyebrow}
+                </span>
+                <h3 className="mt-1 text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-white leading-tight">
+                  {heroCard.title}
+                </h3>
+              </div>
+            </motion.article>
+          )}
+
+          {/* 02 · Framed glass split card (5 cols) */}
+          {dealroomCard && (
+            <motion.article
+              initial={{ y: 0 }}
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              data-gsap-card
+              className={clsx(
+                GLASS_CARD_BASE,
+                "lg:col-span-5 min-h-[360px] sm:min-h-[420px] flex flex-col justify-between p-3 sm:p-4"
+              )}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.12] via-transparent to-transparent"
+              />
+
+              <div className="relative flex-1 min-h-[220px] w-full rounded-[16px] overflow-hidden bg-zinc-900 border border-white/10">
+                <img
+                  src={dealroomCard.imageSrc}
+                  alt={dealroomCard.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+              </div>
+
+              <div className="relative z-10 px-2 pt-5 pb-1">
+                <span className="text-[11px] font-mono tabular-nums font-medium text-[#FDE047]">
+                  {dealroomCard.eyebrow}
+                </span>
+                <h3 className="mt-1 text-xl sm:text-2xl font-semibold tracking-[-0.02em] text-white leading-tight">
+                  {dealroomCard.title}
+                </h3>
+              </div>
+            </motion.article>
+          )}
+
+          {/* 03 · Full-bleed glass card (4 cols) */}
+          {introCard && (
+            <motion.article
+              initial={{ y: 0 }}
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              data-gsap-card
+              className={clsx(
+                GLASS_CARD_BASE,
+                "lg:col-span-4 min-h-[320px] sm:min-h-[350px] flex flex-col justify-end p-3 sm:p-4"
+              )}
+            >
+              <div className="absolute inset-0 bg-zinc-900">
+                <img
+                  src={introCard.imageSrc}
+                  alt={introCard.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-white/[0.04]" />
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.12] via-transparent to-transparent"
+              />
+
+              <div className={GLASS_CAPTION}>
+                <span className="text-[11px] font-mono tabular-nums font-medium text-[#FDE047]">
+                  {introCard.eyebrow}
+                </span>
+                <h3 className="mt-1 text-lg sm:text-xl font-semibold tracking-[-0.02em] text-white leading-tight">
+                  {introCard.title}
+                </h3>
+              </div>
+            </motion.article>
+          )}
+
+          {/* 04 · Inverted framed glass card (4 cols) */}
+          {accessCard && (
+            <motion.article
+              initial={{ y: 0 }}
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              data-gsap-card
+              className={clsx(
+                GLASS_CARD_BASE,
+                "lg:col-span-4 min-h-[320px] sm:min-h-[350px] flex flex-col justify-between p-3 sm:p-4"
+              )}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.14] via-transparent to-transparent"
+              />
+
+              <div className="relative z-10 px-2 pt-2 pb-4">
+                <span className="text-[11px] font-mono tabular-nums font-medium text-[#FDE047]">
+                  {accessCard.eyebrow}
+                </span>
+                <h3 className="mt-1 text-lg sm:text-xl font-semibold tracking-[-0.02em] text-white leading-tight">
+                  {accessCard.title}
+                </h3>
+              </div>
+
+              <div className="relative flex-1 min-h-[190px] w-full rounded-[16px] overflow-hidden bg-zinc-900 border border-white/10">
+                <img
+                  src={accessCard.imageSrc}
+                  alt={accessCard.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+              </div>
+            </motion.article>
+          )}
+
+          {/* 05 · Full-bleed glass skyline card (4 cols) */}
+          {globalCard && (
+            <motion.article
+              initial={{ y: 0 }}
+              whileHover={{ y: -3 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              data-gsap-card
+              className={clsx(
+                GLASS_CARD_BASE,
+                "lg:col-span-4 min-h-[320px] sm:min-h-[350px] flex flex-col justify-end p-3 sm:p-4"
+              )}
+            >
+              <div className="absolute inset-0 bg-zinc-900">
+                <img
+                  src={globalCard.imageSrc}
+                  alt={globalCard.imageAlt}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-white/[0.04]" />
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.12] via-transparent to-transparent"
+              />
+
+              <div className={GLASS_CAPTION}>
+                <span className="text-[11px] font-mono tabular-nums font-medium text-[#FDE047]">
+                  {globalCard.eyebrow}
+                </span>
+                <h3 className="mt-1 text-lg sm:text-xl font-semibold tracking-[-0.02em] text-white leading-tight">
+                  {globalCard.title}
+                </h3>
+              </div>
+            </motion.article>
+          )}
         </div>
       </div>
     </div>
@@ -141,7 +323,6 @@ export function BentoCard({
   className = "",
   eyebrow,
   title,
-  description,
   graphic,
   fade = [],
 }: {
@@ -149,56 +330,36 @@ export function BentoCard({
   className?: string;
   eyebrow: React.ReactNode;
   title: React.ReactNode;
-  description: React.ReactNode;
+  description?: React.ReactNode;
   graphic?: React.ReactNode;
   fade?: ("top" | "bottom")[];
 }) {
   return (
     <motion.div
-      initial="idle"
-      whileHover="active"
-      variants={{
-        idle: { y: 0 },
-        active: { y: -2 },
-      }}
+      initial={{ y: 0 }}
+      whileHover={{ y: -3 }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
       data-dark={dark ? "true" : undefined}
       data-gsap-card
-      className={clsx(
-        "group relative flex flex-col justify-between overflow-hidden rounded-2xl",
-        "bg-zinc-900/75 transform-gpu",
-        "border border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.16),0_20px_50px_-15px_rgba(0,0,0,0.65)]",
-        "hover:border-white/30 hover:bg-zinc-900/90 hover:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.26),0_24px_60px_-12px_rgba(250,204,21,0.14)]",
-        "transition-[border-color,background-color,box-shadow] duration-200",
-        className
-      )}
+      className={clsx(GLASS_CARD_BASE, "flex flex-col justify-end p-3 sm:p-4 min-h-[340px]", className)}
     >
-      {/* Subtle diagonal specular glass sheen */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-br from-white/[0.10] via-transparent to-transparent opacity-80 group-hover:opacity-100 transition-opacity duration-300"
-      />
-
-      <div className="relative h-[22rem] sm:h-[24rem] shrink-0 overflow-hidden">
+      <div className="absolute inset-0 overflow-hidden">
         {graphic}
         {fade.includes("top") && (
-          <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/70 via-transparent to-transparent opacity-60 pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-transparent pointer-events-none" />
         )}
         {fade.includes("bottom") && (
-          <div className="absolute inset-0 bg-gradient-to-t from-zinc-950/80 via-zinc-950/30 to-transparent opacity-90 pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent pointer-events-none" />
         )}
       </div>
 
-      <div className="relative p-7 sm:p-8 z-20 isolate mt-[-128px] bg-zinc-950/80 border-t border-white/15 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.12)] text-white">
-        <div className="text-xs font-mono font-semibold uppercase tracking-wider text-[#FACC15]">
+      <div className={GLASS_CAPTION}>
+        <div className="text-[11px] font-mono tabular-nums font-medium text-[#FDE047]">
           {eyebrow}
         </div>
-        <h3 className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-white">
+        <h3 className="mt-1 text-lg sm:text-xl font-semibold tracking-[-0.02em] text-white">
           {title}
         </h3>
-        <p className="mt-2 max-w-[540px] text-sm leading-relaxed text-zinc-200/90">
-          {description}
-        </p>
       </div>
     </motion.div>
   );

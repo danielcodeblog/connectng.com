@@ -2,7 +2,7 @@
 
 import React from "react";
 import { clsx } from "clsx";
-import { motion } from "motion/react";
+import { motion } from "framer-motion";
 import { ArrowUpRight } from "lucide-react";
 
 import matchingBoardroomImg from "@/src/assets/images/bento_matching_boardroom_1794679452133.jpg";

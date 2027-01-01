@@ -1,5 +1,5 @@
 import React, { useState, cloneElement } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 // --- Internal Types and Defaults ---
 

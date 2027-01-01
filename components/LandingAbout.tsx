@@ -2,6 +2,9 @@ import React, { useRef } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { TypewriterSequence } from './TypewriterSequence';
 import connectImg from '../src/assets/images/connect.png';
+import missionFoundersMeeting from '../src/assets/images/mission_founders_meeting_1798795872177.jpg';
+import missionTeamCollab from '../src/assets/images/mission_team_collab_1798795870771.jpg';
+import missionInvestorPitch from '../src/assets/images/mission_investor_pitch_1798795870345.jpg';
 
 export const LandingAbout = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -66,9 +69,9 @@ export const LandingAbout = () => {
             className="relative aspect-[16/10] sm:aspect-video lg:aspect-auto lg:h-full bg-white border border-amber-200/60 shadow-[0_8px_32px_0_rgba(207,181,59,0.08)] rounded-[2.5rem] overflow-hidden min-h-[200px] sm:min-h-[280px] lg:min-h-[380px] group/img"
           >
             <img 
-              src="https://images.unsplash.com/photo-1552664730-d307ca884978?w=800&q=80" 
-              className="w-full h-full object-cover opacity-95 group-hover/img:opacity-100 transition-[transform,opacity] duration-500 group-hover/img:scale-105"
-              alt="Founders Meeting"
+              src={missionFoundersMeeting} 
+              className="w-full h-full object-cover object-top opacity-95 group-hover/img:opacity-100 transition-[transform,opacity] duration-500 group-hover/img:scale-105"
+              alt="Founders meeting with an angel investor in a sunlit studio"
               referrerPolicy="no-referrer"
             />
           </div>
@@ -77,10 +80,12 @@ export const LandingAbout = () => {
           <div className="lg:col-span-3 grid sm:grid-cols-2 gap-6">
             {[
               { 
-                bg: "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&q=80&w=800"
+                bg: missionTeamCollab,
+                alt: "Early-stage startup team collaborating in a sunlit office"
               },
               { 
-                bg: "https://images.unsplash.com/photo-1551434678-e076c223a692?auto=format&fit=crop&q=80&w=800"
+                bg: missionInvestorPitch,
+                alt: "Startup founder pitching a product demo to investors"
               }
             ].map((item, i) => (
               <div
@@ -92,9 +97,9 @@ export const LandingAbout = () => {
                 <div className="absolute inset-0 z-0">
                   <img 
                     src={item.bg} 
-                    alt="" 
+                    alt={item.alt} 
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-700" 
+                    className="w-full h-full object-cover object-center opacity-90 group-hover:scale-105 transition-transform duration-700" 
                   />
                 </div>
               </div>

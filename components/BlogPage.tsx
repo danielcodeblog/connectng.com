@@ -272,7 +272,7 @@ interface BlogPageProps {
   onBackHome?: () => void;
   onLoginClick?: () => void;
   onNavigateToContact?: () => void;
-  onNavigateToSection?: (page: 'founders' | 'home' | 'why' | 'pricing' | 'blog' | 'contact') => void;
+  onNavigateToSection?: (page: 'about' | 'founders' | 'home' | 'why' | 'pricing' | 'blog' | 'contact') => void;
   onLegalView?: (view: 'privacy' | 'terms') => void;
 }
 
@@ -304,8 +304,40 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [readingProgress, setReadingProgress] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
+  const [newsletterFeedback, setNewsletterFeedback] = useState('');
 
   const feedSectionRef = useRef<HTMLElement>(null);
+
+  const handleNewsletterSubscribe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newsletterEmail.trim().toLowerCase();
+    if (!clean || !clean.includes('@')) {
+      setNewsletterStatus('error');
+      setNewsletterFeedback('Please enter a valid email address.');
+      return;
+    }
+    setNewsletterStatus('submitting');
+    setNewsletterFeedback('');
+    try {
+      const resp = await fetch('/api/newsletter/subscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: clean, source: 'blog' }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(json?.error || 'Could not subscribe right now.');
+      }
+      setNewsletterStatus('success');
+      setNewsletterFeedback('You are subscribed to the ConnectUp Dispatch.');
+      setNewsletterEmail('');
+    } catch (err: any) {
+      setNewsletterStatus('error');
+      setNewsletterFeedback(err?.message || 'Unable to subscribe right now.');
+    }
+  };
 
   const fetchDbPosts = async () => {
     try {
@@ -853,6 +885,59 @@ export const BlogPage: React.FC<BlogPageProps> = ({
           )}
         </AnimatePresence>
       </main>
+
+      {/* Editorial Newsletter Opt-In */}
+      <section className="border-t border-zinc-200/80 bg-[#FDFBF7] py-14 sm:py-16">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-8">
+            <div className="max-w-md">
+              <p className="text-xs font-medium text-zinc-500">ConnectUp Dispatch</p>
+              <h2 className="mt-1.5 text-xl sm:text-2xl font-semibold tracking-tight text-zinc-950 [text-wrap:balance]">
+                Founder playbooks and deal dispatches, straight to your inbox.
+              </h2>
+              <p className="mt-2 text-sm text-zinc-500 leading-relaxed">
+                Notes on pre-seed fundraising, investor thesis updates, and live Town Halls. Unsubscribe anytime.
+              </p>
+            </div>
+
+            <form onSubmit={handleNewsletterSubscribe} className="w-full md:w-[380px] shrink-0 space-y-2">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="email"
+                  required
+                  value={newsletterEmail}
+                  onChange={(e) => {
+                    setNewsletterEmail(e.target.value);
+                    if (newsletterStatus !== 'idle') {
+                      setNewsletterStatus('idle');
+                      setNewsletterFeedback('');
+                    }
+                  }}
+                  placeholder="founder@startup.com"
+                  aria-label="Email address for ConnectUp newsletter"
+                  className="flex-1 px-3.5 py-2.5 rounded-lg bg-white border border-zinc-300 text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-950 transition-colors"
+                />
+                <button
+                  type="submit"
+                  disabled={newsletterStatus === 'submitting'}
+                  className="px-5 py-2.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white font-semibold text-sm transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                >
+                  {newsletterStatus === 'submitting' ? 'Joining...' : 'Subscribe'}
+                </button>
+              </div>
+              {newsletterFeedback && (
+                <p
+                  className={`text-xs ${
+                    newsletterStatus === 'success' ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {newsletterFeedback}
+                </p>
+              )}
+            </form>
+          </div>
+        </div>
+      </section>
 
       <FooterSection5 onNavigate={handleNav} onLegalView={onLegalView} onLoginClick={onLoginClick} />
     </div>

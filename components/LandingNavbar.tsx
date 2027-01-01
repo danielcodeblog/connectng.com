@@ -43,7 +43,7 @@ export const AnimatedHamburger = ({
   </button>
 );
 
-export type NavPage = 'home' | 'why' | 'founders' | 'pricing' | 'blog' | 'contact';
+export type NavPage = 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'blog' | 'contact';
 
 export interface LandingNavbarProps {
   currentPage?: NavPage | string;
@@ -275,7 +275,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           <nav aria-label="Primary Navigation" className="flex items-center justify-center">
             <NavHeader 
               pages={navItems.map(item => ({ id: item.id, label: item.label }))}
-              currentPage={currentPage === 'founders' ? 'why' : currentPage}
+              currentPage={currentPage}
               onNavigate={(page) => handlePageSelect(page as NavPage)}
               lightMode={isLight}
             />

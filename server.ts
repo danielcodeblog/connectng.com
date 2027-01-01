@@ -24,6 +24,11 @@ import {
   slugifyBlogTitle,
   type SitemapBlogEntry,
 } from './lib/seoConfig';
+import {
+  handleNewsletterManage,
+  handleNewsletterSubscribe,
+  handleNewsletterUnsubscribe,
+} from './api/_lib/newsletterService';
 
 dotenv.config();
 try {
@@ -3391,6 +3396,10 @@ async function startServer() {
       return res.status(500).json({ error: safeErrorMessage(error, 'Pitch Studio voice could not be generated right now.') });
     }
   });
+
+  app.post('/api/newsletter/subscribe', handleNewsletterSubscribe);
+  app.all('/api/newsletter/unsubscribe', handleNewsletterUnsubscribe);
+  app.all('/api/newsletter/manage', handleNewsletterManage);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });

@@ -556,6 +556,7 @@ export const sendSmtpEmail = async (opts: {
   text: string;
   html: string;
   replyTo?: string;
+  headers?: Record<string, string>;
 }) => {
   const cfg = resolveSmtpConfig();
   if (!cfg.smtpHost || !cfg.smtpUser || !cfg.smtpPassword) {
@@ -594,6 +595,7 @@ export const sendSmtpEmail = async (opts: {
         from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
         to: opts.to,
         ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
+        ...(opts.headers ? { headers: opts.headers } : {}),
         subject: opts.subject,
         text: opts.text,
         html: opts.html,

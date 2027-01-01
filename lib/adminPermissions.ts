@@ -5,6 +5,7 @@ export type AdminTabId =
   | 'reports'
   | 'townhall'
   | 'blogs'
+  | 'newsletter'
   | 'staff'
   | 'logs'
   | 'settings';
@@ -64,6 +65,13 @@ export const ADMIN_FEATURES: AdminFeatureDefinition[] = [
     group: 'management',
   },
   {
+    id: 'newsletter',
+    label: 'Newsletter',
+    shortLabel: 'Newsletter',
+    description: 'Compose, preview, and send email newsletters and manage subscribers.',
+    group: 'management',
+  },
+  {
     id: 'staff',
     label: 'Staff & Access',
     shortLabel: 'Staff',
@@ -120,8 +128,8 @@ export const STAFF_ROLE_PRESETS: StaffRolePreset[] = [
     id: 'editorial',
     label: 'Content Editor',
     title: 'Content Editor',
-    description: 'Publish blog posts and schedule Town Hall boards.',
-    permissions: ['dashboards', 'blogs', 'townhall'],
+    description: 'Publish blog posts, send newsletters, and schedule Town Hall boards.',
+    permissions: ['dashboards', 'blogs', 'newsletter', 'townhall'],
   },
   {
     id: 'finance',
@@ -134,8 +142,8 @@ export const STAFF_ROLE_PRESETS: StaffRolePreset[] = [
     id: 'operations',
     label: 'Operations Lead',
     title: 'Operations Lead',
-    description: 'Broad operational access across community, content, and logs.',
-    permissions: ['dashboards', 'users', 'reports', 'townhall', 'blogs', 'logs'],
+    description: 'Broad operational access across community, content, newsletters, and logs.',
+    permissions: ['dashboards', 'users', 'reports', 'townhall', 'blogs', 'newsletter', 'logs'],
   },
 ];
 

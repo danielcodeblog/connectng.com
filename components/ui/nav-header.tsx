@@ -38,6 +38,7 @@ export function NavHeader({
     if (typeof p === "string") {
       const labelMap: Record<string, string> = {
         home: "Home",
+        about: "About",
         why: "Why Us",
         founders: "Founders",
         pricing: "Pricing",
@@ -52,7 +53,7 @@ export function NavHeader({
     return p;
   });
 
-  const activeId = currentPage === "founders" ? "why" : currentPage;
+  const activeId = currentPage;
 
   return (
     <ul

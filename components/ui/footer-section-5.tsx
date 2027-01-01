@@ -48,7 +48,7 @@ const footerLinks = [
 ];
 
 interface FooterSection5Props {
-  onNavigate?: (page: 'home' | 'why' | 'blog' | 'founders' | 'pricing' | 'faq' | 'contact') => void;
+  onNavigate?: (page: 'home' | 'about' | 'why' | 'blog' | 'founders' | 'pricing' | 'faq' | 'contact') => void;
   onLegalView?: (view: 'privacy' | 'terms') => void;
   onLoginClick?: () => void;
 }

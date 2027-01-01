@@ -2163,7 +2163,7 @@ const App = () => {
   ]);
 
 
-  const handleNavigateFromStandalone = (page: 'home' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
+  const handleNavigateFromStandalone = (page: 'home' | 'about' | 'why' | 'founders' | 'pricing' | 'faq' | 'blog' | 'contact') => {
     if (page === 'blog') {
       try {
         window.history.pushState({}, '', '/blog');

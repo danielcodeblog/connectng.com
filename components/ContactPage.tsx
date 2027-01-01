@@ -58,14 +58,14 @@ export const ContactPage: React.FC<ContactPageProps> = ({
       }
       return;
     }
-    // Landing pages ('home', 'why', 'founders', 'pricing')
+    // Landing pages ('home', 'about', 'why', 'founders', 'pricing')
     if (onNavigateToSection) {
       onNavigateToSection(page);
     } else if (onBackHome) {
       onBackHome();
     } else {
       try {
-        window.history.pushState({}, '', page === 'home' ? '/' : `/#${page}`);
+        window.history.pushState({}, '', page === 'home' ? '/home' : `/home#${page}`);
       } catch {
         window.location.hash = `#${page}`;
       }

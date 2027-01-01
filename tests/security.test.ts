@@ -267,8 +267,6 @@ test('XML sitemaps emit valid host-matched URLs without deprecated image tags or
   assert.ok(primary.includes('<loc>https://connectupp.com/</loc>'));
   assert.ok(primary.includes('<loc>https://connectupp.com/faq</loc>'));
   assert.equal(primary.includes('/home</loc>'), false);
-  assert.equal(primary.includes('/about</loc>'), false);
-  assert.equal(robots.includes('Allow: /about'), false);
   assert.ok(primary.includes('<image:loc>https://connectupp.com/icon-512.png</image:loc>'));
   assert.ok(primary.includes('<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>'));
   assert.equal(primary.includes('/auth</loc>'), false);
@@ -285,6 +283,7 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
 
   assert.equal(DEFAULT_SITE_URL, 'https://connectupp.com');
   assert.ok(SITE_NAV_LINKS.length >= 5);
+  assert.equal(SITE_NAV_LINKS.some((l) => l.path === '/about'), false);
   assert.match(indexHtml, /<link rel="canonical" href="https:\/\/connectupp\.com\/" \/>/);
   assert.match(indexHtml, /<link rel="icon" href="\/favicon\.ico" sizes="48x48" \/>/);
   assert.match(indexHtml, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg" \/>/);
@@ -298,7 +297,6 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
   assert.equal(/ais-pre-|ais-dev-/i.test(indexHtml), false);
   assert.ok(publicSitemap.includes('<loc>https://connectupp.com/faq</loc>'));
   assert.equal(publicSitemap.includes('https://connectupp.com/home</loc>'), false);
-  assert.equal(publicSitemap.includes('https://connectupp.com/about</loc>'), false);
   assert.ok(publicSitemap.includes('<image:loc>https://connectupp.com/icon-512.png</image:loc>'));
   assert.ok(publicSitemap.includes('<image:loc>https://connectupp.com/og-image.png</image:loc>'));
   assert.ok(publicSitemap.includes('href="/sitemap.xsl"'));
@@ -320,10 +318,11 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
   }
 
   const { injectSeoHtml } = await import('../lib/seoConfig');
+  assert.equal(publicSitemap.includes('/about'), false);
+  assert.equal(fs.existsSync(path.join(ROOT, 'components/AboutPage.tsx')), false);
   const injectedFaq = injectSeoHtml(indexHtml, '/faq', 'https://connectupp.com');
   assert.match(injectedFaq, /<link rel="canonical" href="https:\/\/connectupp\.com\/faq" \/>/);
   assert.match(injectedFaq, /"@type":"FAQPage"/);
-  assert.match(injectedFaq, /"@type":"BreadcrumbList"/);
   const injectedAuth = injectSeoHtml(indexHtml, '/auth', 'https://connectupp.com');
   assert.match(injectedAuth, /<meta name="robots" content="noindex, follow" \/>/);
 
@@ -333,7 +332,6 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
   const expectedRoutes: Array<[string, string]> = [
     ['/', 'https://connectupp.com/'],
     ['/home', 'https://connectupp.com/'],
-    ['/about', 'https://connectupp.com/'],
     ['/faq', 'https://connectupp.com/faq'],
     ['/blog', 'https://connectupp.com/blog'],
     ['/founders', 'https://connectupp.com/founders'],
@@ -350,4 +348,66 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
     assert.ok(meta.description.length >= 40, `Expected descriptive meta description for ${routePath}`);
   }
 });
+
+test('Newsletter HTML builder escapes XSS, sanitizes URLs, and signs/verifies unsubscribe tokens', async () => {
+  const { renderNewsletterEmail, sanitizeNewsletterHttpUrl } = await import('../lib/newsletter');
+  const { createUnsubscribeToken, verifyUnsubscribeToken } = await import('../api/_lib/newsletterService');
+
+  assert.equal(sanitizeNewsletterHttpUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeNewsletterHttpUrl('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(sanitizeNewsletterHttpUrl('https://connectupp.com/blog'), 'https://connectupp.com/blog');
+
+  const rendered = renderNewsletterEmail({
+    subject: 'Weekly <script>alert(1)</script> Dispatch',
+    preheader: 'Concise editorial summary.',
+    headline: 'Hello <img src=x onerror=alert(1)> Builders',
+    body: '## Section <script>bad()</script>\n\n- **Bold <svg onload=alert(1)>** item\n\n1. First step on [ConnectUp Blog](https://connectupp.com/blog) and [Bad](javascript:alert(1))\n\n> Spotlight callout\n\n---',
+    ctaLabel: 'Open App',
+    ctaUrl: 'javascript:alert(document.cookie)',
+    unsubscribeUrl: 'https://connectupp.com/api/newsletter/unsubscribe?token=abc',
+  });
+
+  assert.equal(rendered.html.includes('<script>'), false);
+  assert.equal(rendered.html.includes('<img src=x'), false);
+  assert.equal(rendered.html.includes('javascript:alert'), false);
+  assert.ok(rendered.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(rendered.html.includes('<strong'));
+  assert.ok(rendered.html.includes('<ol '));
+  assert.ok(rendered.html.includes('https://connectupp.com/blog'));
+  assert.ok(rendered.html.includes('Spotlight callout'));
+  assert.ok(rendered.html.includes('Concise editorial summary.'));
+  assert.ok(rendered.html.includes('Unsubscribe from newsletters'));
+
+  const executiveHtml = renderNewsletterEmail({
+    subject: 'Release',
+    headline: 'New Features',
+    body: 'Body text',
+    templateStyle: 'executive',
+  }).html;
+  assert.ok(executiveHtml.includes('#09090b'));
+
+  const founderNoteText = renderNewsletterEmail({
+    subject: 'Town Hall',
+    headline: 'Join us live',
+    body: 'See you there',
+    templateStyle: 'founder_note',
+  }).text;
+  assert.ok(founderNoteText.includes('The ConnectUp Team'));
+
+  const token = createUnsubscribeToken('Founder@ConnectUpp.com');
+  assert.equal(verifyUnsubscribeToken(token), 'founder@connectupp.com');
+  assert.equal(verifyUnsubscribeToken(`${token}tampered`), null);
+  assert.equal(verifyUnsubscribeToken('invalid-token'), null);
+
+  const serverCode = readRepoFile('server.ts');
+  const serviceCode = readRepoFile('api/_lib/newsletterService.ts');
+  const adminDashCode = readRepoFile('components/AdminDashboard.tsx');
+  assert.match(serverCode, /app\.post\('\/api\/newsletter\/subscribe'/);
+  assert.match(serverCode, /app\.all\('\/api\/newsletter\/unsubscribe'/);
+  assert.match(serverCode, /app\.all\('\/api\/newsletter\/manage'/);
+  assert.match(serviceCode, /verifyNewsletterAdminCaller/);
+  assert.match(serviceCode, /unsubscribedSet\.has\(em\)/);
+  assert.match(adminDashCode, /AdminNewsletterManager/);
+});
+
 

@@ -32,6 +32,7 @@ import {
 } from '../services/townhallService';
 import { supabase, isSupabaseConfigured, createEphemeralSupabaseClient } from '../services/supabaseClient';
 import { AdminBlogManager } from './AdminBlogManager';
+import { AdminNewsletterManager } from './AdminNewsletterManager';
 import { AdminStaffManager, AdminStaffRecord } from './AdminStaffManager';
 import { ConnectUpIcon } from './ui/ConnectUpLogo';
 import { safeHttpUrl } from '../lib/urlSafety';
@@ -195,7 +196,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
   const effectiveAccess: AdminAccessState = adminAccess || FULL_ADMIN_ACCESS;
   const isFullAdmin = effectiveAccess.isAdmin;
   const [activeTab, setActiveTab] = useState<AdminTabId>(() => {
-    const order: AdminTabId[] = ['dashboards', 'users', 'subscriptions', 'reports', 'townhall', 'blogs', 'staff', 'logs', 'settings'];
+    const order: AdminTabId[] = ['dashboards', 'users', 'subscriptions', 'reports', 'townhall', 'blogs', 'newsletter', 'staff', 'logs', 'settings'];
     return order.find((t) => canAccessAdminFeature(effectiveAccess, t)) || 'dashboards';
   });
   const [staffRecords, setStaffRecords] = useState<AdminStaffRecord[]>([]);
@@ -1290,7 +1291,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
 
   useEffect(() => {
     if (!canAccessAdminFeature(effectiveAccess, activeTab)) {
-      const order: AdminTabId[] = ['dashboards', 'users', 'subscriptions', 'reports', 'townhall', 'blogs', 'staff', 'logs', 'settings'];
+      const order: AdminTabId[] = ['dashboards', 'users', 'subscriptions', 'reports', 'townhall', 'blogs', 'newsletter', 'staff', 'logs', 'settings'];
       const fallback = order.find((t) => canAccessAdminFeature(effectiveAccess, t));
       if (fallback) setActiveTab(fallback);
       return;
@@ -2138,7 +2139,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                     { id: 'subscriptions' as AdminTabId, label: 'Transaction History', icon: ReceiptText, count: subscriptions.length },
                     { id: 'reports' as AdminTabId, label: 'Reports', icon: Flag, count: reports.filter(r => r.status === 'pending').length },
                     { id: 'townhall' as AdminTabId, label: 'Town Hall Boards', icon: MessagesSquare, count: townhallBoards.length },
-                    { id: 'blogs' as AdminTabId, label: 'Blog & Editorial', icon: BookOpenText, count: null }
+                    { id: 'blogs' as AdminTabId, label: 'Blog & Editorial', icon: BookOpenText, count: null },
+                    { id: 'newsletter' as AdminTabId, label: 'Newsletter', icon: Mail, count: null }
                   ]).filter(tab => canAccessAdminFeature(effectiveAccess, tab.id)).map(tab => {
                     const Icon = tab.icon;
                     const isActive = activeTab === tab.id;
@@ -2267,6 +2269,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                  activeTab === 'reports' ? 'Safety' :
                  activeTab === 'townhall' ? 'Town Hall' :
                  activeTab === 'blogs' ? 'Editorial' :
+                 activeTab === 'newsletter' ? 'Newsletter' :
                  activeTab === 'staff' ? 'Staff & Access' :
                  activeTab === 'logs' ? 'Audit Logs' : 'Settings'}
               </h1>
@@ -2510,6 +2513,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
               { id: 'reports' as AdminTabId, label: 'Safety', icon: Flag, count: reports.filter(r => r.status === 'pending').length },
               { id: 'townhall' as AdminTabId, label: 'Town Hall', icon: MessagesSquare, count: townhallBoards.length },
               { id: 'blogs' as AdminTabId, label: 'Editorial', icon: BookOpenText, count: null },
+              { id: 'newsletter' as AdminTabId, label: 'Newsletter', icon: Mail, count: null },
               { id: 'staff' as AdminTabId, label: 'Staff', icon: UserCog, count: isFullAdmin ? staffRecords.length : null },
               { id: 'logs' as AdminTabId, label: 'Audit', icon: History, count: null },
               { id: 'settings' as AdminTabId, label: 'Settings', icon: SlidersHorizontal, count: null },
@@ -4300,6 +4304,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ userProfile, adm
                 showToast={(title, message, type) => {
                   showToast(message || title, type || 'info', title);
                 }}
+              />
+            )}
+
+            {/* TAB: NEWSLETTER STUDIO */}
+            {activeTab === 'newsletter' && canAccessAdminFeature(effectiveAccess, 'newsletter') && (
+              <AdminNewsletterManager
+                users={users}
+                adminEmail={adminProfileState.email || userProfile?.email}
+                showToast={(title, message, type) => {
+                  showToast(message || title, type || 'info', title);
+                }}
+                onRecordLog={recordLog}
               />
             )}
 

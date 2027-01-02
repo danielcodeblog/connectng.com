@@ -1,4 +1,4 @@
-import { applySecurityAndCors } from './_lib/authOtp.js';
+import { applySecurityAndCors } from '../_lib/authOtp.js';
 
 export default function handler(req: any, res: any) {
   if (!applySecurityAndCors(req, res)) return;

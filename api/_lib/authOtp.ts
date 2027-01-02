@@ -20,7 +20,6 @@ async function getNodemailer(): Promise<typeof import('nodemailer')> {
   return cachedNodemailer;
 }
 
-const cachedSmtpTransporters = new Map<string, any>();
 let preferredGmailPort: number | null = null;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -427,7 +426,6 @@ const resolveSmtpConfig = () => {
   const hasGmailSignal = Boolean(
     gmailUser ||
     gmailPass ||
-    envSmtpPass ||
     isGmailAddress(envSmtpUser) ||
     isGmailAddress(envMailFromAddress)
   );
@@ -569,27 +567,20 @@ export const sendSmtpEmail = async (opts: {
 
   const nodemailer = await getNodemailer();
   const attemptSend = async (port: number) => {
-    const poolKey = `${cfg.smtpHost}:${port}:${cfg.smtpUser}:${cfg.smtpPassword}`;
-    let transporter = cachedSmtpTransporters.get(poolKey);
-    if (!transporter) {
-      transporter = nodemailer.createTransport({
-        pool: true,
-        maxConnections: 3,
-        maxMessages: 100,
-        host: cfg.smtpHost,
-        port,
-        secure: port === 465,
-        requireTLS: port === 587,
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-        auth: {
-          user: cfg.smtpUser,
-          pass: cfg.smtpPassword,
-        },
-      });
-      cachedSmtpTransporters.set(poolKey, transporter);
-    }
+    const transporter = nodemailer.createTransport({
+      pool: false,
+      host: cfg.smtpHost,
+      port,
+      secure: port === 465,
+      requireTLS: port === 587,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+      auth: {
+        user: cfg.smtpUser,
+        pass: cfg.smtpPassword,
+      },
+    });
     try {
       await transporter.sendMail({
         from: `"${cfg.mailFromName}" <${cfg.mailFromAddress}>`,
@@ -601,10 +592,8 @@ export const sendSmtpEmail = async (opts: {
         html: opts.html,
       });
       if (cfg.isGmailHost) preferredGmailPort = port;
-    } catch (sendErr) {
-      cachedSmtpTransporters.delete(poolKey);
+    } finally {
       try { transporter.close?.(); } catch { /* ignore */ }
-      throw sendErr;
     }
   };
 

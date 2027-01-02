@@ -42,7 +42,7 @@ const footerLinks = [
       { name: "X", href: "https://x.com/connectupp" },
       { name: "Instagram", href: "https://www.instagram.com/_connectup/" },
       { name: "LinkedIn", href: "https://www.linkedin.com/in/connectup-b8a327456/" },
-      { name: "Sign In", href: "/auth" },
+      { name: "Sign In", href: "/signin" },
     ],
   },
 ];
@@ -81,7 +81,7 @@ export default function FooterSection5({ onNavigate, onLegalView, onLoginClick }
         window.history.pushState({}, '', '/privacy');
       } catch {}
       onLegalView?.('privacy');
-    } else if (href === "/founders" || href === "/investor" || href === "/auth") {
+    } else if (href === "/founders" || href === "/investor" || href === "/signin" || href === "/signup" || href === "/auth") {
       try {
         window.history.pushState({}, '', href);
         window.dispatchEvent(new PopStateEvent('popstate'));

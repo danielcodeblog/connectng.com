@@ -325,6 +325,12 @@ test('Homepage sitelinks JSON-LD, canonicals, real favicons, and per-route SEO m
   assert.match(injectedFaq, /"@type":"FAQPage"/);
   const injectedAuth = injectSeoHtml(indexHtml, '/auth', 'https://connectupp.com');
   assert.match(injectedAuth, /<meta name="robots" content="noindex, follow" \/>/);
+  const injectedSignIn = injectSeoHtml(indexHtml, '/signin', 'https://connectupp.com');
+  assert.match(injectedSignIn, /<meta name="robots" content="noindex, follow" \/>/);
+  assert.match(injectedSignIn, /<link rel="canonical" href="https:\/\/connectupp\.com\/signin" \/>/);
+  const injectedSignUp = injectSeoHtml(indexHtml, '/signup', 'https://connectupp.com');
+  assert.match(injectedSignUp, /<meta name="robots" content="noindex, follow" \/>/);
+  assert.match(injectedSignUp, /<link rel="canonical" href="https:\/\/connectupp\.com\/signup" \/>/);
 
   const heroComponent = readRepoFile('components/ui/component.tsx');
   assert.match(heroComponent, /<h1 className=/);

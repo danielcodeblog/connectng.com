@@ -15,6 +15,8 @@
     { "source": "/contact", "destination": "/api/seo?route=/contact" },
     { "source": "/privacy", "destination": "/api/seo?route=/privacy" },
     { "source": "/terms", "destination": "/api/seo?route=/terms" },
+    { "source": "/signin", "destination": "/api/seo?route=/signin" },
+    { "source": "/signup", "destination": "/api/seo?route=/signup" },
     { "source": "/auth", "destination": "/api/seo?route=/auth" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],

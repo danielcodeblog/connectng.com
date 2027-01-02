@@ -284,7 +284,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           {/* Desktop Right Actions */}
           <div className="flex items-center gap-3">
             <a
-              href="/auth"
+              href="/signin"
               onClick={(e) => {
                 e.preventDefault();
                 onLoginClick();
@@ -299,7 +299,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
             </a>
 
             <a
-              href="/auth"
+              href="/signup"
               onClick={(e) => {
                 e.preventDefault();
                 (onSignUpClick || onLoginClick)();
@@ -348,7 +348,7 @@ export const LandingNavbar: React.FC<LandingNavbarProps> = ({
           {/* Quick CTA + Hamburger */}
           <div className="flex items-center gap-2">
             <a
-              href="/auth"
+              href="/signup"
               onClick={(e) => {
                 e.preventDefault();
                 (onSignUpClick || onLoginClick)();

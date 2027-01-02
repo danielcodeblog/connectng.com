@@ -18,6 +18,7 @@ interface AuthScreenProps {
   initialIsSignUp?: boolean;
   initialView?: 'auth' | 'forgotPassword';
   onInitialViewConsumed?: () => void;
+  onAuthModeChange?: (isSignUp: boolean) => void;
 }
 
 type AuthView = 'welcome' | 'auth' | 'verifyCode' | 'forgotPassword';
@@ -160,9 +161,12 @@ const SideVisual = ({ className = "md:col-span-7" }: { className?: string }) => 
   );
 };
 
-const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLegal, onBackHome, initialIsSignUp = false, initialView = 'auth', onInitialViewConsumed }) => {
+const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLegal, onBackHome, initialIsSignUp = false, initialView = 'auth', onInitialViewConsumed, onAuthModeChange }) => {
   const [view, setView] = useState<AuthView>(initialView);
   const [isLogin, setIsLogin] = useState(!initialIsSignUp);
+  useEffect(() => {
+    setIsLogin(!initialIsSignUp);
+  }, [initialIsSignUp]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -329,7 +333,10 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
 
   const navigateTo = (newView: AuthView, loginState?: boolean) => {
     clearMessages();
-    if (loginState !== undefined) setIsLogin(loginState);
+    if (loginState !== undefined) {
+      setIsLogin(loginState);
+      onAuthModeChange?.(!loginState);
+    }
     setView(newView);
   };
 
@@ -1392,7 +1399,10 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                                  <span className="text-zinc-500">Don't have an account? </span>
                                  <button 
                                     type="button" 
-                                    onClick={() => setIsLogin(false)} 
+                                    onClick={() => {
+                                      setIsLogin(false);
+                                      onAuthModeChange?.(true);
+                                    }}
                                     className="font-bold text-brand-primary hover:underline cursor-pointer"
                                  >
                                     Sign Up
@@ -1468,7 +1478,10 @@ const AuthScreen: React.FC<AuthScreenProps> = React.memo(({ onComplete, onViewLe
                                  <span className="text-zinc-500">Already have an account? </span>
                                  <button 
                                     type="button" 
-                                    onClick={() => setIsLogin(true)} 
+                                    onClick={() => {
+                                      setIsLogin(true);
+                                      onAuthModeChange?.(false);
+                                    }}
                                     className="font-bold text-brand-primary hover:underline cursor-pointer"
                                  >
                                     Sign In

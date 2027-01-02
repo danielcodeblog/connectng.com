@@ -194,7 +194,13 @@ const App = () => {
     }
     const isLoggedIn = rawLoggedInFlag && hasRealSession;
     const isAdminRequested = pathname === '/admin' || pathname.startsWith('/admin') || hash === '#admin' || search.includes('admin=true');
-    const isAuthRequested = pathname === '/auth' || hash === '#auth';
+    const isAuthRequested =
+      pathname === '/signin' ||
+      pathname === '/signup' ||
+      pathname === '/auth' ||
+      hash === '#signin' ||
+      hash === '#signup' ||
+      hash === '#auth';
     if (isAdminRequested) {
       if (isLoggedIn) {
         return 'MAIN_APP';
@@ -305,7 +311,11 @@ const App = () => {
   const [communityRefreshTrigger, setCommunityRefreshTrigger] = useState(0);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [authInitialMode, setAuthInitialMode] = useState<'user' | 'admin'>('user');
-  const [authInitialIsSignUp, setAuthInitialIsSignUp] = useState<boolean>(false);
+  const [authInitialIsSignUp, setAuthInitialIsSignUp] = useState<boolean>(() => {
+    const pathname = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    return pathname === '/signup' || hash === '#signup';
+  });
   const [authInitialView, setAuthInitialView] = useState<'auth' | 'forgotPassword'>('auth');
   const [isAccountDeactivated, setIsAccountDeactivated] = useState<boolean>(false);
   const [isPasswordRecoveryOpen, setIsPasswordRecoveryOpen] = useState<boolean>(() => {
@@ -417,7 +427,7 @@ const App = () => {
     if (state === 'LANDING') return '/';
     if (state === 'BLOG') return '/blog';
     if (state === 'CONTACT') return '/contact';
-    if (state === 'AUTH') return '/auth';
+    if (state === 'AUTH') return authInitialIsSignUp ? '/signup' : '/signin';
     if (state === 'ADMIN_AUTH') return '/admin';
     if (state === 'MAIN_APP') {
       if (view === 'admin') return '/admin';
@@ -434,7 +444,7 @@ const App = () => {
       }
     }
     return '/';
-  }, []);
+  }, [authInitialIsSignUp]);
 
   const handleCloseLegalView = useCallback(() => {
     setGlobalLegalView(null);
@@ -461,7 +471,7 @@ const App = () => {
     } else if (appState === 'CONTACT' || (appState === 'MAIN_APP' && currentView === 'contact')) {
       seoPath = '/contact';
     } else if (appState === 'AUTH') {
-      seoPath = '/auth';
+      seoPath = authInitialIsSignUp ? '/signup' : '/signin';
     } else if (currentPath === '/faq') {
       seoPath = '/faq';
     } else if (currentPath === '/founders' || currentPath === '/founder') {
@@ -495,7 +505,7 @@ const App = () => {
 
     const canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.href = meta.canonicalUrl;
-  }, [appState, currentView, globalLegalView, role]);
+  }, [appState, currentView, globalLegalView, role, authInitialIsSignUp]);
 
   // Sync browser URL location state with appState, currentView, and user role
   useEffect(() => {
@@ -564,8 +574,17 @@ const App = () => {
         return;
       }
 
-      if (pathname === '/auth' || hash === '#auth') {
+      if (
+        pathname === '/signin' ||
+        pathname === '/signup' ||
+        pathname === '/auth' ||
+        hash === '#signin' ||
+        hash === '#signup' ||
+        hash === '#auth'
+      ) {
         if (!isLoggedIn) {
+          setAuthInitialView('auth');
+          setAuthInitialIsSignUp(pathname === '/signup' || hash === '#signup');
           setAppState('AUTH');
         } else {
           setAppState('MAIN_APP');
@@ -2350,6 +2369,7 @@ const App = () => {
               initialIsSignUp={authInitialIsSignUp}
               initialView={authInitialView}
               onInitialViewConsumed={() => setAuthInitialView('auth')}
+              onAuthModeChange={(isSignUp) => setAuthInitialIsSignUp(isSignUp)}
               onComplete={handleAuthComplete} 
               onViewLegal={setGlobalLegalView} 
               onBackHome={() => setAppState('LANDING')} 

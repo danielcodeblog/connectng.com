@@ -290,6 +290,8 @@ export function getRouteSeoMeta(
   }
 
   if (
+    cleanPath === '/signin' ||
+    cleanPath === '/signup' ||
     cleanPath === '/auth' ||
     cleanPath.startsWith('/admin') ||
     cleanPath === '/chat' ||
@@ -299,13 +301,21 @@ export function getRouteSeoMeta(
     cleanPath === '/profile' ||
     cleanPath === '/community'
   ) {
+    const isSignUpRoute = cleanPath === '/signup';
+    const isAuthRoute = cleanPath === '/signin' || cleanPath === '/signup' || cleanPath === '/auth';
     const authMatch = STATIC_PUBLIC_PAGES.find((p) => p.path === cleanPath);
     return {
-      title: authMatch ? authMatch.title : 'Sign In | Connect Up',
+      title: authMatch
+        ? authMatch.title
+        : isSignUpRoute
+          ? 'Sign Up | Connect Up'
+          : 'Sign In | Connect Up',
       description: authMatch
         ? authMatch.description
-        : 'Sign in to access your Connect Up founder or investor workspace.',
-      canonicalUrl: `${origin}${cleanPath === '/auth' ? '/auth' : '/'}`,
+        : isSignUpRoute
+          ? 'Create your Connect Up account to pitch verified investors or discover vetted startups.'
+          : 'Sign in to access your Connect Up founder or investor workspace.',
+      canonicalUrl: `${origin}${isAuthRoute ? (isSignUpRoute ? '/signup' : '/signin') : '/'}`,
       ogType: 'website',
       robots: 'noindex, follow',
       imageUrl: defaultImage,
@@ -497,7 +507,7 @@ function buildPreRenderedFallbackHtml(
     <h1 style="font-size:36px;line-height:1.15;font-weight:800;margin:0 0 16px;color:#ffffff;">${safeH1}</h1>
     <p style="font-size:18px;line-height:1.6;color:#d4d4d8;margin:0 0 24px;">${safeDesc}</p>
     <div style="display:flex;flex-wrap:wrap;gap:12px;">
-      <a href="/auth" style="display:inline-block;padding:12px 22px;background:#facc15;color:#09090b;font-weight:700;border-radius:9999px;text-decoration:none;">Get Started</a>
+      <a href="/signup" style="display:inline-block;padding:12px 22px;background:#facc15;color:#09090b;font-weight:700;border-radius:9999px;text-decoration:none;">Get Started</a>
       <a href="/founders" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Founders</a>
       <a href="/investor" style="display:inline-block;padding:12px 22px;border:1px solid #3f3f46;color:#ffffff;font-weight:600;border-radius:9999px;text-decoration:none;">For Investors</a>
     </div>

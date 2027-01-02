@@ -1706,7 +1706,6 @@ async function startServer() {
     const hasGmailSignal = Boolean(
       gmailUser ||
       gmailPass ||
-      envSmtpPass ||
       isGmailAddress(envSmtpUser) ||
       isGmailAddress(envMailFromAddress)
     );

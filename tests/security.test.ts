@@ -126,9 +126,9 @@ test('Database RLS schemas and Vercel routing exclude bypasses', () => {
   assert.equal(vercelJson.rewrites.some((r: { source?: string }) => r.source === '/(.*)'), false);
 
   const apiOtpLib = readRepoFile('api/_lib/authOtp.ts');
-  const apiRequestCode = readRepoFile('api/auth/request-code.ts');
-  const apiResendCode = readRepoFile('api/auth/resend-code.ts');
-  const apiVerifyCode = readRepoFile('api/auth/verify-code.ts');
+  const apiRequestCode = readRepoFile('api/_handlers/auth/request-code.ts');
+  const apiResendCode = readRepoFile('api/_handlers/auth/resend-code.ts');
+  const apiVerifyCode = readRepoFile('api/_handlers/auth/verify-code.ts');
 
   assert.match(apiOtpLib, /crypto\.timingSafeEqual/);
   assert.match(apiOtpLib, /aes-256-gcm/);
@@ -208,10 +208,10 @@ test('Profile banner is strictly database-backed with authenticated upload valid
 
 test('Forgot password uses 6-digit OTP codes (no URL links) with replay protection and anti-enumeration', () => {
   const serverCode = readRepoFile('server.ts');
-  const apiForgotCode = readRepoFile('api/auth/forgot-password.ts');
-  const apiResetCode = readRepoFile('api/auth/reset-password.ts');
-  const apiResendCode = readRepoFile('api/auth/resend-code.ts');
-  const apiVerifyCode = readRepoFile('api/auth/verify-code.ts');
+  const apiForgotCode = readRepoFile('api/_handlers/auth/forgot-password.ts');
+  const apiResetCode = readRepoFile('api/_handlers/auth/reset-password.ts');
+  const apiResendCode = readRepoFile('api/_handlers/auth/resend-code.ts');
+  const apiVerifyCode = readRepoFile('api/_handlers/auth/verify-code.ts');
   const apiOtpLib = readRepoFile('api/_lib/authOtp.ts');
   const authScreenCode = readRepoFile('components/AuthScreen.tsx');
   const appCode = readRepoFile('App.tsx');

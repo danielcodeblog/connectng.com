@@ -14,7 +14,7 @@ import {
   sanitizeSitemapHttpUrl,
   slugifyBlogTitle,
   type SitemapBlogEntry,
-} from '../lib/seoConfig.js';
+} from '../../lib/seoConfig.js';
 
 function resolveOrigin(req: any): string {
   const protoHeader = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim().toLowerCase();

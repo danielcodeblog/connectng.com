@@ -9,7 +9,7 @@ import {
   isValidUuid,
   parseJsonBody,
   sendSmtpEmail,
-} from '../_lib/authOtp.js';
+} from './_lib/authOtp.js';
 
 const sanitizeLine = (value: unknown, maxLen = 200): string =>
   String(value ?? '').replace(/[\r\n]/g, ' ').trim().slice(0, maxLen);

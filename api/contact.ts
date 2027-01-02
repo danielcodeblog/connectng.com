@@ -6,7 +6,7 @@ import {
   formatSmtpDeliveryError,
   parseJsonBody,
   sendSmtpEmail,
-} from '../_lib/authOtp.js';
+} from './_lib/authOtp.js';
 
 const SUPPORT_EMAIL = 'support@connectupp.com';
 

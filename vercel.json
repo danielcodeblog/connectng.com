@@ -9,7 +9,7 @@
     { "source": "/llms-full.txt", "destination": "/api/seo?file=llms-full.txt" },
     { "source": "/faq", "destination": "/api/seo?route=/faq" },
     { "source": "/blog", "destination": "/api/seo?route=/blog" },
-    { "source": "/blog/:postSlug", "destination": "/api/seo?route=/blog/:postSlug" },
+    { "source": "/blog/:slug", "destination": "/api/seo?route=/blog/:slug" },
     { "source": "/founders", "destination": "/api/seo?route=/founders" },
     { "source": "/investor", "destination": "/api/seo?route=/investor" },
     { "source": "/contact", "destination": "/api/seo?route=/contact" },

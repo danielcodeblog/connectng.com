@@ -12,7 +12,7 @@ import {
   parseJsonBody,
   sealChallenge,
   sendAuthCodeEmail,
-} from '../../_lib/authOtp.js';
+} from '../_lib/authOtp.js';
 
 export default async function handler(req: any, res: any) {
   if (!applySecurityAndCors(req, res)) return;
